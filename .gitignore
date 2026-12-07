@@ -1,0 +1,33 @@
+# JavaScript / TypeScript dependencies and build output
+node_modules/
+dist/
+out/
+release/
+coverage/
+.nx/
+.turbo/
+.vite/
+
+# Local settings and diagnostics
+.env
+.env.*
+!.env.example
+*.log
+logs/
+
+# User project files and SQLite sidecars
+*.axp
+*.axp-wal
+*.axp-shm
+*.axp-journal
+*.axp.bak
+
+# Temporary review/build files
+tmp/
+
+# Operating system / editor files
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,43 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  apps/desktop: {}
+
+  packages/data/database: {}
+
+  packages/data/project-format: {}
+
+  packages/data/repositories: {}
+
+  packages/engineering/domain: {}
+
+  packages/engineering/geometry: {}
+
+  packages/engineering/units: {}
+
+  packages/exchange/dxf: {}
+
+  packages/exchange/excel: {}
+
+  packages/exchange/pdf: {}
+
+  packages/modules/isolated-footing: {}
+
+  packages/platform/application: {}
+
+  packages/platform/contracts: {}
+
+  packages/ui/design-system: {}
+
+  packages/visualization/contracts: {}
+
+  packages/visualization/viewer-2d: {}
+
+  packages/visualization/viewer-3d: {}
