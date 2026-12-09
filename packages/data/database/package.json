@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "poc": "node ./scripts/run-poc.mjs"
+    "test": "node --test ./test/project-storage.test.mjs"
   },
   "dependencies": {
     "@axumatic/data-storage-contract": "workspace:*",

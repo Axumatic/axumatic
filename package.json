@@ -4,11 +4,12 @@
   "version": "0.1.0",
   "packageManager": "pnpm@11.25.0",
   "engines": {
-    "node": ">=24 <27"
+    "node": ">=22.13.0 <27"
   },
   "scripts": {
     "dev": "pnpm --filter @axumatic/desktop dev",
     "build": "pnpm --filter @axumatic/desktop build",
-    "poc:project": "pnpm --filter @axumatic/data-database poc"
+    "typecheck": "pnpm --filter @axumatic/desktop typecheck",
+    "test": "pnpm --filter @axumatic/data-database test"
   }
 }

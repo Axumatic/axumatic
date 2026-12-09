@@ -1,3 +1,3 @@
-# 2D viewer adapter
+# 2D Viewer Adapter (`@axumatic/viewer-2d`)
 
-Own 2D rendering and interaction. Konva is a candidate pending a real-footing spike for layers, dimensions, zoom, selection, and drawing size.
+2D structural drawing rendering, layer visibility, dimension display, zoom/pan navigation, and element selection.

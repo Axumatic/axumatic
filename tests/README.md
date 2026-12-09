@@ -1,3 +1,4 @@
-# Verification structure
+# Verification Suite
 
-Planned locations: `fixtures/`, `integration/`, `compatibility/`, `performance/`, and package-local tests. The test framework remains a candidate; add executable tests and harness configuration with the implementation task that selects and verifies the tooling.
+- Package-level storage tests: `packages/data/database/test/` (`pnpm test`)
+- Cross-package verification directories: `fixtures/`, `integration/`, `compatibility/`, and `performance/`

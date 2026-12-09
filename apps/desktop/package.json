@@ -37,8 +37,7 @@
     "extraResources": [{ "from": "../../Branding/axumatic.ico", "to": "branding/axumatic.ico" }],
     "asar": true,
     "asarUnpack": ["**/node_modules/better-sqlite3/**"],
-    "npmRebuild": true,
-    "buildDependenciesFromSource": true,
+    "npmRebuild": false,
     "win": { "target": ["nsis"], "icon": "../../Branding/axumatic.ico" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true }
   }

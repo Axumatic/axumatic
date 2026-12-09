@@ -1,3 +1,3 @@
-# Project format
+# Project Format (`@axumatic/project-format`)
 
-Own the logical `.axp` format contract and format versioning. The SQLite-backed single-file design is a candidate until the driver, WAL snapshot, asset, migration, recovery, and performance spike passes.
+Logical `.axp` project container schema, format metadata, and versioned migration specifications.

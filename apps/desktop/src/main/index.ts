@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
-import { readFile, rename, rm } from 'node:fs/promises';
+import type { ProjectDatabase, ProjectSummary } from '@axumatic/data-storage-contract';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 protocol.registerSchemesAsPrivileged([
@@ -27,16 +28,35 @@ const productionCsp = [
 
 let mainWindow: BrowserWindow | undefined;
 let splashWindow: BrowserWindow | undefined;
-type OpenProjectHandle = { filePath: string; schemaVersion: number; backup(path: string): Promise<string>; integrityCheck(): string; close(): void };
-let activeProject: OpenProjectHandle | undefined;
+let activeProject: ProjectDatabase | undefined;
+
+function toProjectSummary(handle: ProjectDatabase): ProjectSummary {
+  return {
+    filePath: handle.filePath,
+    schemaVersion: handle.schemaVersion,
+    integrity: handle.integrityCheck(),
+  };
+}
+
+function samePath(left: string, right: string): boolean {
+  const normalizedLeft = resolve(left);
+  const normalizedRight = resolve(right);
+  if (process.platform === 'win32') {
+    return normalizedLeft.toLowerCase() === normalizedRight.toLowerCase();
+  }
+  return normalizedLeft === normalizedRight;
+}
 
 function contentType(path: string): string {
-  if (path.endsWith('.html')) return 'text/html; charset=utf-8';
-  if (path.endsWith('.js')) return 'text/javascript; charset=utf-8';
-  if (path.endsWith('.css')) return 'text/css; charset=utf-8';
-  if (path.endsWith('.svg')) return 'image/svg+xml';
-  if (path.endsWith('.png')) return 'image/png';
-  if (path.endsWith('.woff2')) return 'font/woff2';
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.html')) return 'text/html; charset=utf-8';
+  if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'text/javascript; charset=utf-8';
+  if (lower.endsWith('.css')) return 'text/css; charset=utf-8';
+  if (lower.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.ico')) return 'image/x-icon';
+  if (lower.endsWith('.woff2')) return 'font/woff2';
   return 'application/octet-stream';
 }
 
@@ -95,6 +115,76 @@ function assertTrustedRenderer(event: IpcMainInvokeEvent): void {
   if (!trustedRenderer(event)) throw new Error('Blocked an IPC request from an untrusted frame.');
 }
 
+function installApplicationMenu(): void {
+  const hasActiveProject = Boolean(activeProject);
+  const send = (command: string) => () => mainWindow?.webContents.send('app:command', command);
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'File',
+        submenu: [
+          { label: 'New Project…', accelerator: 'Ctrl+N', click: send('new-project') },
+          { label: 'Open Project…', accelerator: 'Ctrl+O', click: send('open-project') },
+          { label: 'Save Copy As…', accelerator: 'Ctrl+Alt+S', enabled: hasActiveProject, click: send('save-as-project') },
+          { label: 'Back Up Project…', accelerator: 'Ctrl+Shift+S', enabled: hasActiveProject, click: send('save-backup') },
+          { label: 'Restore Project…', click: send('restore-project') },
+          { type: 'separator' },
+          { label: 'Close Project', accelerator: 'Ctrl+W', enabled: hasActiveProject, click: send('close-project') },
+          { label: 'Home', accelerator: 'Alt+Home', click: send('home') },
+          { type: 'separator' },
+          { role: 'quit', label: 'Exit' },
+        ],
+      },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+      {
+        label: 'View',
+        submenu: [
+          ...(isDevelopment ? [{ role: 'reload' as const }, { type: 'separator' as const }] : []),
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { label: 'Home', accelerator: 'Alt+Home', click: send('home') },
+          { label: 'Project Workspace', enabled: hasActiveProject, click: send('workspace') },
+          { role: 'togglefullscreen' },
+        ],
+      },
+      {
+        label: 'Tools',
+        submenu: [
+          { label: 'Back Up Project…', enabled: hasActiveProject, click: send('save-backup') },
+          { label: 'Restore Project…', click: send('restore-project') },
+          { type: 'separator' },
+          { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') },
+        ],
+      },
+      {
+        label: 'Help',
+        submenu: [{ label: 'Help & About', click: send('help') }],
+      },
+    ]),
+  );
+}
+
+function setActiveProject(next: ProjectDatabase | undefined): void {
+  if (activeProject && activeProject !== next) {
+    activeProject.close();
+  }
+  activeProject = next;
+  installApplicationMenu();
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('system:runtime-info', (event) => {
     assertTrustedRenderer(event);
@@ -103,111 +193,159 @@ function registerIpcHandlers(): void {
       electron: process.versions.electron ?? 'unknown',
       chrome: process.versions.chrome ?? 'unknown',
       node: process.versions.node,
-      shell: 'ready',
-      projectPath: activeProject?.filePath ?? null,
-      storageDriver: 'better-sqlite3',
-      journalMode: 'WAL',
+      version: app.getVersion(),
+      activeProject: activeProject ? toProjectSummary(activeProject) : null,
+      storageDriver: 'SQLite (WAL)',
     };
+  });
+
+  ipcMain.handle('project:get-active', (event) => {
+    assertTrustedRenderer(event);
+    return activeProject ? toProjectSummary(activeProject) : null;
+  });
+
+  ipcMain.handle('project:close', (event) => {
+    assertTrustedRenderer(event);
+    setActiveProject(undefined);
   });
 
   ipcMain.handle('project:create', async (event, projectName: string) => {
     assertTrustedRenderer(event);
-    if (typeof projectName !== 'string' || !projectName.trim()) throw new Error('Enter a project name.');
+    if (typeof projectName !== 'string' || !projectName.trim()) {
+      throw new Error('Enter a project name.');
+    }
     const result = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Choose project file location', defaultPath: `${projectName.trim().replace(/[<>:"/\\|?*]/g, '_')}.axp`,
-      filters: [{ name: 'Axumatic project', extensions: ['axp'] }],
+      title: 'Create Axumatic Project',
+      defaultPath: `${projectName.trim().replace(/[<>:"/\\|?*]/g, '_')}.axp`,
+      filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
     });
     if (result.canceled || !result.filePath) return null;
+
+    if (activeProject && samePath(activeProject.filePath, result.filePath)) {
+      setActiveProject(undefined);
+    }
+
     const { projectStorage } = await import('@axumatic/data-database');
-    const next = projectStorage.create(result.filePath);
-    activeProject?.close();
-    activeProject = next;
-    return { filePath: next.filePath, schemaVersion: next.schemaVersion, integrity: next.integrityCheck() };
+    const next = await projectStorage.create(result.filePath);
+    next.transaction((tx) => {
+      tx.run('INSERT OR REPLACE INTO ax_storage_metadata (key, value) VALUES (?, ?)', [
+        'project_name',
+        projectName.trim(),
+      ]);
+    });
+    setActiveProject(next);
+    return toProjectSummary(next);
   });
 
   ipcMain.handle('project:open', async (event) => {
     assertTrustedRenderer(event);
     const result = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Open Axumatic project', properties: ['openFile'],
-      filters: [{ name: 'Axumatic project', extensions: ['axp'] }],
+      title: 'Open Axumatic Project',
+      properties: ['openFile'],
+      filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
     });
     if (result.canceled || !result.filePaths[0]) return null;
+    const targetPath = result.filePaths[0];
+    if (activeProject && samePath(activeProject.filePath, targetPath)) {
+      return toProjectSummary(activeProject);
+    }
     const { projectStorage } = await import('@axumatic/data-database');
-    const next = projectStorage.open(result.filePaths[0]);
-    activeProject?.close();
-    activeProject = next;
-    return { filePath: next.filePath, schemaVersion: next.schemaVersion, integrity: next.integrityCheck() };
+    const next = projectStorage.open(targetPath);
+    setActiveProject(next);
+    return toProjectSummary(next);
   });
 
   ipcMain.handle('project:open-path', async (event, path: string) => {
     assertTrustedRenderer(event);
-    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('Invalid project path.');
+    if (typeof path !== 'string' || !isAbsolute(path)) {
+      throw new Error('Invalid project file path.');
+    }
+    if (activeProject && samePath(activeProject.filePath, path)) {
+      return toProjectSummary(activeProject);
+    }
     const { projectStorage } = await import('@axumatic/data-database');
     const next = projectStorage.open(path);
-    activeProject?.close(); activeProject = next;
-    return { filePath: next.filePath, schemaVersion: next.schemaVersion, integrity: next.integrityCheck() };
+    setActiveProject(next);
+    return toProjectSummary(next);
   });
 
   ipcMain.handle('project:choose-folder', async (event) => {
     assertTrustedRenderer(event);
-    const result = await dialog.showOpenDialog(mainWindow!, { properties: ['openDirectory', 'createDirectory'], title: 'Choose project folder' });
-    if (!result.canceled && result.filePaths[0]) await shell.openPath(result.filePaths[0]);
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      properties: ['openDirectory', 'createDirectory'],
+      title: 'Open Project Directory',
+    });
+    if (!result.canceled && result.filePaths[0]) {
+      const openError = await shell.openPath(result.filePaths[0]);
+      if (openError) throw new Error(openError);
+    }
   });
 
   ipcMain.handle('project:backup', async (event) => {
     assertTrustedRenderer(event);
-    if (!activeProject) throw new Error('Open or create a project before making a backup.');
+    if (!activeProject) {
+      throw new Error('Open or create a project before creating a backup.');
+    }
     const result = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Back up Axumatic project', defaultPath: `${activeProject.filePath}.backup.axp`,
-      filters: [{ name: 'Axumatic project backup', extensions: ['axp'] }],
+      title: 'Back Up Axumatic Project',
+      defaultPath: `${activeProject.filePath.replace(/\.axp$/i, '')}.backup.axp`,
+      filters: [{ name: 'Axumatic Project Backup', extensions: ['axp'] }],
     });
     if (result.canceled || !result.filePath) return null;
-    const temporary = `${result.filePath}.partial-${process.pid}`;
-    await rm(temporary, { force: true });
-    await activeProject.backup(temporary);
+    if (samePath(activeProject.filePath, result.filePath)) {
+      throw new Error('Choose a backup destination different from the currently open project file.');
+    }
+    return activeProject.backup(result.filePath);
+  });
+
+  ipcMain.handle('project:save-as', async (event) => {
+    assertTrustedRenderer(event);
+    if (!activeProject) {
+      throw new Error('Open or create a project before saving a copy.');
+    }
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Save Project Copy As',
+      defaultPath: `${activeProject.filePath.replace(/\.axp$/i, '')}-copy.axp`,
+      filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    if (samePath(activeProject.filePath, result.filePath)) {
+      throw new Error('Choose a destination different from the currently open project file.');
+    }
+    await activeProject.saveAs(result.filePath);
     const { projectStorage } = await import('@axumatic/data-database');
-    const check = projectStorage.open(temporary);
-    try { if (check.integrityCheck() !== 'ok') throw new Error('Backup integrity check failed.'); }
-    finally { check.close(); }
-    await rm(result.filePath, { force: true });
-    await rename(temporary, result.filePath);
-    return result.filePath;
+    const next = projectStorage.open(result.filePath);
+    setActiveProject(next);
+    return toProjectSummary(next);
   });
 
   ipcMain.handle('project:restore', async (event) => {
     assertTrustedRenderer(event);
     const source = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Choose project backup', properties: ['openFile'], filters: [{ name: 'Axumatic project', extensions: ['axp'] }],
+      title: 'Select Project Backup',
+      properties: ['openFile'],
+      filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
     });
     if (source.canceled || !source.filePaths[0]) return null;
     const destination = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Restore project to', defaultPath: 'Restored.axp', filters: [{ name: 'Axumatic project', extensions: ['axp'] }],
+      title: 'Restore Project To',
+      defaultPath: 'Restored Project.axp',
+      filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
     });
     if (destination.canceled || !destination.filePath) return null;
+
+    if (samePath(source.filePaths[0], destination.filePath)) {
+      throw new Error('Restore destination must be different from the source backup file.');
+    }
+    if (activeProject && samePath(activeProject.filePath, destination.filePath)) {
+      setActiveProject(undefined);
+    }
+
     const { projectStorage } = await import('@axumatic/data-database');
     const next = await projectStorage.restore(source.filePaths[0], destination.filePath);
-    activeProject?.close();
-    activeProject = next;
-    return { filePath: next.filePath, schemaVersion: next.schemaVersion, integrity: next.integrityCheck() };
+    setActiveProject(next);
+    return toProjectSummary(next);
   });
-}
-
-function installApplicationMenu(): void {
-  const send = (command: string) => () => mainWindow?.webContents.send('app:command', command);
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'File', submenu: [
-      { label: 'New Project…', accelerator: 'Ctrl+N', click: send('new-project') },
-      { label: 'Open Project…', accelerator: 'Ctrl+O', click: send('open-project') },
-      { label: 'Back up Project…', accelerator: 'Ctrl+Shift+S', click: send('save-backup') },
-      { label: 'Restore Project…', click: send('restore-project') },
-      { type: 'separator' }, { label: 'Home', accelerator: 'Alt+Home', click: send('home') },
-      { type: 'separator' }, { role: 'quit', label: 'Exit' },
-    ] },
-    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { label: 'Home', accelerator: 'Alt+Home', click: send('home') }, { label: 'Project Workspace', click: send('workspace') }, { role: 'togglefullscreen' }] },
-    { label: 'Tools', submenu: [{ label: 'Back up Project…', click: send('save-backup') }, { label: 'Restore Project…', click: send('restore-project') }, { type: 'separator' }, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }] },
-    { label: 'Help', submenu: [{ label: 'Help & About', click: send('help') }] },
-  ]));
 }
 
 function applyDevelopmentCsp(window: BrowserWindow): void {
@@ -241,11 +379,23 @@ function applyDevelopmentCsp(window: BrowserWindow): void {
 
 async function createMainWindow(): Promise<void> {
   splashWindow = new BrowserWindow({
-    width: 520, height: 300, frame: false, resizable: false, center: true, show: false,
+    width: 520,
+    height: 300,
+    frame: false,
+    resizable: false,
+    center: true,
+    show: false,
     backgroundColor: '#171a1e',
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
   });
-  const splashUrl = isDevelopment ? `${process.env.ELECTRON_RENDERER_URL}/splash.html` : 'axumatic://desktop/splash.html';
+  const splashUrl = isDevelopment
+    ? `${process.env.ELECTRON_RENDERER_URL}/splash.html`
+    : 'axumatic://desktop/splash.html';
   await splashWindow.loadURL(splashUrl);
   splashWindow.show();
 
@@ -257,7 +407,9 @@ async function createMainWindow(): Promise<void> {
     title: 'Axumatic',
     show: false,
     backgroundColor: '#171a1e',
-    icon: app.isPackaged ? resolve(process.resourcesPath, 'branding', 'axumatic.ico') : resolve(__dirname, '../../../../Branding/axumatic.ico'),
+    icon: app.isPackaged
+      ? resolve(process.resourcesPath, 'branding', 'axumatic.ico')
+      : resolve(__dirname, '../../../../Branding/axumatic.ico'),
     webPreferences: {
       preload: resolve(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -268,7 +420,8 @@ async function createMainWindow(): Promise<void> {
   });
 
   mainWindow.once('ready-to-show', () => {
-    splashWindow?.close(); splashWindow = undefined;
+    splashWindow?.close();
+    splashWindow = undefined;
     mainWindow?.show();
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -309,8 +462,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  activeProject?.close();
-  activeProject = undefined;
+  setActiveProject(undefined);
   if (process.platform !== 'darwin') app.quit();
 });
 
