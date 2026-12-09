@@ -1,0 +1,8 @@
+{
+  "name": "@axumatic/data-storage-contract",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": { ".": { "types": "./src/index.d.ts" } },
+  "types": "./src/index.d.ts"
+}

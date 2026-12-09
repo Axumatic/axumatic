@@ -2,5 +2,23 @@
   "name": "@axumatic/data-database",
   "private": true,
   "version": "0.1.0",
-  "type": "module"
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "scripts": {
+    "poc": "node ./scripts/run-poc.mjs"
+  },
+  "dependencies": {
+    "@axumatic/data-storage-contract": "workspace:*",
+    "better-sqlite3": "13.2.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0"
+  }
 }

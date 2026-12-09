@@ -14,13 +14,28 @@ Axumatic is an offline-first Windows desktop application for structural detailin
 
 ## Workspace
 
-This is a pnpm workspace with Phase 1 package boundaries. pnpm 11.25.0 is pinned for repeatable local workspace operations. Nx, the UI/build libraries, SQLite driver, and export libraries remain candidates or open choices and are intentionally not installed by this scaffold.
+This is a pnpm workspace with Phase 1 package boundaries. pnpm 11.25.0 is pinned for repeatable local workspace operations. The first Electron/React shell and SQLite `.axp` storage proof are implemented as prototypes; their production choices remain provisional.
 
 ```powershell
 pnpm install
 ```
 
-The workspace is currently a structure and requirements baseline, not yet a runnable desktop app. The first implementation work is the project-file proof of concept and desktop shell described in `docs/roadmap/phase-1-startup.md`.
+To start the desktop renderer and Electron shell:
+
+```powershell
+pnpm install
+pnpm dev
+```
+
+The app and storage proof have been verified on Electron 45.6.1 using better-sqlite3's prebuilt N-API binary. No Visual Studio C++ build tools are required for this tested target. They are only needed if a future target has no compatible prebuilt binary and the addon must be compiled from source. `pnpm install` downloads the Electron runtime, so a restricted network can block startup.
+
+To run the SQLite project-file proof independently:
+
+```powershell
+pnpm poc:project
+```
+
+The current `.axp` prototype uses better-sqlite3. See the proof gates and remaining decisions in `docs/roadmap/phase-1-startup.md` and `docs/decisions/open-decisions.md`.
 
 ## Scope reminder
 

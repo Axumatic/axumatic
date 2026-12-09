@@ -5,17 +5,20 @@
 - Initialized the repository and pnpm workspace structure.
 - Added a Phase 1 requirements baseline, architecture decision record, open-decision register, and project guardrails.
 - Created package boundaries for the initial desktop, platform, engineering, isolated-footing, data, visualization, exchange, and UI areas.
-- Did not install candidate libraries or freeze `.axp`, canonical units, DXF, or engineering input choices.
+- Added a minimal Electron 45.6.1 + electron-vite 6.0.0 + Vite 8.4.1 + React 19.3.1 + TypeScript 7.0.2 shell. Main, preload, and renderer production bundles build; the live Windows development window displays runtime details and confirms the restricted preload bridge is ready. The renderer fallback helped identify and correct the preload output path (`index.cjs`).
+- Added a SQLite `.axp` storage proof using better-sqlite3 13.2.0. All seven WAL snapshot, embedded BLOB round trip, Save As, migration, restore, closed-file move/reopen, forced process-exit rollback, and integrity checks pass under both Node 26.13.1 and Electron 45.6.1, using SQLite 3.54.1.
+- `pnpm --filter @axumatic/desktop typecheck` and `pnpm build` pass. The Electron storage proof confirms the prebuilt N-API addon works on this Windows target; a local C++ toolchain is not required for the current pinned setup.
+- These are prototype results only. Do not freeze `.axp`, canonical units, DXF, or engineering input choices.
 
 ## Next implementation stages
 
 ### 1. Desktop/toolchain proof
 
-Choose and prove an Electron bundler and minimal React/TypeScript shell. Validate offline packaged assets, preload isolation, sandbox, IPC validation, CSP, app lifecycle, and a Windows development build. Record exact versions only after the spike.
+Complete the packaged-app check: verify offline custom-protocol assets and Windows installer compatibility. Keep driver adoption provisional until representative project-size and clean-install evidence is recorded.
 
 ### 2. `.axp` proof of concept
 
-Compare supported SQLite Node drivers. Demonstrate create/open/save/Save As, embedded asset test, WAL behavior, consistent backup/restore, migration, move, crash recovery, and representative file-size performance on Windows. Do not freeze the project schema until OD-001 through OD-004 are resolved.
+The first driver proof passes under Node and the live Electron runtime. Next, measure representative project sizes on the minimum Windows profile. Do not freeze the project schema until OD-001 through OD-004 are resolved.
 
 ### 3. Engineering inputs and fixture approval
 

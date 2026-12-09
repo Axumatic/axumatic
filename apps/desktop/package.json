@@ -2,5 +2,44 @@
   "name": "@axumatic/desktop",
   "private": true,
   "version": "0.1.0",
-  "type": "module"
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "package:win": "pnpm build && electron-builder --win nsis --x64",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
+  },
+  "dependencies": {
+    "@axumatic/data-database": "workspace:*",
+    "@axumatic/data-storage-contract": "workspace:*",
+    "better-sqlite3": "13.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.6.1",
+    "electron-builder": "26.15.6",
+    "electron-vite": "6.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
+  },
+  "build": {
+    "appId": "com.axumatic.desktop",
+    "productName": "Axumatic",
+    "directories": { "output": "release" },
+    "files": ["out/**", "package.json", "node_modules/**"],
+    "extraResources": [{ "from": "../../Branding/axumatic.ico", "to": "branding/axumatic.ico" }],
+    "asar": true,
+    "asarUnpack": ["**/node_modules/better-sqlite3/**"],
+    "npmRebuild": true,
+    "buildDependenciesFromSource": true,
+    "win": { "target": ["nsis"], "icon": "../../Branding/axumatic.ico" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true }
+  }
 }
