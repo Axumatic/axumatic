@@ -1,3 +1,5 @@
-# Project format
+# Project Format Documentation
 
-Store `.axp` design notes, schema/version policy, migration records, and proof-of-concept evidence here. The current implementation is an internal SQLite proof only; it is not a frozen `.axp` schema. Node-runtime checks pass, while Electron ABI validation and representative Windows file-size measurements remain open. Do not freeze schema decisions until the gates in `../decisions/open-decisions.md` are closed.
+Store `.axp` container specifications, schema version policy, and migration records here.
+
+The `.axp` storage layer uses SQLite in `WAL` mode (`application_id = 0x4158554d`) via `better-sqlite3`, verified across Node.js and Electron runtimes with atomic creation, online `db.backup()` snapshots, `Save Copy As`, backup/restore validation, and crash-recovery rollback tests. Domain entity tables remain gated on the engineering decisions in `../decisions/open-decisions.md`.

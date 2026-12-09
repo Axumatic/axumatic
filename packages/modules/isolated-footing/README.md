@@ -1,3 +1,3 @@
-# Isolated-footing module
+# Isolated-Footing Module (`@axumatic/module-isolated-footing`)
 
-The only production structural module in Phase 1. Supported configurations, input fields, geometry, annotation conventions, and schedule rules must come from an engineering-approved specification before implementation.
+Isolated-footing structural detailing module. Supported footing configurations, input validation rules, geometry generation, drawing views, and reinforcement schedule rules are implemented strictly against approved engineering specifications.

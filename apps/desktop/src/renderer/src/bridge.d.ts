@@ -1,15 +1,28 @@
-export {};
+import type { ProjectSummary } from '@axumatic/data-storage-contract';
+
+export interface RuntimeInfo {
+  platform: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  version: string;
+  activeProject: ProjectSummary | null;
+  storageDriver: string;
+}
 
 declare global {
   interface Window {
     axumatic: {
-      getRuntimeInfo(): Promise<unknown>;
-      createProject(name: string): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
-      runtimeVersion: string;
-      openProject(): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
+      readonly runtimeVersion: string;
+      getRuntimeInfo(): Promise<RuntimeInfo>;
+      getActiveProject(): Promise<ProjectSummary | null>;
+      createProject(name: string): Promise<ProjectSummary | null>;
+      openProject(): Promise<ProjectSummary | null>;
+      saveProjectAs(): Promise<ProjectSummary | null>;
       backupProject(): Promise<string | null>;
-      restoreProject(): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
-      openProjectPath(path: string): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
+      restoreProject(): Promise<ProjectSummary | null>;
+      closeProject(): Promise<void>;
+      openProjectPath(path: string): Promise<ProjectSummary | null>;
       openProjectsFolder(): Promise<void>;
       onCommand(callback: (command: string) => void): () => void;
     };

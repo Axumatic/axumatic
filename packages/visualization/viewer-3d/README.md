@@ -1,3 +1,3 @@
-# 3D viewer adapter
+# 3D Viewer Adapter (`@axumatic/viewer-3d`)
 
-Own 3D visualization and interaction, never engineering truth. Three.js is a candidate pending a footing-scene spike for scale, picking, and scene-size behavior.
+3D structural visualization, camera controls, and element picking consuming renderer-neutral scene contracts.
