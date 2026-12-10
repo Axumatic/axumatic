@@ -1,15 +1,46 @@
-export {};
+import type { ProjectSummary } from '@axumatic/data-storage-contract';
+import type { UnitAndDraftingPreferences } from '@axumatic/engineering-units';
+
+export interface RuntimeInfo {
+  platform: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  version: string;
+  activeProject: ProjectSummary | null;
+  storageDriver: string;
+}
+
+export interface SetProjectPreferencesResult {
+  readonly preferences: UnitAndDraftingPreferences;
+  readonly fingerprint: string;
+  readonly markedDeliverablesStale: boolean;
+}
 
 declare global {
   interface Window {
     axumatic: {
-      getRuntimeInfo(): Promise<unknown>;
-      createProject(name: string): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
-      runtimeVersion: string;
-      openProject(): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
+      readonly runtimeVersion: string;
+      getRuntimeInfo(): Promise<RuntimeInfo>;
+      getWorkstationPreferences(): Promise<UnitAndDraftingPreferences>;
+      setWorkstationPreferences(
+        preferences: UnitAndDraftingPreferences,
+      ): Promise<UnitAndDraftingPreferences>;
+      getActiveProject(): Promise<ProjectSummary | null>;
+      getProjectPreferences(): Promise<UnitAndDraftingPreferences | null>;
+      setProjectPreferences(
+        preferences: UnitAndDraftingPreferences,
+      ): Promise<SetProjectPreferencesResult>;
+      createProject(
+        name: string,
+        preferences?: UnitAndDraftingPreferences,
+      ): Promise<ProjectSummary | null>;
+      openProject(): Promise<ProjectSummary | null>;
+      saveProjectAs(): Promise<ProjectSummary | null>;
       backupProject(): Promise<string | null>;
-      restoreProject(): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
-      openProjectPath(path: string): Promise<{ filePath: string; schemaVersion: number; integrity: string } | null>;
+      restoreProject(): Promise<ProjectSummary | null>;
+      closeProject(): Promise<void>;
+      openProjectPath(path: string): Promise<ProjectSummary | null>;
       openProjectsFolder(): Promise<void>;
       onCommand(callback: (command: string) => void): () => void;
     };

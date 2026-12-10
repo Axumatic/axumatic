@@ -2,5 +2,26 @@
   "name": "@axumatic/exchange-pdf",
   "private": true,
   "version": "0.1.0",
-  "type": "module"
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test ./test/*.test.ts"
+  },
+  "dependencies": {
+    "@axumatic/engineering-units": "workspace:*",
+    "pdf-lib": "1.17.1",
+    "pdfkit": "0.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/pdfkit": "0.17.7",
+    "typescript": "7.0.2"
+  }
 }

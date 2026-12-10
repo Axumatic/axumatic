@@ -1,3 +1,3 @@
-# Design system
+# Design System (`@axumatic/ui-design-system`)
 
-Own reusable accessible renderer components. Styling and component libraries remain candidates pending a UI proof of concept.
+Reusable accessible UI components and design tokens for the Axumatic desktop renderer.

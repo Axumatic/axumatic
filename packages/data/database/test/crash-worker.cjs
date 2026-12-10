@@ -5,8 +5,8 @@ if (!projectPath) process.exit(2);
 
 const db = new Database(projectPath, { timeout: 5000 });
 db.exec('BEGIN IMMEDIATE');
-db.prepare(`
-  INSERT INTO ax_poc_records (id, kind, payload_json, created_at, payload_schema_version)
-  VALUES (?, ?, ?, ?, ?)
-`).run('uncommitted-crash-record', 'crash-fixture', '{}', new Date().toISOString(), '1');
+db.prepare('INSERT INTO ax_storage_metadata (key, value) VALUES (?, ?)').run(
+  'uncommitted_crash_key',
+  'should-rollback',
+);
 process.exit(17);

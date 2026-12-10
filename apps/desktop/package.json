@@ -9,11 +9,15 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "package:win": "pnpm build && electron-builder --win nsis --x64",
-    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
+    "test": "node --test ./test/*.test.ts"
   },
   "dependencies": {
     "@axumatic/data-database": "workspace:*",
+    "@axumatic/data-repositories": "workspace:*",
     "@axumatic/data-storage-contract": "workspace:*",
+    "@axumatic/engineering-units": "workspace:*",
+    "@axumatic/platform-contracts": "workspace:*",
     "better-sqlite3": "13.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -37,8 +41,7 @@
     "extraResources": [{ "from": "../../Branding/axumatic.ico", "to": "branding/axumatic.ico" }],
     "asar": true,
     "asarUnpack": ["**/node_modules/better-sqlite3/**"],
-    "npmRebuild": true,
-    "buildDependenciesFromSource": true,
+    "npmRebuild": false,
     "win": { "target": ["nsis"], "icon": "../../Branding/axumatic.ico" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true }
   }

@@ -3,10 +3,20 @@ import { contextBridge, ipcRenderer } from 'electron';
 const axumaticBridge = Object.freeze({
   runtimeVersion: process.versions.electron ?? 'unknown',
   getRuntimeInfo: () => ipcRenderer.invoke('system:runtime-info'),
-  createProject: (name: string) => ipcRenderer.invoke('project:create', name),
+  getWorkstationPreferences: () => ipcRenderer.invoke('workstation:get-preferences'),
+  setWorkstationPreferences: (preferences: unknown) =>
+    ipcRenderer.invoke('workstation:set-preferences', preferences),
+  getActiveProject: () => ipcRenderer.invoke('project:get-active'),
+  getProjectPreferences: () => ipcRenderer.invoke('project:get-preferences'),
+  setProjectPreferences: (preferences: unknown) =>
+    ipcRenderer.invoke('project:set-preferences', preferences),
+  createProject: (name: string, preferences?: unknown) =>
+    ipcRenderer.invoke('project:create', name, preferences),
   openProject: () => ipcRenderer.invoke('project:open'),
+  saveProjectAs: () => ipcRenderer.invoke('project:save-as'),
   backupProject: () => ipcRenderer.invoke('project:backup'),
   restoreProject: () => ipcRenderer.invoke('project:restore'),
+  closeProject: () => ipcRenderer.invoke('project:close'),
   openProjectPath: (path: string) => ipcRenderer.invoke('project:open-path', path),
   openProjectsFolder: () => ipcRenderer.invoke('project:choose-folder'),
   onCommand: (callback: (command: string) => void) => {
