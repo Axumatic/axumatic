@@ -8,11 +8,14 @@
 
 ## Upcoming Engineering & Core Stages
 
-### 1. Core Platform & Domain Contracts
-Implement runtime-neutral contracts in `@axumatic/platform-contracts`, `@axumatic/engineering-domain`, `@axumatic/engineering-units`, and `@axumatic/engineering-geometry` once canonical units and coordinate conventions (`OD-001`) are approved.
+### 1. Core Units, Geometry & MIT Foundation Adapters (Completed)
+- Locked ADRs `ADR-0002` through `ADR-0005` and `THIRD_PARTY_NOTICES.md`.
+- Implemented `@axumatic/engineering-units` (canonical `mm`, `kg`, `MPa`, `rad`, Ethiopian `Ø14`/`Ø24` rebar catalog, `UnitAndDraftingPreferences`, presets, staleness fingerprinting, and Project Creation + Settings UI/IPC integration).
+- Implemented `@axumatic/engineering-geometry` (right-handed `Frame3D`, stacked mat Z-layers, uniform & rectangular central/outer band bar zoning, mandrel fit checks, dual BBS cut-length methods, canonical shape keys, and 3D rebar tube meshes).
+- Installed, pinned, and verified MIT foundation adapters across `@axumatic/exchange-dxf` (`nasjidwg` `0.19.0`), `@axumatic/viewer-2d` (`dxf-render` `1.7.2` + `three` `0.187.0`), `@axumatic/viewer-3d` (`three` `0.187.0`), `@axumatic/exchange-excel` (`exceljs` `4.4.0`), and `@axumatic/exchange-pdf` (`pdfkit` `0.21.0` + `pdf-lib` `1.17.1`).
 
-### 2. Project Domain Schema & Repositories
-Extend `.axp` migrations and `@axumatic/data-repositories` to persist building metadata, reference levels/grids, structural object envelopes, explicit relationships, and artifact provenance.
+### 2. Platform Contracts, Engineering Domain & Project Repositories
+Implement runtime-neutral contracts in `@axumatic/platform-contracts`, `@axumatic/engineering-domain`, and `@axumatic/data-repositories` to persist building metadata, reference levels/grids, structural object envelopes, explicit relationships, versioned `RulePack` bindings, and artifact provenance.
 
 ### 3. Application Orchestration & Background Execution
 Implement `@axumatic/platform-application` use cases, module registry, background worker execution, cooperative cancellation, and atomic artifact publication.

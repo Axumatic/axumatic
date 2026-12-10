@@ -1,4 +1,5 @@
 import type { ProjectSummary } from '@axumatic/data-storage-contract';
+import type { UnitAndDraftingPreferences } from '@axumatic/engineering-units';
 
 export interface RuntimeInfo {
   platform: string;
@@ -10,13 +11,30 @@ export interface RuntimeInfo {
   storageDriver: string;
 }
 
+export interface SetProjectPreferencesResult {
+  readonly preferences: UnitAndDraftingPreferences;
+  readonly fingerprint: string;
+  readonly markedDeliverablesStale: boolean;
+}
+
 declare global {
   interface Window {
     axumatic: {
       readonly runtimeVersion: string;
       getRuntimeInfo(): Promise<RuntimeInfo>;
+      getWorkstationPreferences(): Promise<UnitAndDraftingPreferences>;
+      setWorkstationPreferences(
+        preferences: UnitAndDraftingPreferences,
+      ): Promise<UnitAndDraftingPreferences>;
       getActiveProject(): Promise<ProjectSummary | null>;
-      createProject(name: string): Promise<ProjectSummary | null>;
+      getProjectPreferences(): Promise<UnitAndDraftingPreferences | null>;
+      setProjectPreferences(
+        preferences: UnitAndDraftingPreferences,
+      ): Promise<SetProjectPreferencesResult>;
+      createProject(
+        name: string,
+        preferences?: UnitAndDraftingPreferences,
+      ): Promise<ProjectSummary | null>;
       openProject(): Promise<ProjectSummary | null>;
       saveProjectAs(): Promise<ProjectSummary | null>;
       backupProject(): Promise<string | null>;

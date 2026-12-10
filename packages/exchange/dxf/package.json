@@ -2,5 +2,25 @@
   "name": "@axumatic/exchange-dxf",
   "private": true,
   "version": "0.1.0",
-  "type": "module"
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test ./test/*.test.ts"
+  },
+  "dependencies": {
+    "@axumatic/engineering-units": "workspace:*",
+    "nasjidwg": "0.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "dxf-render": "1.7.2",
+    "typescript": "7.0.2"
+  }
 }

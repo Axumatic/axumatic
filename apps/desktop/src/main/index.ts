@@ -1,8 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
-import type { ProjectDatabase, ProjectSummary } from '@axumatic/data-storage-contract';
+import type { UnitAndDraftingPreferences } from '@axumatic/engineering-units';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import {
+  assertTrustedRendererEvent,
+  DesktopProjectSessionController,
+  WorkstationDefaultsStore,
+} from './session-controller.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -28,24 +33,7 @@ const productionCsp = [
 
 let mainWindow: BrowserWindow | undefined;
 let splashWindow: BrowserWindow | undefined;
-let activeProject: ProjectDatabase | undefined;
-
-function toProjectSummary(handle: ProjectDatabase): ProjectSummary {
-  return {
-    filePath: handle.filePath,
-    schemaVersion: handle.schemaVersion,
-    integrity: handle.integrityCheck(),
-  };
-}
-
-function samePath(left: string, right: string): boolean {
-  const normalizedLeft = resolve(left);
-  const normalizedRight = resolve(right);
-  if (process.platform === 'win32') {
-    return normalizedLeft.toLowerCase() === normalizedRight.toLowerCase();
-  }
-  return normalizedLeft === normalizedRight;
-}
+let sessionController: DesktopProjectSessionController | undefined;
 
 function contentType(path: string): string {
   const lower = path.toLowerCase();
@@ -95,28 +83,15 @@ async function installApplicationProtocol(): Promise<void> {
   });
 }
 
-function trustedRenderer(event: IpcMainInvokeEvent): boolean {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
-  if (!event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return false;
-
-  try {
-    const senderUrl = new URL(event.senderFrame.url);
-    if (isDevelopment) {
-      const rendererUrl = new URL(process.env.ELECTRON_RENDERER_URL!);
-      return senderUrl.origin === rendererUrl.origin;
-    }
-    return senderUrl.protocol === 'axumatic:' && senderUrl.hostname === 'desktop';
-  } catch {
-    return false;
-  }
-}
-
 function assertTrustedRenderer(event: IpcMainInvokeEvent): void {
-  if (!trustedRenderer(event)) throw new Error('Blocked an IPC request from an untrusted frame.');
+  assertTrustedRendererEvent(event, mainWindow, {
+    isDevelopment,
+    devRendererUrl: process.env.ELECTRON_RENDERER_URL,
+  });
 }
 
 function installApplicationMenu(): void {
-  const hasActiveProject = Boolean(activeProject);
+  const hasActiveProject = Boolean(sessionController?.activeDatabase);
   const send = (command: string) => () => mainWindow?.webContents.send('app:command', command);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -125,11 +100,26 @@ function installApplicationMenu(): void {
         submenu: [
           { label: 'New Project…', accelerator: 'Ctrl+N', click: send('new-project') },
           { label: 'Open Project…', accelerator: 'Ctrl+O', click: send('open-project') },
-          { label: 'Save Copy As…', accelerator: 'Ctrl+Alt+S', enabled: hasActiveProject, click: send('save-as-project') },
-          { label: 'Back Up Project…', accelerator: 'Ctrl+Shift+S', enabled: hasActiveProject, click: send('save-backup') },
+          {
+            label: 'Save Copy As…',
+            accelerator: 'Ctrl+Alt+S',
+            enabled: hasActiveProject,
+            click: send('save-as-project'),
+          },
+          {
+            label: 'Back Up Project…',
+            accelerator: 'Ctrl+Shift+S',
+            enabled: hasActiveProject,
+            click: send('save-backup'),
+          },
           { label: 'Restore Project…', click: send('restore-project') },
           { type: 'separator' },
-          { label: 'Close Project', accelerator: 'Ctrl+W', enabled: hasActiveProject, click: send('close-project') },
+          {
+            label: 'Close Project',
+            accelerator: 'Ctrl+W',
+            enabled: hasActiveProject,
+            click: send('close-project'),
+          },
           { label: 'Home', accelerator: 'Alt+Home', click: send('home') },
           { type: 'separator' },
           { role: 'quit', label: 'Exit' },
@@ -177,96 +167,96 @@ function installApplicationMenu(): void {
   );
 }
 
-function setActiveProject(next: ProjectDatabase | undefined): void {
-  if (activeProject && activeProject !== next) {
-    activeProject.close();
+function ensureSession(controller: DesktopProjectSessionController | undefined): DesktopProjectSessionController {
+  if (!controller) {
+    throw new Error('Desktop session controller is not ready.');
   }
-  activeProject = next;
-  installApplicationMenu();
+  return controller;
 }
 
 function registerIpcHandlers(): void {
   ipcMain.handle('system:runtime-info', (event) => {
     assertTrustedRenderer(event);
+    const session = ensureSession(sessionController);
     return {
       platform: process.platform,
       electron: process.versions.electron ?? 'unknown',
       chrome: process.versions.chrome ?? 'unknown',
       node: process.versions.node,
       version: app.getVersion(),
-      activeProject: activeProject ? toProjectSummary(activeProject) : null,
+      activeProject: session.getActiveSummary(),
       storageDriver: 'SQLite (WAL)',
     };
   });
 
+  ipcMain.handle('workstation:get-preferences', async (event): Promise<UnitAndDraftingPreferences> => {
+    assertTrustedRenderer(event);
+    return ensureSession(sessionController).getWorkstationPreferences();
+  });
+
+  ipcMain.handle(
+    'workstation:set-preferences',
+    async (event, rawPreferences: unknown): Promise<UnitAndDraftingPreferences> => {
+      assertTrustedRenderer(event);
+      return ensureSession(sessionController).setWorkstationPreferences(rawPreferences);
+    },
+  );
+
   ipcMain.handle('project:get-active', (event) => {
     assertTrustedRenderer(event);
-    return activeProject ? toProjectSummary(activeProject) : null;
+    return ensureSession(sessionController).getActiveSummary();
+  });
+
+  ipcMain.handle('project:get-preferences', (event): UnitAndDraftingPreferences | null => {
+    assertTrustedRenderer(event);
+    return ensureSession(sessionController).getActiveProjectPreferences();
+  });
+
+  ipcMain.handle('project:set-preferences', (event, rawPreferences: unknown) => {
+    assertTrustedRenderer(event);
+    return ensureSession(sessionController).setActiveProjectPreferences(rawPreferences);
   });
 
   ipcMain.handle('project:close', (event) => {
     assertTrustedRenderer(event);
-    setActiveProject(undefined);
+    ensureSession(sessionController).closeActiveProject();
   });
 
-  ipcMain.handle('project:create', async (event, projectName: string) => {
-    assertTrustedRenderer(event);
-    if (typeof projectName !== 'string' || !projectName.trim()) {
-      throw new Error('Enter a project name.');
-    }
-    const result = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Create Axumatic Project',
-      defaultPath: `${projectName.trim().replace(/[<>:"/\\|?*]/g, '_')}.axp`,
-      filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
-    });
-    if (result.canceled || !result.filePath) return null;
+  ipcMain.handle(
+    'project:create',
+    async (event, projectName: string, rawPreferences?: unknown) => {
+      assertTrustedRenderer(event);
+      const session = ensureSession(sessionController);
+      if (typeof projectName !== 'string' || !projectName.trim()) {
+        throw new Error('Enter a project name.');
+      }
 
-    if (activeProject && samePath(activeProject.filePath, result.filePath)) {
-      setActiveProject(undefined);
-    }
+      const result = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Create Axumatic Project',
+        defaultPath: `${projectName.trim().replace(/[<>:"/\\|?*]/g, '_')}.axp`,
+        filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
 
-    const { projectStorage } = await import('@axumatic/data-database');
-    const next = await projectStorage.create(result.filePath);
-    next.transaction((tx) => {
-      tx.run('INSERT OR REPLACE INTO ax_storage_metadata (key, value) VALUES (?, ?)', [
-        'project_name',
-        projectName.trim(),
-      ]);
-    });
-    setActiveProject(next);
-    return toProjectSummary(next);
-  });
+      return session.createProjectAtPath(result.filePath, projectName, rawPreferences);
+    },
+  );
 
   ipcMain.handle('project:open', async (event) => {
     assertTrustedRenderer(event);
+    const session = ensureSession(sessionController);
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: 'Open Axumatic Project',
       properties: ['openFile'],
       filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    const targetPath = result.filePaths[0];
-    if (activeProject && samePath(activeProject.filePath, targetPath)) {
-      return toProjectSummary(activeProject);
-    }
-    const { projectStorage } = await import('@axumatic/data-database');
-    const next = projectStorage.open(targetPath);
-    setActiveProject(next);
-    return toProjectSummary(next);
+    return session.openProjectAtPath(result.filePaths[0]);
   });
 
   ipcMain.handle('project:open-path', async (event, path: string) => {
     assertTrustedRenderer(event);
-    if (typeof path !== 'string' || !isAbsolute(path)) {
-      throw new Error('Invalid project file path.');
-    }
-    if (activeProject && samePath(activeProject.filePath, path)) {
-      return toProjectSummary(activeProject);
-    }
-    const { projectStorage } = await import('@axumatic/data-database');
-    const next = projectStorage.open(path);
-    setActiveProject(next);
-    return toProjectSummary(next);
+    return ensureSession(sessionController).openProjectAtPath(path);
   });
 
   ipcMain.handle('project:choose-folder', async (event) => {
@@ -283,44 +273,39 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('project:backup', async (event) => {
     assertTrustedRenderer(event);
-    if (!activeProject) {
+    const session = ensureSession(sessionController);
+    const active = session.activeDatabase;
+    if (!active) {
       throw new Error('Open or create a project before creating a backup.');
     }
     const result = await dialog.showSaveDialog(mainWindow!, {
       title: 'Back Up Axumatic Project',
-      defaultPath: `${activeProject.filePath.replace(/\.axp$/i, '')}.backup.axp`,
+      defaultPath: `${active.filePath.replace(/\.axp$/i, '')}.backup.axp`,
       filters: [{ name: 'Axumatic Project Backup', extensions: ['axp'] }],
     });
     if (result.canceled || !result.filePath) return null;
-    if (samePath(activeProject.filePath, result.filePath)) {
-      throw new Error('Choose a backup destination different from the currently open project file.');
-    }
-    return activeProject.backup(result.filePath);
+    return session.backupActiveProjectToPath(result.filePath);
   });
 
   ipcMain.handle('project:save-as', async (event) => {
     assertTrustedRenderer(event);
-    if (!activeProject) {
+    const session = ensureSession(sessionController);
+    const active = session.activeDatabase;
+    if (!active) {
       throw new Error('Open or create a project before saving a copy.');
     }
     const result = await dialog.showSaveDialog(mainWindow!, {
       title: 'Save Project Copy As',
-      defaultPath: `${activeProject.filePath.replace(/\.axp$/i, '')}-copy.axp`,
+      defaultPath: `${active.filePath.replace(/\.axp$/i, '')}-copy.axp`,
       filters: [{ name: 'Axumatic Project', extensions: ['axp'] }],
     });
     if (result.canceled || !result.filePath) return null;
-    if (samePath(activeProject.filePath, result.filePath)) {
-      throw new Error('Choose a destination different from the currently open project file.');
-    }
-    await activeProject.saveAs(result.filePath);
-    const { projectStorage } = await import('@axumatic/data-database');
-    const next = projectStorage.open(result.filePath);
-    setActiveProject(next);
-    return toProjectSummary(next);
+    return session.saveActiveProjectCopyToPath(result.filePath);
   });
 
   ipcMain.handle('project:restore', async (event) => {
     assertTrustedRenderer(event);
+    const session = ensureSession(sessionController);
     const source = await dialog.showOpenDialog(mainWindow!, {
       title: 'Select Project Backup',
       properties: ['openFile'],
@@ -334,17 +319,7 @@ function registerIpcHandlers(): void {
     });
     if (destination.canceled || !destination.filePath) return null;
 
-    if (samePath(source.filePaths[0], destination.filePath)) {
-      throw new Error('Restore destination must be different from the source backup file.');
-    }
-    if (activeProject && samePath(activeProject.filePath, destination.filePath)) {
-      setActiveProject(undefined);
-    }
-
-    const { projectStorage } = await import('@axumatic/data-database');
-    const next = await projectStorage.restore(source.filePaths[0], destination.filePath);
-    setActiveProject(next);
-    return toProjectSummary(next);
+    return session.restoreProjectFromBackup(source.filePaths[0], destination.filePath);
   });
 }
 
@@ -451,6 +426,16 @@ async function createMainWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  const { projectStorage } = await import('@axumatic/data-database');
+  const workstationStore = new WorkstationDefaultsStore(
+    resolve(app.getPath('userData'), 'workstation-settings.json'),
+  );
+  sessionController = new DesktopProjectSessionController({
+    storage: projectStorage,
+    workstationStore,
+    onActiveProjectChanged: () => installApplicationMenu(),
+  });
+
   if (!isDevelopment) await installApplicationProtocol();
   installApplicationMenu();
   registerIpcHandlers();
@@ -462,7 +447,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  setActiveProject(undefined);
+  sessionController?.closeActiveProject();
   if (process.platform !== 'darwin') app.quit();
 });
 

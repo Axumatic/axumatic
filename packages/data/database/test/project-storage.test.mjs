@@ -178,3 +178,33 @@ test('rolls back uncommitted transactions after forced process termination', asy
     }
   });
 });
+
+test('cleanly migrates a Schema v1 .axp project database to Schema v2 on open', async () => {
+  await withTempDir(async (dir) => {
+    const v1Path = join(dir, 'legacy-v1.axp');
+    const rawV1 = new Database(v1Path);
+    rawV1.pragma(`application_id = ${AXUMATIC_APPLICATION_ID}`);
+    rawV1.exec(`
+      CREATE TABLE ax_storage_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+      CREATE TABLE ax_storage_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
+    rawV1.prepare('INSERT INTO ax_storage_migrations (version, applied_at) VALUES (1, ?)').run('2026-12-01T00:00:00.000Z');
+    rawV1.prepare('INSERT INTO ax_storage_metadata (key, value) VALUES (?, ?)').run('project_name', 'Legacy Schema V1');
+    rawV1.pragma('user_version = 1');
+    rawV1.close();
+
+    assert.equal(validateProjectDatabase(v1Path).schemaVersion, 1);
+
+    const upgraded = projectStorage.open(v1Path);
+    try {
+      assert.equal(upgraded.schemaVersion, AXUMATIC_SCHEMA_VERSION);
+      assert.equal(upgraded.integrityCheck(), 'ok');
+      const formatRow = upgraded.transaction((tx) =>
+        tx.get('SELECT value FROM ax_storage_metadata WHERE key = ?', ['format_version']),
+      );
+      assert.equal(formatRow?.value, String(AXUMATIC_SCHEMA_VERSION));
+    } finally {
+      upgraded.close();
+    }
+  });
+});
