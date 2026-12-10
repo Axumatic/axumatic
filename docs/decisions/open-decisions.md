@@ -14,5 +14,5 @@ Do not freeze the affected schema, interface, or release promise until the liste
 | OD-008 | 2D/3D viewers | ACCEPTED (`ADR-0003`) | Selected `dxf-render` `1.7.2` + `three` `0.187.0` (`MIT`) in `@axumatic/viewer-2d` and `three` `0.187.0` (`MIT`) in `@axumatic/viewer-3d`. |
 | OD-009 | PDF/Excel tooling | ACCEPTED (`ADR-0003`) | Selected `exceljs` `4.4.0` (`MIT`) in `@axumatic/exchange-excel` and `pdf-lib` `1.17.1` + `pdfkit` `0.21.0` (`MIT`) in `@axumatic/exchange-pdf`. |
 | OD-010 | Benchmark environment | OPEN | Declare minimum Windows PC profile and small/typical/stress project fixture sizes; then establish numeric thresholds. |
-| OD-011 | Engineering fixture module | OPEN | Define a non-shipping, meaningfully distinct payload/capability fixture that proves registration, persistence envelope, task/provenance flow, deterministic output, and no footing-specific core branch. |
+| OD-011 | Engineering fixture module | IN PROGRESS (`ADR-0006`) | Non-shipping `engineering-fixture-plate` fixture in `@axumatic/platform-application` proves registration, persistence envelope, task/provenance flow, deterministic output, and no footing-specific core branch via automated tests; final fixture sign-off by decision owners pending. |
 

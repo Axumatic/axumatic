@@ -208,7 +208,30 @@ importers:
 
   packages/modules/isolated-footing: {}
 
-  packages/platform/application: {}
+  packages/platform/application:
+    dependencies:
+      '@axumatic/data-repositories':
+        specifier: workspace:*
+        version: link:../../data/repositories
+      '@axumatic/engineering-domain':
+        specifier: workspace:*
+        version: link:../../engineering/domain
+      '@axumatic/platform-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      '@axumatic/data-database':
+        specifier: workspace:*
+        version: link:../../data/database
+      '@axumatic/engineering-units':
+        specifier: workspace:*
+        version: link:../../engineering/units
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/platform/contracts:
     dependencies:
