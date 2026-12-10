@@ -1136,7 +1136,7 @@ export function App() {
               <img
                 className="about-lockup"
                 src="/branding/axumatic-lockup-horizontal-clay.png"
-                alt="Axumatic"
+                alt="AXUMATIC"
               />
             </div>
             <div className="about-body">
@@ -1164,7 +1164,7 @@ export function App() {
               <div className="about-links">
                 <button onClick={openRepository}>Repository</button>
                 <span>·</span>
-                <span>© 2026 Axumatic. All rights reserved.</span>
+                <span>© 2026 AXUMATIC. All rights reserved.</span>
               </div>
               <div className="safety-callout">
                 <b>Engineering Responsibility Notice:</b> Axumatic generates structural detailing
