@@ -344,6 +344,25 @@ function registerIpcHandlers(): void {
     return target.isFullScreen();
   });
 
+  ipcMain.handle('window:set-chrome-theme', (event, mode: unknown) => {
+    assertTrustedRenderer(event);
+    if (mode !== 'light' && mode !== 'dark') {
+      throw new Error('Unknown chrome theme.');
+    }
+    try {
+      // Keep the native caption buttons visually fused with the themed
+      // title bar (both themes must look deliberately designed).
+      mainWindow?.setTitleBarOverlay({
+        color: mode === 'light' ? '#f1e9e0' : '#100b08',
+        symbolColor: mode === 'light' ? '#241812' : '#e9dfd5',
+        height: 32,
+      });
+    } catch {
+      // titleBarOverlay is Windows/macOS only; other platforms ignore it.
+    }
+    return mode;
+  });
+
   ipcMain.handle('app:open-external', async (event, url: unknown) => {
     assertTrustedRenderer(event);
     if (

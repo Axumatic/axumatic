@@ -45,6 +45,7 @@ declare global {
       quit(): Promise<boolean>;
       toggleFullscreen(): Promise<boolean>;
       openExternal(url: string): Promise<boolean>;
+      setChromeTheme(mode: 'light' | 'dark'): Promise<string>;
       onCommand(callback: (command: string) => void): () => void;
     };
   }
