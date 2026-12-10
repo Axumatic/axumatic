@@ -270,6 +270,7 @@ export function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('axumatic.theme', theme);
     localStorage.setItem('axumatic.autobackup', String(backupReminder));
+    void window.axumatic.setChromeTheme(theme as 'light' | 'dark').catch(() => undefined);
   }, [theme, backupReminder]);
 
   useEffect(() => {

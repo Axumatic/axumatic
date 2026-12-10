@@ -22,6 +22,7 @@ const axumaticBridge = Object.freeze({
   quit: () => ipcRenderer.invoke('app:quit'),
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
+  setChromeTheme: (mode: string) => ipcRenderer.invoke('window:set-chrome-theme', mode),
   onCommand: (callback: (command: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, command: string) => callback(command);
     ipcRenderer.on('app:command', listener);
