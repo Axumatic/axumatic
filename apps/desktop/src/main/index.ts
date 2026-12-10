@@ -419,7 +419,7 @@ async function createMainWindow(): Promise<void> {
     height: 820,
     minWidth: 900,
     minHeight: 640,
-    title: 'Axumatic',
+    title: 'AXUMATIC',
     show: false,
     backgroundColor: '#160f0c',
     titleBarStyle: 'hidden',
@@ -442,6 +442,9 @@ async function createMainWindow(): Promise<void> {
     setSplashProgress(100, 'Ready');
     const closingSplash = splashWindow;
     splashWindow = undefined;
+    // DESIGN_RULES.md §2: the application opens as a true maximized
+    // full-screen desktop window (16:9 viewport), not a small floating one.
+    mainWindow?.maximize();
     mainWindow?.show();
     if (closingSplash && !closingSplash.isDestroyed()) {
       setTimeout(() => {
