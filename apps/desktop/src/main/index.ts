@@ -35,6 +35,14 @@ let mainWindow: BrowserWindow | undefined;
 let splashWindow: BrowserWindow | undefined;
 let sessionController: DesktopProjectSessionController | undefined;
 
+function setSplashProgress(percent: number, label: string): void {
+  if (!splashWindow || splashWindow.isDestroyed() || splashWindow.webContents.isDestroyed()) {
+    return;
+  }
+  const script = `window.__setSplashProgress && window.__setSplashProgress(${Math.round(percent)}, ${JSON.stringify(label)});`;
+  void splashWindow.webContents.executeJavaScript(script).catch(() => undefined);
+}
+
 function contentType(path: string): string {
   const lower = path.toLowerCase();
   if (lower.endsWith('.html')) return 'text/html; charset=utf-8';
@@ -321,6 +329,32 @@ function registerIpcHandlers(): void {
 
     return session.restoreProjectFromBackup(source.filePaths[0], destination.filePath);
   });
+
+  ipcMain.handle('app:quit', (event) => {
+    assertTrustedRenderer(event);
+    app.quit();
+    return true;
+  });
+
+  ipcMain.handle('window:toggle-fullscreen', (event) => {
+    assertTrustedRenderer(event);
+    const target = BrowserWindow.getFocusedWindow() ?? mainWindow;
+    if (!target) return false;
+    target.setFullScreen(!target.isFullScreen());
+    return target.isFullScreen();
+  });
+
+  ipcMain.handle('app:open-external', async (event, url: unknown) => {
+    assertTrustedRenderer(event);
+    if (
+      typeof url !== 'string' ||
+      !/^https:\/\/(www\.)?(github\.com|axumatic\.com)(\/|$)/i.test(url)
+    ) {
+      throw new Error('External URL is not allowed.');
+    }
+    await shell.openExternal(url);
+    return true;
+  });
 }
 
 function applyDevelopmentCsp(window: BrowserWindow): void {
@@ -354,13 +388,18 @@ function applyDevelopmentCsp(window: BrowserWindow): void {
 
 async function createMainWindow(): Promise<void> {
   splashWindow = new BrowserWindow({
-    width: 520,
-    height: 300,
+    width: 800,
+    height: 680,
     frame: false,
+    transparent: true,
     resizable: false,
+    movable: false,
     center: true,
     show: false,
-    backgroundColor: '#171a1e',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -373,6 +412,7 @@ async function createMainWindow(): Promise<void> {
     : 'axumatic://desktop/splash.html';
   await splashWindow.loadURL(splashUrl);
   splashWindow.show();
+  setSplashProgress(15, 'Loading application services…');
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -381,10 +421,13 @@ async function createMainWindow(): Promise<void> {
     minHeight: 640,
     title: 'Axumatic',
     show: false,
-    backgroundColor: '#171a1e',
+    backgroundColor: '#160f0c',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#100b08', symbolColor: '#e9dfd5', height: 32 },
+    autoHideMenuBar: true,
     icon: app.isPackaged
       ? resolve(process.resourcesPath, 'branding', 'axumatic.ico')
-      : resolve(__dirname, '../../../../Branding/axumatic.ico'),
+      : resolve(__dirname, '../../../../Branding/axumatic-icon-512.png'),
     webPreferences: {
       preload: resolve(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -394,10 +437,17 @@ async function createMainWindow(): Promise<void> {
     },
   });
 
+  setSplashProgress(45, 'Loading workspace…');
   mainWindow.once('ready-to-show', () => {
-    splashWindow?.close();
+    setSplashProgress(100, 'Ready');
+    const closingSplash = splashWindow;
     splashWindow = undefined;
     mainWindow?.show();
+    if (closingSplash && !closingSplash.isDestroyed()) {
+      setTimeout(() => {
+        if (!closingSplash.isDestroyed()) closingSplash.close();
+      }, 160);
+    }
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, target) => {

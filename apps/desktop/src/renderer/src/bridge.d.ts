@@ -42,6 +42,9 @@ declare global {
       closeProject(): Promise<void>;
       openProjectPath(path: string): Promise<ProjectSummary | null>;
       openProjectsFolder(): Promise<void>;
+      quit(): Promise<boolean>;
+      toggleFullscreen(): Promise<boolean>;
+      openExternal(url: string): Promise<boolean>;
       onCommand(callback: (command: string) => void): () => void;
     };
   }

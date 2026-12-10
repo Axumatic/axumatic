@@ -19,6 +19,9 @@ const axumaticBridge = Object.freeze({
   closeProject: () => ipcRenderer.invoke('project:close'),
   openProjectPath: (path: string) => ipcRenderer.invoke('project:open-path', path),
   openProjectsFolder: () => ipcRenderer.invoke('project:choose-folder'),
+  quit: () => ipcRenderer.invoke('app:quit'),
+  toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
+  openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
   onCommand: (callback: (command: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, command: string) => callback(command);
     ipcRenderer.on('app:command', listener);

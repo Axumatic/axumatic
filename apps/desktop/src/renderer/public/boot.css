@@ -1,0 +1,27 @@
+/* Initial paint before the React bundle mounts (desktop-correct dark canvas). */
+html {
+  background: #160f0c;
+}
+body {
+  margin: 0;
+  background: #160f0c;
+  color: #e9dfd5;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+#root {
+  height: 100vh;
+}
+#root > main {
+  padding: 48px;
+}
+#root > main h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0.12em;
+  color: #f5ede6;
+}
+#root > main p {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #a9988a;
+}

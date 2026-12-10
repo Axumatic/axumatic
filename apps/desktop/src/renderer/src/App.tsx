@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProjectSummary } from '@axumatic/data-storage-contract';
 import {
   UNIT_AND_DRAFTING_PRESETS,
@@ -15,19 +15,23 @@ import {
 import type { RuntimeInfo } from './bridge';
 
 type Recent = { filePath: string; openedAt: string };
-type Page = 'home' | 'recent' | 'workspace' | 'settings' | 'help';
+type Page = 'home' | 'recent' | 'workspace';
 type SettingsSection =
   | 'General'
   | 'Appearance'
-  | 'Interface'
   | 'Units and Standards'
   | 'Project Directories'
   | 'Backup and Recovery'
   | 'Performance'
   | 'About';
+type MenuName = 'File' | 'Home' | 'View' | 'Tools' | 'Help';
+type MenuEntry = { label: string; kbd?: string; disabled?: boolean; action: () => void };
+type MenuSpec = Array<MenuEntry | 'sep'>;
 
 const recentKey = 'axumatic.recent-projects';
 const appDefaultUnitsKey = 'axumatic.default-unit-preferences';
+const RULE_PACK_LABEL = 'CES 149:2015';
+const REPOSITORY_URL = 'https://github.com/Axumatic/axumatic';
 
 function readAppDefaultUnitPreferences(): UnitAndDraftingPreferences {
   try {
@@ -38,16 +42,64 @@ function readAppDefaultUnitPreferences(): UnitAndDraftingPreferences {
     return UNIT_AND_DRAFTING_PRESETS['ethiopian-mm-standard'];
   }
 }
+
 const settingsSections: SettingsSection[] = [
   'General',
   'Appearance',
-  'Interface',
   'Units and Standards',
   'Project Directories',
   'Backup and Recovery',
   'Performance',
   'About',
 ];
+
+const SECTION_ICONS: Record<SettingsSection, string> = {
+  General: 'settings-general',
+  Appearance: 'settings-appearance',
+  'Units and Standards': 'settings-units-standards',
+  'Project Directories': 'settings-directories',
+  'Backup and Recovery': 'settings-backup-recovery',
+  Performance: 'settings-performance',
+  About: 'settings-about',
+};
+
+const SECTION_DESCRIPTIONS: Record<SettingsSection, string> = {
+  General: 'Startup behavior and application defaults.',
+  Appearance: 'Color theme and brand accent.',
+  'Units and Standards': 'Display units, callouts, and drafting conventions for new and active projects.',
+  'Project Directories': 'Where Axumatic project files are stored on this workstation.',
+  'Backup and Recovery': 'Snapshot reminders and verified project backups.',
+  Performance: 'Rendering and runtime performance.',
+  About: 'Version and runtime details.',
+};
+
+const PRESET_ORDER: UnitPresetId[] = [
+  'ethiopian-mm-standard',
+  'ethiopian-cm-plan-hybrid',
+  'si-meters',
+];
+
+const PRESET_LABELS: Record<UnitPresetId, string> = {
+  'ethiopian-mm-standard': 'Ethiopian Standard',
+  'ethiopian-cm-plan-hybrid': 'Ethiopian Hybrid',
+  'si-meters': 'SI Metric',
+};
+
+const PRESET_DESCRIPTIONS: Record<UnitPresetId, string> = {
+  'ethiopian-mm-standard': 'mm member details · m levels · A3 sheets',
+  'ethiopian-cm-plan-hybrid': 'cm plan dimensions · m BBS lengths · A3 sheets',
+  'si-meters': 'm member dimensions · m BBS lengths · A1 sheets',
+};
+
+const PRESET_CHIPS: Record<UnitPresetId, string> = {
+  'ethiopian-mm-standard': 'mm',
+  'ethiopian-cm-plan-hybrid': 'cm',
+  'si-meters': 'm',
+};
+
+function presetLabel(presetId: string): string {
+  return PRESET_LABELS[presetId as UnitPresetId] ?? 'Custom';
+}
 
 function readRecent(): Recent[] {
   try {
@@ -78,6 +130,10 @@ export function App() {
   const [explorerWidth, setExplorerWidth] = useState(240);
   const [propertiesWidth, setPropertiesWidth] = useState(285);
   const [showWizard, setShowWizard] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
+  const [aboutSystemInfo, setAboutSystemInfo] = useState(false);
+  const [openMenu, setOpenMenu] = useState<MenuName | null>(null);
   const [projectName, setProjectName] = useState('Untitled Project');
   const [appDefaultUnits, setAppDefaultUnits] = useState<UnitAndDraftingPreferences>(
     readAppDefaultUnitPreferences,
@@ -91,12 +147,73 @@ export function App() {
   const [backupReminder, setBackupReminder] = useState(
     () => localStorage.getItem('axumatic.autobackup') !== 'false',
   );
+  const settingsSnapshot = useRef<{
+    theme: string;
+    backupReminder: boolean;
+    units: UnitAndDraftingPreferences;
+  } | null>(null);
 
   const openNewProjectWizard = useCallback(() => {
     setProjectName('Untitled Project');
     setWizardUnits(appDefaultUnits);
     setShowWizard(true);
+    setOpenMenu(null);
   }, [appDefaultUnits]);
+
+  const openWizardWithPreset = useCallback((presetId: UnitPresetId) => {
+    setProjectName('Untitled Project');
+    setWizardUnits(UNIT_AND_DRAFTING_PRESETS[presetId]);
+    setShowWizard(true);
+  }, []);
+
+  const openSettings = useCallback(
+    (section?: SettingsSection) => {
+      settingsSnapshot.current = { theme, backupReminder, units: appDefaultUnits };
+      if (section) setSettingsSection(section);
+      setShowSettings(true);
+      setOpenMenu(null);
+    },
+    [theme, backupReminder, appDefaultUnits],
+  );
+
+  const cancelSettings = useCallback(() => {
+    const snapshot = settingsSnapshot.current;
+    if (snapshot) {
+      setTheme(snapshot.theme);
+      setBackupReminder(snapshot.backupReminder);
+      const unitsChanged = JSON.stringify(snapshot.units) !== JSON.stringify(appDefaultUnits);
+      if (unitsChanged) {
+        void updateAppDefaultUnits(snapshot.units).then(() =>
+          setMessage('Settings changes discarded.'),
+        );
+      } else {
+        setMessage('Settings changes discarded.');
+      }
+    }
+    setShowSettings(false);
+  }, [appDefaultUnits]);
+
+  const restoreDefaultSettings = useCallback(() => {
+    setTheme('dark');
+    setBackupReminder(true);
+    void updateAppDefaultUnits(UNIT_AND_DRAFTING_PRESETS['ethiopian-mm-standard']).then(() =>
+      setMessage('Default settings restored.'),
+    );
+  }, []);
+
+  const openAbout = useCallback(() => {
+    setAboutSystemInfo(false);
+    setShowAbout(true);
+    setOpenMenu(null);
+  }, []);
+
+  const openRepository = useCallback(() => {
+    void window.axumatic
+      .openExternal(REPOSITORY_URL)
+      .catch((error: unknown) =>
+        setMessage(error instanceof Error ? error.message : 'Could not open repository.'),
+      );
+  }, []);
 
   const updateAppDefaultUnits = useCallback(async (next: UnitAndDraftingPreferences) => {
     const validated = validateUnitAndDraftingPreferences(next);
@@ -172,6 +289,27 @@ export function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (showAbout) setShowAbout(false);
+      else if (showSettings) setShowSettings(false);
+      else if (showWizard) setShowWizard(false);
+      else if (openMenu) setOpenMenu(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAbout, showSettings, showWizard, openMenu]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest('.menubar')) setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, [openMenu]);
 
   const remember = useCallback(
     (next: ProjectSummary, statusLabel = 'Project ready') => {
@@ -289,10 +427,10 @@ export function App() {
         if (command === 'close-project') void closeProject();
         if (command === 'home') setPage('home');
         if (command === 'workspace' && project) setPage('workspace');
-        if (command === 'settings') setPage('settings');
-        if (command === 'help') setPage('help');
+        if (command === 'settings') openSettings();
+        if (command === 'help') openAbout();
       }),
-    [backup, closeProject, openNewProjectWizard, project, restore, runAction, saveAs],
+    [backup, closeProject, openNewProjectWizard, openAbout, openSettings, project, restore, runAction, saveAs],
   );
 
   const visibleRecent = useMemo(() => {
@@ -319,170 +457,334 @@ export function App() {
   }
 
   const appVersion = runtimeInfo?.version ?? '0.1.0';
+  const sectionTitle =
+    page === 'recent' ? 'Recent Projects' : page === 'workspace' && project ? basename(project.filePath) : 'Home';
+  const activePresetId = projectUnits?.presetId ?? appDefaultUnits.presetId;
+
+  const menuSpecs: Record<MenuName, MenuSpec> = {
+    File: [
+      { label: 'New Project…', kbd: 'Ctrl+N', disabled: busy, action: openNewProjectWizard },
+      {
+        label: 'Open Project…',
+        kbd: 'Ctrl+O',
+        disabled: busy,
+        action: () => void runAction(window.axumatic.openProject, 'Open project'),
+      },
+      'sep',
+      { label: 'Save Copy As…', kbd: 'Ctrl+Alt+S', disabled: busy || !project, action: () => void saveAs() },
+      { label: 'Back Up Project…', kbd: 'Ctrl+Shift+S', disabled: busy || !project, action: () => void backup() },
+      { label: 'Restore Project…', disabled: busy, action: () => void restore() },
+      'sep',
+      { label: 'Close Project', kbd: 'Ctrl+W', disabled: busy || !project, action: () => void closeProject() },
+      { label: 'Home', kbd: 'Alt+Home', action: () => setPage('home') },
+      'sep',
+      { label: 'Exit', action: () => void window.axumatic.quit() },
+    ],
+    Home: [
+      { label: 'Home', action: () => setPage('home') },
+      { label: 'Recent Projects', action: () => setPage('recent') },
+      { label: 'Active Project', disabled: !project, action: () => setPage('workspace') },
+      'sep',
+      { label: 'Settings', kbd: 'Ctrl+,', action: () => openSettings() },
+      { label: 'About', action: openAbout },
+    ],
+    View: [
+      { label: 'Home', kbd: 'Alt+Home', action: () => setPage('home') },
+      { label: 'Project Workspace', disabled: !project, action: () => setPage('workspace') },
+      'sep',
+      { label: 'Fullscreen', action: () => void window.axumatic.toggleFullscreen() },
+    ],
+    Tools: [
+      { label: 'Back Up Project…', disabled: busy || !project, action: () => void backup() },
+      { label: 'Restore Project…', disabled: busy, action: () => void restore() },
+      'sep',
+      { label: 'Settings…', kbd: 'Ctrl+,', action: () => openSettings() },
+    ],
+    Help: [
+      { label: 'About', action: openAbout },
+      { label: 'Repository', action: openRepository },
+    ],
+  };
+
+  const ribbonButtons: Array<{
+    icon: string;
+    label: string;
+    disabled?: boolean;
+    action: () => void;
+  }> = [
+    { icon: 'ribbon-new-project', label: 'New Project', disabled: busy, action: openNewProjectWizard },
+    {
+      icon: 'ribbon-open-project',
+      label: 'Open Project',
+      disabled: busy,
+      action: () => void runAction(window.axumatic.openProject, 'Open project'),
+    },
+    { icon: 'ribbon-save', label: 'Save Copy', disabled: busy || !project, action: () => void saveAs() },
+    { icon: 'ribbon-export', label: 'Backup', disabled: busy || !project, action: () => void backup() },
+    { icon: 'nav-recent', label: 'Restore', disabled: busy, action: () => void restore() },
+  ];
 
   return (
     <div className="ax-app">
       <header className="titlebar">
-        <img className="brand-lockup" src="/branding/axumatic-lockup-horizontal-clay.png" alt="Axumatic" />
-        <div className="titlebar-divider" />
-        <span className="window-title">
-          {project ? `${basename(project.filePath)} — Axumatic` : 'Axumatic — Structural Detailing'}
-        </span>
-        <span className="window-fill" />
-        <span className="system-state">
+        <img className="tb-mark" src="/branding/axumatic-mark-clay.png" alt="" />
+        <span className="tb-name">AXUMATIC</span>
+        <span className="tb-sep">—</span>
+        <span className="tb-title">{sectionTitle}</span>
+        <span className="tb-fill" />
+        <span className="state-pill">
           <i />
-          WORKSTATION
+          {project ? 'Project Open' : 'Local Desktop'}
+          <em>v{appVersion}</em>
         </span>
       </header>
 
-      <div className="commandbar">
-        <button
-          className="cmd-primary"
-          disabled={busy}
-          onClick={openNewProjectWizard}
-        >
-          ＋ New
-        </button>
-        <button disabled={busy} onClick={() => void runAction(window.axumatic.openProject, 'Open project')}>
-          ↗ Open
-        </button>
-        <button disabled={busy || !project} onClick={() => void saveAs()}>
-          ⎘ Save Copy
-        </button>
-        <span className="command-divider" />
-        <button disabled={busy || !project} onClick={() => void backup()}>
-          ▣ Backup
-        </button>
-        <button disabled={busy} onClick={() => void restore()}>
-          ◴ Restore
-        </button>
-        {project && (
-          <>
-            <span className="command-divider" />
-            <button disabled={busy} onClick={() => void closeProject()}>
-              × Close
+      <nav className="menubar" aria-label="Application menu">
+        {(Object.keys(menuSpecs) as MenuName[]).map((name) => (
+          <div className="mb-slot" key={name}>
+            <button
+              className={`mb-item ${openMenu === name ? 'open' : ''}`}
+              onClick={() => setOpenMenu(openMenu === name ? null : name)}
+              onMouseEnter={() => {
+                if (openMenu && openMenu !== name) setOpenMenu(name);
+              }}
+            >
+              {name}
             </button>
-          </>
-        )}
-        <span className="commandbar-fill" />
-        <span className="command-hint">{project ? basename(project.filePath) : 'Select or create a project'}</span>
+            {openMenu === name && (
+              <div className="mb-menu" role="menu">
+                {menuSpecs[name].map((entry, index) =>
+                  entry === 'sep' ? (
+                    <div className="mb-sep" key={`sep-${index}`} />
+                  ) : (
+                    <button
+                      key={entry.label}
+                      role="menuitem"
+                      disabled={entry.disabled}
+                      onClick={() => {
+                        setOpenMenu(null);
+                        entry.action();
+                      }}
+                    >
+                      <span>{entry.label}</span>
+                      {entry.kbd && <span className="mb-kbd">{entry.kbd}</span>}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </nav>
+
+      <div className="ribbon">
+        <div className="ribbon-group">
+          <div className="ribbon-items">
+            {ribbonButtons.map((button) => (
+              <button
+                key={button.label}
+                className="ribbon-btn"
+                disabled={button.disabled}
+                onClick={button.action}
+              >
+                <img src={`/icons/${button.icon}.svg`} alt="" />
+                <span>{button.label}</span>
+              </button>
+            ))}
+          </div>
+          <span className="ribbon-caption">Project</span>
+        </div>
+        <span className="ribbon-sep" />
+        <div className="ribbon-group">
+          <div className="ribbon-items">
+            <button
+              className="ribbon-btn"
+              disabled={busy}
+              onClick={() => openSettings('Units and Standards')}
+            >
+              <img src="/icons/ribbon-units.svg" alt="" />
+              <span>Units &amp; Standards</span>
+            </button>
+          </div>
+          <span className="ribbon-caption">Standards &amp; Units</span>
+        </div>
+        <span className="ribbon-sep" />
+        <div className="ribbon-group">
+          <div className="ribbon-items">
+            <button className="ribbon-btn" disabled={busy} onClick={() => openSettings()}>
+              <img src="/icons/ribbon-settings.svg" alt="" />
+              <span>Settings</span>
+            </button>
+          </div>
+          <span className="ribbon-caption">Environment</span>
+        </div>
+        <span className="ribbon-sep" />
+        <div className="ribbon-group">
+          <div className="ribbon-items">
+            <button className="ribbon-btn" onClick={openAbout}>
+              <img src="/icons/ribbon-help.svg" alt="" />
+              <span>Help</span>
+            </button>
+            <button className="ribbon-btn" onClick={openAbout}>
+              <img src="/icons/ribbon-about.svg" alt="" />
+              <span>About</span>
+            </button>
+          </div>
+          <span className="ribbon-caption">Support</span>
+        </div>
       </div>
 
       <div className="app-body">
         <aside className="sidebar">
-          <div className="side-caption">WORKSPACE</div>
-          <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => setPage('home')}>
-            <span>⌂</span>Home
+          <div className="side-caption">Workspace</div>
+          <button
+            className={`side-link ${page === 'home' ? 'active' : ''}`}
+            onClick={() => setPage('home')}
+          >
+            <img src="/icons/nav-home.svg" alt="" />
+            Home
           </button>
-          <button className={`side-link ${page === 'recent' ? 'active' : ''}`} onClick={() => setPage('recent')}>
-            <span>◷</span>Recent Projects
+          <button
+            className={`side-link ${page === 'recent' ? 'active' : ''}`}
+            onClick={() => setPage('recent')}
+          >
+            <img src="/icons/nav-recent.svg" alt="" />
+            Recent Projects
+            <span className="badge">{recent.length}</span>
           </button>
           {project && (
             <button
               className={`side-link ${page === 'workspace' ? 'active' : ''}`}
               onClick={() => setPage('workspace')}
             >
-              <span>▦</span>Active Project
+              <img src="/icons/file-axp-project.svg" alt="" />
+              Active Project
             </button>
           )}
-          <div className="side-caption side-gap">APPLICATION</div>
-          <button
-            className={`side-link ${page === 'settings' ? 'active' : ''}`}
-            onClick={() => setPage('settings')}
-          >
-            <span>⚙</span>Settings
+          <button className="side-link" onClick={() => openSettings()}>
+            <img src="/icons/settings-general.svg" alt="" />
+            Settings
           </button>
-          <button className={`side-link ${page === 'help' ? 'active' : ''}`} onClick={() => setPage('help')}>
-            <span>ⓘ</span>Help & About
+          <button className="side-link" onClick={openAbout}>
+            <img src="/icons/settings-about.svg" alt="" />
+            About
           </button>
-          <div className="sidebar-bottom">
-            <img src="/branding/axumatic-mark-clay.png" alt="" />
-            <div>
-              <b>Axumatic</b>
-              <small>Structural Detailing</small>
+
+          <div className="profile-card">
+            <div className="profile-title">Active Design Profile</div>
+            <div className="profile-row">
+              <span>Rule Pack</span>
+              <b>{RULE_PACK_LABEL}</b>
             </div>
-            <span className="build-tag">v{appVersion}</span>
+            <div className="profile-row">
+              <span>Canonical Units</span>
+              <b>mm · kg · MPa · rad</b>
+            </div>
+            <div className="profile-row">
+              <span>Default Preset</span>
+              <b>{presetLabel(activePresetId)}</b>
+            </div>
           </div>
         </aside>
 
-        <main className="content-area">
+        <main className="content">
           {page === 'home' && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="overline">PROJECT CONTROL CENTER</div>
-                  <h1>Welcome to Axumatic</h1>
-                  <p>Structural engineering detailing workspace</p>
+            <div className="page home-page">
+              <div className="home-hero">
+                <img className="hero-art" src="/art/hero-building.png" alt="" />
+                <div className="hero-copy">
+                  <div className="overline">Structural Detailing Workspace</div>
+                  <h1>Welcome to AXUMATIC</h1>
+                  <p>
+                    Create a new project or open an existing <b>.axp</b> file to begin detailing,
+                    scheduling, and deliverable management.
+                  </p>
                 </div>
-                <button className="button-outline" onClick={() => setPage('help')}>
-                  Product information
-                </button>
               </div>
 
-              <section className="home-command">
-                <div className="command-copy">
-                  <span className="eyebrow">PROJECTS</span>
-                  <h2>Start with a project.</h2>
-                  <p>Create a new Axumatic project file or open an existing project from this workstation.</p>
-                  <div className="command-actions">
-                    <button
-                      className="button-brand"
-                      disabled={busy}
-                      onClick={openNewProjectWizard}
-                    >
-                      <b>＋</b> New Project <kbd>Ctrl+N</kbd>
+              <div className="home-grid">
+                <div className="home-main">
+                  <div className="action-cards">
+                    <button className="action-card" disabled={busy} onClick={openNewProjectWizard}>
+                      <img src="/icons/card-new-project.svg" alt="" />
+                      <b>New Project</b>
+                      <span>Start a new .axp project file</span>
+                      <kbd>Ctrl+N</kbd>
                     </button>
                     <button
-                      className="button-secondary"
+                      className="action-card"
                       disabled={busy}
                       onClick={() => void runAction(window.axumatic.openProject, 'Open project')}
                     >
-                      <b>↗</b> Open Project <kbd>Ctrl+O</kbd>
+                      <img src="/icons/card-open-project.svg" alt="" />
+                      <b>Open Project</b>
+                      <span>Open an existing .axp file</span>
+                      <kbd>Ctrl+O</kbd>
                     </button>
-                    <button className="button-outline" disabled={busy} onClick={() => void restore()}>
-                      Restore Backup…
+                    <button className="action-card" disabled={busy} onClick={() => void restore()}>
+                      <img src="/icons/nav-recent.svg" alt="" />
+                      <b>Restore Backup</b>
+                      <span>Restore from a backup snapshot</span>
                     </button>
                   </div>
-                </div>
-                <div className="home-brand-art">
-                  <div className="art-cross" />
-                  <div className="art-footing">
-                    <i />
-                  </div>
-                  <span>DETAILING WORKSPACE</span>
-                </div>
-              </section>
 
-              <section className="recent-block">
-                <div className="section-head">
-                  <div>
-                    <div className="overline">RECENT FILES</div>
-                    <h2>Recent Projects</h2>
-                  </div>
-                  <div className="section-tools">
-                    <label className="search-field">
-                      <span>⌕</span>
-                      <input
-                        placeholder="Search projects"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                      />
-                    </label>
-                    <button className="text-action" onClick={() => setPage('recent')}>
-                      View all <span>→</span>
-                    </button>
-                  </div>
+                  <section className="recent-block">
+                    <div className="section-head">
+                      <div>
+                        <div className="overline">Recent Files</div>
+                        <h2>Recent Projects</h2>
+                      </div>
+                      <div className="section-tools">
+                        <label className="search-field">
+                          <span>⌕</span>
+                          <input
+                            placeholder="Search projects"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                          />
+                        </label>
+                        <button className="text-action" onClick={() => setPage('recent')}>
+                          View all <span>→</span>
+                        </button>
+                      </div>
+                    </div>
+                    <RecentTable items={visibleRecent.slice(0, 5)} open={openRecent} remove={removeRecent} />
+                  </section>
                 </div>
-                <RecentTable items={visibleRecent.slice(0, 5)} open={openRecent} remove={removeRecent} />
-              </section>
-            </>
+
+                <aside className="home-side">
+                  <div className="side-head">
+                    <div className="overline">Standard Presets</div>
+                    <h2>Project Presets</h2>
+                  </div>
+                  {PRESET_ORDER.map((presetId) => (
+                    <button
+                      key={presetId}
+                      className="preset-card"
+                      onClick={() => openWizardWithPreset(presetId)}
+                    >
+                      <span className="preset-top">
+                        <b>{PRESET_LABELS[presetId]}</b>
+                        <span className="preset-chip">{PRESET_CHIPS[presetId]}</span>
+                      </span>
+                      <span className="preset-desc">{PRESET_DESCRIPTIONS[presetId]}</span>
+                      <span className="preset-badge">{RULE_PACK_LABEL}</span>
+                    </button>
+                  ))}
+                  <div className="preset-note">
+                    <b>{RULE_PACK_LABEL}</b> is pinned as the default rule pack for every new project.
+                    Internal storage is always canonical <b>mm · kg · MPa · rad</b>.
+                  </div>
+                </aside>
+              </div>
+            </div>
           )}
 
           {page === 'recent' && (
-            <>
+            <div className="page">
               <div className="page-heading">
                 <div>
-                  <div className="overline">PROJECT MANAGEMENT</div>
+                  <div className="overline">Project Management</div>
                   <h1>Recent Projects</h1>
                   <p>Open, search, sort, or remove projects from your workstation history.</p>
                 </div>
@@ -494,11 +796,7 @@ export function App() {
                   >
                     Open Project…
                   </button>
-                  <button
-                    className="button-brand"
-                    disabled={busy}
-                    onClick={openNewProjectWizard}
-                  >
+                  <button className="button-brand" disabled={busy} onClick={openNewProjectWizard}>
                     ＋ New Project
                   </button>
                 </div>
@@ -521,27 +819,11 @@ export function App() {
                 </label>
               </div>
               <RecentTable items={visibleRecent} open={openRecent} remove={removeRecent} />
-            </>
+            </div>
           )}
 
           {page === 'workspace' && project && (
-            <>
-              <div className="workspace-toolbar">
-                <div>
-                  <div className="overline">PROJECT WORKSPACE</div>
-                  <h1>{basename(project.filePath)}</h1>
-                  <p className="path-line">{project.filePath}</p>
-                </div>
-                <div className="heading-actions">
-                  <button className="button-secondary" disabled={busy} onClick={() => void backup()}>
-                    Back Up Project…
-                  </button>
-                  <button className="button-outline" disabled={busy} onClick={() => void closeProject()}>
-                    Close Project
-                  </button>
-                </div>
-              </div>
-
+            <div className="page fill">
               <div
                 className="workbench"
                 style={{
@@ -550,16 +832,17 @@ export function App() {
               >
                 <aside className="dock explorer-dock">
                   <div className="dock-title">
-                    <span>PROJECT EXPLORER</span>
+                    <span>Project Explorer</span>
                   </div>
                   <div className="dock-inner">
                     <button className="tree-root" type="button">
-                      ▾ <b>{basename(project.filePath)}</b>
+                      <img src="/icons/tree-folder.svg" alt="" />
+                      <b>{basename(project.filePath)}</b>
                     </button>
                     <div className="project-summary">
                       <div className="project-row">
                         <span>File</span>
-                        <b>{basename(project.filePath)}</b>
+                        <b title={project.filePath}>{project.filePath}</b>
                       </div>
                       <div className="project-row">
                         <span>Engine</span>
@@ -571,7 +854,7 @@ export function App() {
                       </div>
                     </div>
                     <div className="tree-placeholder">
-                      <div>◇</div>
+                      <img src="/icons/tree-document.svg" alt="" />
                       <b>Empty project</b>
                       <span>Structural elements, levels, and schedules added to this project appear here.</span>
                     </div>
@@ -617,10 +900,13 @@ export function App() {
                   </div>
                   <div className="viewport-canvas">
                     <div className="viewport-grid" />
+                    <img className="viewport-art" src="/art/workspace-placeholder.png" alt="" />
                     <div className="viewport-empty">
-                      <div className="viewport-mark">⌑</div>
                       <b>No active view</b>
-                      <span>Select or create a structural element in Project Explorer to inspect drawings and views.</span>
+                      <span>
+                        Structural elements, levels, and schedules added to this project will appear
+                        here as the modeling workspace comes online.
+                      </span>
                     </div>
                     <span className="axis-mark">
                       X <i /> Y <i /> Z
@@ -652,7 +938,7 @@ export function App() {
 
                 <aside className="dock properties-dock">
                   <div className="dock-title">
-                    <span>PROPERTIES</span>
+                    <span>Properties</span>
                   </div>
                   <div className="properties-empty">
                     <span>◇</span>
@@ -661,148 +947,243 @@ export function App() {
                   </div>
                 </aside>
               </div>
-            </>
-          )}
-
-          {page === 'settings' && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="overline">APPLICATION</div>
-                  <h1>Settings & Preferences</h1>
-                  <p>Configure Axumatic preferences for this workstation.</p>
-                </div>
-              </div>
-              <div className="settings-layout">
-                <nav className="settings-nav">
-                  {settingsSections.map((section) => (
-                    <button
-                      key={section}
-                      className={settingsSection === section ? 'selected' : ''}
-                      onClick={() => setSettingsSection(section)}
-                    >
-                      <span>{sectionIcon(section)}</span>
-                      <span>{section}</span>
-                    </button>
-                  ))}
-                </nav>
-                <section className="settings-content">
-                  <div className="overline">PREFERENCES</div>
-                  <h2>{settingsSection}</h2>
-                  <SettingsPanel
-                    section={settingsSection}
-                    theme={theme}
-                    setTheme={setTheme}
-                    backupReminder={backupReminder}
-                    setBackupReminder={setBackupReminder}
-                    openFolder={() => void openProjectsDirectory()}
-                    runtimeInfo={runtimeInfo}
-                    activeProject={project}
-                    projectUnits={projectUnits}
-                    onUpdateProjectUnits={updateActiveProjectUnits}
-                    appDefaultUnits={appDefaultUnits}
-                    onUpdateAppDefaultUnits={updateAppDefaultUnits}
-                  />
-                </section>
-              </div>
-            </>
-          )}
-
-          {page === 'help' && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="overline">PRODUCT INFORMATION</div>
-                  <h1>Help & About</h1>
-                  <p>Application build details, runtime diagnostics, and engineering scope notice.</p>
-                </div>
-              </div>
-              <section className="about-panel">
-                <img src="/branding/axumatic-lockup-horizontal-clay.png" alt="Axumatic" />
-                <div className="about-rule" />
-                <div className="about-version">VERSION {appVersion} · WINDOWS DESKTOP</div>
-                <p>Structural engineering detailing and schedule preparation suite.</p>
-                <div className="about-grid">
-                  <span>Application version</span>
-                  <b>{appVersion}</b>
-                  <span>Desktop runtime</span>
-                  <b>Electron {runtimeInfo?.electron ?? window.axumatic.runtimeVersion}</b>
-                  <span>Node.js runtime</span>
-                  <b>{runtimeInfo?.node ?? '—'}</b>
-                  <span>Project database</span>
-                  <b>{runtimeInfo?.storageDriver ?? 'SQLite (WAL)'}</b>
-                  <span>Active project</span>
-                  <b>{project ? basename(project.filePath) : 'None'}</b>
-                </div>
-                <div className="safety-callout">
-                  <b>Engineering Responsibility Notice:</b> Axumatic generates structural detailing drawings and
-                  reinforcement schedules strictly from engineer-supplied parameters. It does not perform structural
-                  analysis, design verification, or code-compliance certification. All outputs must be reviewed and
-                  approved by a licensed structural engineer prior to issue.
-                </div>
-              </section>
-            </>
+            </div>
           )}
         </main>
       </div>
 
       <footer className="statusbar">
         <span className="status-led" />
-        <span>{busy ? 'Working…' : message}</span>
+        <span className="status-msg">{busy ? 'Working…' : message}</span>
         <span className="status-spacer" />
-        <span>{project ? 'PROJECT ACTIVE' : 'NO PROJECT'}</span>
+        <span className="status-item">Units: {presetLabel(activePresetId)}</span>
         <span className="status-sep" />
-        <span>AXUMATIC v{appVersion}</span>
+        <span className="status-item">Rule Pack: {RULE_PACK_LABEL}</span>
+        <span className="status-sep" />
+        <span className="status-item">Backup Reminder: {backupReminder ? 'ON' : 'OFF'}</span>
+        <span className="status-sep" />
+        <span className="status-item">AXUMATIC v{appVersion}</span>
       </footer>
 
       {showWizard && (
-        <div className="modal-scrim" role="presentation">
-          <section className="wizard" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
-            <header>
-              <div>
-                <div className="overline">NEW PROJECT</div>
-                <h2 id="wizard-title">Create Project</h2>
-              </div>
+        <div
+          className="modal-scrim"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowWizard(false);
+          }}
+        >
+          <section className="dialog wizard" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+            <header className="dialog-title">
+              <img src="/branding/axumatic-mark-clay.png" alt="" />
+              <b id="wizard-title">AXUMATIC</b>
+              <span>— New Project</span>
+              <span className="tb-fill" />
               <button className="modal-close" aria-label="Close" onClick={() => setShowWizard(false)}>
                 ×
               </button>
             </header>
-            <div className="wizard-form">
-              <label>
-                Project name
-                <input
-                  autoFocus
-                  value={projectName}
-                  onChange={(event) => setProjectName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') void createProject();
-                    if (event.key === 'Escape') setShowWizard(false);
-                  }}
-                  placeholder="e.g. Commercial Office Tower"
-                />
-              </label>
-              <UnitPreferencesEditor
-                value={wizardUnits}
-                onChange={setWizardUnits}
-                compact
-              />
-              <p className="form-help">
-                Internal canonical storage uses <b>mm, kg, MPa, rad</b>. Display, callout, DXF, and BBS preferences can also be adjusted anytime in Settings.
-              </p>
-              <div className="wizard-info">
-                <span>AXP</span>
-                <div>
-                  <b>Axumatic Project Database (.axp)</b>
-                  <small>Transactional single-file project container with write-ahead logging and integrity checks.</small>
+            <div className="wizard-body">
+              <nav className="preset-rail" aria-label="Project preset">
+                <div className="rail-caption">PROJECT PRESET</div>
+                {PRESET_ORDER.map((presetId) => (
+                  <button
+                    key={presetId}
+                    className={`preset-pill ${wizardUnits.presetId === presetId ? 'active' : ''}`}
+                    onClick={() => setWizardUnits(UNIT_AND_DRAFTING_PRESETS[presetId])}
+                  >
+                    <span>{PRESET_LABELS[presetId]}</span>
+                    <em className="chip">{PRESET_CHIPS[presetId]}</em>
+                  </button>
+                ))}
+                <div className="rail-note">
+                  Every preset stores canonical <b>mm · kg · MPa · rad</b> inside the .axp file.
                 </div>
+              </nav>
+              <div className="wizard-main">
+                <div className="wizard-banner">
+                  <img src="/art/creation-banner.png" alt="" />
+                  <span className="banner-chip left">Axumatic Project • .axp</span>
+                  <span className="banner-chip right">SQLite WAL • Integrity checked</span>
+                </div>
+                <label className="form-field">
+                  <span>Project Name:</span>
+                  <input
+                    autoFocus
+                    value={projectName}
+                    onChange={(event) => setProjectName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void createProject();
+                    }}
+                    placeholder="e.g. Commercial Office Tower"
+                  />
+                </label>
+                <UnitPreferencesEditor value={wizardUnits} onChange={setWizardUnits} compact />
+                <p className="form-help">
+                  The save dialog chooses where the <b>.axp</b> file is written. Internal canonical
+                  storage uses <b>mm, kg, MPa, rad</b>; display, callout, DXF, and BBS preferences can
+                  be adjusted anytime in Settings.
+                </p>
               </div>
             </div>
-            <footer>
+            <footer className="dialog-footer">
+              <span className="footer-fill" />
               <button className="button-secondary" onClick={() => setShowWizard(false)}>
                 Cancel
               </button>
-              <button className="button-brand" disabled={busy || !projectName.trim()} onClick={() => void createProject()}>
+              <button
+                className="button-brand"
+                disabled={busy || !projectName.trim()}
+                onClick={() => void createProject()}
+              >
                 {busy ? 'Creating…' : 'Choose Location & Create →'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {showSettings && (
+        <div
+          className="modal-scrim"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) cancelSettings();
+          }}
+        >
+          <section
+            className="dialog settings-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+          >
+            <header className="dialog-title">
+              <img src="/branding/axumatic-mark-clay.png" alt="" />
+              <b id="settings-title">AXUMATIC</b>
+              <span>— Settings</span>
+              <span className="tb-fill" />
+              <button className="modal-close" aria-label="Close" onClick={cancelSettings}>
+                ×
+              </button>
+            </header>
+            <div className="settings-body">
+              <nav className="settings-nav" aria-label="Settings sections">
+                {settingsSections.map((section) => (
+                  <button
+                    key={section}
+                    className={settingsSection === section ? 'selected' : ''}
+                    onClick={() => setSettingsSection(section)}
+                  >
+                    <img src={`/icons/${SECTION_ICONS[section]}.svg`} alt="" />
+                    <span>{section}</span>
+                  </button>
+                ))}
+              </nav>
+              <section className="settings-content">
+                <h2>{settingsSection}</h2>
+                <p className="section-desc">{SECTION_DESCRIPTIONS[settingsSection]}</p>
+                <SettingsPanel
+                  section={settingsSection}
+                  theme={theme}
+                  setTheme={setTheme}
+                  backupReminder={backupReminder}
+                  setBackupReminder={setBackupReminder}
+                  openFolder={() => void openProjectsDirectory()}
+                  runtimeInfo={runtimeInfo}
+                  activeProject={project}
+                  projectUnits={projectUnits}
+                  onUpdateProjectUnits={updateActiveProjectUnits}
+                  appDefaultUnits={appDefaultUnits}
+                  onUpdateAppDefaultUnits={updateAppDefaultUnits}
+                />
+              </section>
+            </div>
+            <footer className="dialog-footer">
+              <button className="button-secondary" onClick={restoreDefaultSettings}>
+                Restore Defaults
+              </button>
+              <span className="footer-fill" />
+              <button className="button-secondary" onClick={cancelSettings}>
+                Cancel
+              </button>
+              <button className="button-brand" onClick={() => setShowSettings(false)}>
+                OK
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {showAbout && (
+        <div
+          className="modal-scrim"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowAbout(false);
+          }}
+        >
+          <section className="dialog about-dialog" role="dialog" aria-modal="true" aria-labelledby="about-title">
+            <header className="dialog-title">
+              <img src="/branding/axumatic-mark-clay.png" alt="" />
+              <b id="about-title">About AXUMATIC</b>
+              <span className="tb-fill" />
+              <button className="modal-close" aria-label="Close" onClick={() => setShowAbout(false)}>
+                ×
+              </button>
+            </header>
+            <div className="about-banner">
+              <img className="about-art" src="/art/about-wireframe.png" alt="" />
+              <img
+                className="about-lockup"
+                src="/branding/axumatic-lockup-horizontal-clay.png"
+                alt="Axumatic"
+              />
+            </div>
+            <div className="about-body">
+              <div className="about-meta">
+                <span>Version</span>
+                <b>
+                  {appVersion} · {runtimeInfo?.platform ?? 'desktop'}
+                </b>
+                <span>Build</span>
+                <b>
+                  Electron {runtimeInfo?.electron ?? window.axumatic.runtimeVersion} ·{' '}
+                  {runtimeInfo?.storageDriver ?? 'SQLite (WAL)'}
+                </b>
+                <span>Active project</span>
+                <b>{project ? basename(project.filePath) : 'None'}</b>
+                {aboutSystemInfo && (
+                  <>
+                    <span>Node.js runtime</span>
+                    <b>{runtimeInfo?.node ?? '—'}</b>
+                    <span>Chromium runtime</span>
+                    <b>{runtimeInfo?.chrome ?? '—'}</b>
+                  </>
+                )}
+              </div>
+              <div className="about-links">
+                <button onClick={openRepository}>Repository</button>
+                <span>·</span>
+                <span>© 2026 Axumatic. All rights reserved.</span>
+              </div>
+              <div className="safety-callout">
+                <b>Engineering Responsibility Notice:</b> Axumatic generates structural detailing
+                drawings and reinforcement schedules strictly from engineer-supplied parameters. It
+                does not perform structural analysis, design verification, or code-compliance
+                certification. All outputs must be reviewed and approved by a licensed structural
+                engineer prior to issue.
+              </div>
+            </div>
+            <footer className="dialog-footer">
+              <button
+                className="button-secondary"
+                onClick={() => setAboutSystemInfo((value) => !value)}
+              >
+                {aboutSystemInfo ? 'Hide System Info…' : 'System Info…'}
+              </button>
+              <span className="footer-fill" />
+              <button className="button-brand" onClick={() => setShowAbout(false)}>
+                OK
               </button>
             </footer>
           </section>
@@ -841,7 +1222,7 @@ function RecentTable({
       {items.map((item) => (
         <div className="table-row" key={item.filePath} onDoubleClick={() => open(item)}>
           <span className="project-cell">
-            <i>AXP</i>
+            <img className="file-tile" src="/icons/file-axp-project.svg" alt="" />
             <span>
               <b>{basename(item.filePath)}</b>
               <small>Axumatic Project</small>
@@ -864,21 +1245,6 @@ function RecentTable({
       ))}
     </div>
   );
-}
-
-function sectionIcon(section: SettingsSection): string {
-  return (
-    {
-      General: '⚙',
-      Appearance: '◐',
-      Interface: '▤',
-      'Units and Standards': '⌗',
-      'Project Directories': '▰',
-      'Backup and Recovery': '◷',
-      Performance: '◈',
-      About: 'ⓘ',
-    } as Record<SettingsSection, string>
-  )[section];
 }
 
 function SettingsPanel({
@@ -918,7 +1284,7 @@ function SettingsPanel({
           </select>
         </SettingRow>
         <SettingRow title="Brand accent" description="Primary Axumatic clay highlight">
-          <span className="accent-swatch">#B4664B</span>
+          <span className="accent-swatch">#DF895E</span>
         </SettingRow>
       </>
     );
@@ -1021,23 +1387,13 @@ function SettingsPanel({
       </SettingRow>
     );
   }
-  if (section === 'Interface') {
-    return (
-      <SettingRow
-        title="Dockable workspace panels"
-        description="Project Explorer and Properties docks can be resized by dragging their vertical splitters."
-      >
-        <span className="version-label">ENABLED</span>
-      </SettingRow>
-    );
-  }
   return (
     <>
       <SettingRow
         title="Startup view"
-        description="Axumatic launches to the Project Control Center unless an active project session is already open."
+        description="Axumatic launches to the Home dashboard unless an active project session is already open."
       >
-        <span className="version-label">PROJECT CONTROL CENTER</span>
+        <span className="version-label">HOME DASHBOARD</span>
       </SettingRow>
       <SettingRow
         title="Startup splash screen"
