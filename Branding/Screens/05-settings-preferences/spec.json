@@ -1,0 +1,105 @@
+{
+  "screen_id": "05-settings-preferences",
+  "screen_name": "Settings & Preferences Modal Dialog",
+  "reference_source": "Axumatic Engineering UI Design Board-1 (Settings & Preferences — shown over full-screen 16:9 workspace)",
+  "viewport_2x": { "width": 2560, "height": 1440, "aspect_ratio": "16:9" },
+  "modal_backdrop_css": {
+    "backdrop_filter": "blur(4px)",
+    "background": "rgba(10, 6, 4, 0.66)"
+  },
+  "dialog_window": {
+    "logical_size_1x": { "width": 710, "height": 430 },
+    "retina_size_2x": { "width": 1420, "height": 860 },
+    "position_in_2560x1440": { "x": 570, "y": 302 },
+    "corner_radius_1x": 8,
+    "corner_radius_2x": 16,
+    "background": "#19120E",
+    "border": "1.5px solid rgba(255, 224, 204, 0.30)",
+    "box_shadow": "0 24px 76px rgba(0, 0, 0, 0.82)"
+  },
+  "dialog_zones_2x": {
+    "title_bar": {
+      "bounds": { "x": 0, "y": 0, "width": 1420, "height": 64 },
+      "background": "#110C09",
+      "title_text": "AXUMATIC — Settings"
+    },
+    "left_navigation_sidebar": {
+      "bounds": { "x": 0, "y": 64, "width": 392, "height": 688 },
+      "background": "linear-gradient(180deg, #1D1410 0%, #150F0B 100%)",
+      "sections": [
+        { "id": "general", "label": "General", "icon": "assets/icons/settings-general.svg", "active": true },
+        { "id": "appearance", "label": "Appearance", "icon": "assets/icons/settings-appearance.svg", "active": false },
+        { "id": "units_standards", "label": "Units & Standards", "icon": "assets/icons/settings-units-standards.svg", "active": false },
+        { "id": "directories", "label": "Directories", "icon": "assets/icons/settings-directories.svg", "active": false },
+        { "id": "backup_recovery", "label": "Backup & Recovery", "icon": "assets/icons/settings-backup-recovery.svg", "active": false },
+        { "id": "performance", "label": "Performance", "icon": "assets/icons/settings-performance.svg", "active": false },
+        { "id": "about", "label": "About", "icon": "assets/icons/settings-about.svg", "active": false }
+      ],
+      "active_pill": {
+        "size_2x": { "width": 348, "height": 74, "radius": 11 },
+        "background": "rgba(66, 40, 28, 0.97)",
+        "border": "1px solid rgba(223, 137, 94, 0.46)",
+        "left_bar": "3px solid #DF895E"
+      }
+    },
+    "right_settings_panel": {
+      "bounds": { "x": 392, "y": 64, "width": 1028, "height": 688 },
+      "heading": "General Settings",
+      "checkboxes": [
+        { "label": "Start with last project", "checked": true },
+        { "label": "Show splash screen", "checked": true },
+        { "label": "Enable automatic backup", "checked": true }
+      ],
+      "select_dropdowns": [
+        { "label": "Backup Interval:", "value": "Every 30 minutes", "options": ["Every 5 minutes", "Every 15 minutes", "Every 30 minutes", "Every 60 minutes"] },
+        { "label": "Language:", "value": "English", "options": ["English", "English (United Kingdom)", "Deutsch", "Français", "Español"] }
+      ],
+      "checkbox_style": {
+        "size_2x": 32,
+        "radius_2x": 8,
+        "checked_background": "#DF895E",
+        "check_icon_color": "#160F0B"
+      },
+      "dropdown_style": {
+        "size_2x": { "width": 480, "height": 58, "radius": 9 },
+        "background": "#130D0A",
+        "border_default": "1px solid rgba(255, 224, 204, 0.19)",
+        "border_focused": "1.5px solid rgba(223, 137, 94, 0.61)"
+      }
+    },
+    "footer_bar": {
+      "bounds": { "x": 0, "y": 752, "width": 1420, "height": 108 },
+      "background": "#130D0A",
+      "restore_defaults_button": {
+        "size_2x": { "width": 246, "height": 56, "radius": 10 },
+        "background": "linear-gradient(180deg, #2C1F18 0%, #221812 100%)",
+        "border": "1px solid rgba(255, 224, 204, 0.22)"
+      },
+      "ok_button": {
+        "size_2x": { "width": 196, "height": 56, "radius": 10 },
+        "background": "linear-gradient(180deg, #EA9466 0%, #D0764A 100%)",
+        "text_color": "#160E0A"
+      },
+      "cancel_button": {
+        "size_2x": { "width": 196, "height": 56, "radius": 10 },
+        "background": "linear-gradient(180deg, #34251D 0%, #2A1E17 100%)",
+        "text_color": "#EEE2D8"
+      }
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/icons/*.svg",
+      "count": 9,
+      "description": "Clean scalable vector SVG icons for all 7 Settings categories (General, Appearance, Units & Standards, Directories, Backup & Recovery, Performance, About) plus Checkbox Checkmark and Dropdown Chevron."
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788"
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024"
+    }
+  ]
+}

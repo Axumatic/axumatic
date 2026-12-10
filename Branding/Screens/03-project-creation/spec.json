@@ -1,0 +1,101 @@
+{
+  "screen_id": "03-project-creation",
+  "screen_name": "New Project / Project Creation Modal Dialog",
+  "reference_source": "Axumatic Engineering UI Design Board-1 (Project Creation — shown over full-screen 16:9 desktop)",
+  "viewport_2x": { "width": 2560, "height": 1440, "aspect_ratio": "16:9" },
+  "modal_backdrop_css": {
+    "backdrop_filter": "blur(3.5px)",
+    "background": "rgba(10, 6, 4, 0.64)"
+  },
+  "dialog_window": {
+    "logical_size_1x": { "width": 720, "height": 530 },
+    "retina_size_2x": { "width": 1440, "height": 1060 },
+    "position_in_2560x1440": { "x": 560, "y": 206 },
+    "corner_radius_1x": 8,
+    "corner_radius_2x": 16,
+    "background": "#19120E",
+    "border": "1.5px solid rgba(255, 224, 204, 0.30)",
+    "box_shadow": "0 24px 76px rgba(0, 0, 0, 0.80)"
+  },
+  "dialog_zones_2x": {
+    "title_bar": {
+      "bounds": { "x": 0, "y": 0, "width": 1440, "height": 64 },
+      "background": "#110C09",
+      "title_text": "AXUMATIC — New Project"
+    },
+    "left_category_sidebar": {
+      "bounds": { "x": 0, "y": 64, "width": 364, "height": 888 },
+      "background": "linear-gradient(180deg, #1D1410 0%, #150F0B 100%)",
+      "categories": [
+        { "id": "building", "label": "Building", "icon": "assets/icons/category-building.svg", "preview": "assets/previews/category-building.png" },
+        { "id": "foundation", "label": "Foundation", "icon": "assets/icons/category-foundation.svg", "preview": "assets/previews/category-foundation.png" },
+        { "id": "structure", "label": "Structure", "icon": "assets/icons/category-structure.svg", "preview": "assets/previews/category-structure.png" },
+        { "id": "custom", "label": "Custom", "icon": "assets/icons/category-custom.svg", "preview": "assets/previews/category-custom.png" }
+      ],
+      "active_pill": {
+        "size_2x": { "width": 316, "height": 84, "radius": 12 },
+        "background": "rgba(66, 40, 28, 0.97)",
+        "border": "1px solid rgba(223, 137, 94, 0.46)",
+        "left_bar": "3px solid #DF895E"
+      }
+    },
+    "right_form_panel": {
+      "bounds": { "x": 364, "y": 64, "width": 1076, "height": 888 },
+      "preview_banner_bounds_2x": { "x": 402, "y": 100, "width": 1000, "height": 396, "radius": 14 },
+      "inputs": {
+        "height_2x": 56,
+        "radius_2x": 9,
+        "background": "#150F0B",
+        "border_default": "1px solid rgba(255, 224, 204, 0.18)",
+        "border_focused": "1.5px solid rgba(223, 137, 94, 0.72)",
+        "fields": [
+          { "label": "Project Name:", "type": "text", "default_value": "My Building Project" },
+          { "label": "Location:", "type": "path_combo_with_browse", "default_value": "D:\\Axumatic Projects" },
+          { "label": "Units:", "type": "select", "options": ["Metric (m, kN)", "Metric (mm, N, MPa)", "Imperial (ft, kip)"] },
+          { "label": "Template:", "type": "select", "options": ["Standard Building", "High-Rise Core & Frame", "Flat Slab Residential", "Blank Model"] },
+          { "label": "Create project folder", "type": "checkbox", "checked": true, "accent_color": "#DF895E" }
+        ]
+      }
+    },
+    "footer_bar": {
+      "bounds": { "x": 0, "y": 952, "width": 1440, "height": 108 },
+      "background": "#130D0A",
+      "primary_button_create": {
+        "size_2x": { "width": 204, "height": 58, "radius": 10 },
+        "background": "linear-gradient(180deg, #EA9466 0%, #D0764A 100%)",
+        "text_color": "#160E0A"
+      },
+      "secondary_button_cancel": {
+        "size_2x": { "width": 196, "height": 58, "radius": 10 },
+        "background": "linear-gradient(180deg, #34251D 0%, #2A1E17 100%)",
+        "text_color": "#EEE2D8"
+      }
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/previews/*.png",
+      "resolution": "1000x440 each (4 files)",
+      "files": [
+        "assets/previews/category-building.png",
+        "assets/previews/category-foundation.png",
+        "assets/previews/category-structure.png",
+        "assets/previews/category-custom.png"
+      ],
+      "description": "High-resolution photorealistic 3D structural/architectural preview banners for all 4 interactive project categories so switching categories in the live software dynamically updates the preview image."
+    },
+    {
+      "asset": "assets/icons/*.svg",
+      "count": 7,
+      "description": "Clean vector SVG icons for Building, Foundation, Structure, Custom, Dropdown Chevron, Checkmark, and Browse Folder."
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788"
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024"
+    }
+  ]
+}

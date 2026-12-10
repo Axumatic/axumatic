@@ -1,0 +1,79 @@
+{
+  "screen_id": "02-home-dashboard",
+  "screen_name": "Home / Dashboard (Full-Screen 16:9 Maximized Desktop)",
+  "reference_source": "Axumatic Engineering UI Design Board-1 (Expanded to true 16:9 full-screen desktop application)",
+  "window": {
+    "type": "maximized_desktop_main_window",
+    "aspect_ratio": "16:9",
+    "logical_size_1x": { "width": 1280, "height": 720 },
+    "full_hd_target": { "width": 1920, "height": 1080 },
+    "retina_qhd_2x": { "width": 2560, "height": 1440 },
+    "maximized": true
+  },
+  "zones_2x": {
+    "title_bar": { "x": 0, "y": 0, "width": 2560, "height": 56, "background": "#100B08" },
+    "menu_bar": { "x": 0, "y": 56, "width": 2560, "height": 54, "background": "#17100C" },
+    "ribbon_toolbar": { "x": 0, "y": 110, "width": 2560, "height": 138, "background": "linear-gradient(180deg, #241913 0%, #1B130E 100%)" },
+    "left_sidebar": { "x": 0, "y": 248, "width": 430, "height": 1144, "background": "linear-gradient(180deg, #1B130F 0%, #130D0A 100%)" },
+    "main_workspace": { "x": 430, "y": 248, "width": 2130, "height": 1144, "background": "linear-gradient(180deg, #19110D 0%, #130D0A 100%)" },
+    "status_bar": { "x": 0, "y": 1392, "width": 2560, "height": 48, "background": "#100B08" }
+  },
+  "code_tokens": {
+    "brand_clay": "#DF895E",
+    "brand_clay_light": "#F0A27B",
+    "active_tab_bg": "#3A2419",
+    "active_nav_pill": { "background": "rgba(64, 39, 27, 0.96)", "border": "1px solid rgba(223, 137, 94, 0.43)", "left_bar": "3px solid #DF895E" },
+    "frosted_action_card": {
+      "size_2x": { "width": 478, "height": 224, "radius": 14 },
+      "backdrop_filter": "blur(18px)",
+      "background": "radial-gradient(ellipse 34% 38% at 50% 12%, rgba(223, 137, 94, 0.22) 0%, rgba(38, 26, 20, 0.78) 100%)",
+      "border": "1.5px solid rgba(255, 224, 204, 0.20)"
+    },
+    "recent_project_row": {
+      "size_2x": { "width": 1390, "height": 128, "radius": 12 },
+      "background_default": "rgba(30, 21, 16, 0.84)",
+      "background_selected": "rgba(38, 26, 20, 0.92)",
+      "border_selected": "1px solid rgba(223, 137, 94, 0.30)"
+    },
+    "template_card": {
+      "size_2x": { "width": 572, "height": 128, "radius": 12 },
+      "background": "rgba(30, 21, 16, 0.84)",
+      "border": "1px solid rgba(255, 224, 204, 0.10)"
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/hero-building.png",
+      "resolution": "2120x560",
+      "format": "RGBA straight-alpha PNG",
+      "placement_2x": { "x": 440, "y": 248, "width": 2120, "height": 560 },
+      "description": "Unobstructed photorealistic 3D modern commercial office building render with smooth alpha feathering for the widescreen dashboard banner."
+    },
+    {
+      "asset": "assets/thumbnails/*.png",
+      "resolution": "640x400 each (4 files)",
+      "files": [
+        "assets/thumbnails/project-office-building.png",
+        "assets/thumbnails/project-residential-complex.png",
+        "assets/thumbnails/project-industrial-warehouse.png",
+        "assets/thumbnails/project-highrise-tower.png"
+      ],
+      "description": "Photorealistic 3D architectural model preview thumbnails displayed in the Recent Projects list."
+    },
+    {
+      "asset": "assets/icons/*.svg",
+      "count": 23,
+      "description": "Clean vector SVG icons for all Ribbon tools, Sidebar items, Quick Action Cards, and Structural Templates."
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788",
+      "description": "Official Axumatic Clay (#DF895E) truss mark."
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024",
+      "description": "Official OS window/taskbar icon."
+    }
+  ]
+}

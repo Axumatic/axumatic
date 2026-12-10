@@ -1,0 +1,162 @@
+{
+  "screen_id": "10-installation-step-4",
+  "screen_name": "Standalone OS Installation Wizard — Step 4: Installing AXUMATIC (Deployment Progress)",
+  "wizard_step": {
+    "current_step": 4,
+    "total_steps": 4,
+    "step_title": "Installing AXUMATIC",
+    "follows_screen": "09-installation-step-3"
+  },
+  "window": {
+    "type": "standalone_fixed_os_installer_window",
+    "logical_size_1x": { "width": 740, "height": 500 },
+    "retina_size_2x": { "width": 1480, "height": 1000 },
+    "corner_radius_1x": 10,
+    "corner_radius_2x": 20,
+    "resizable": false,
+    "maximizable": false,
+    "centered_on_monitor": true,
+    "border": "1.5px solid rgba(255, 224, 204, 0.28)",
+    "box_shadow": "0 24px 72px rgba(0, 0, 0, 0.72)"
+  },
+  "zones_2x": {
+    "title_bar": {
+      "bounds": { "x": 0, "y": 0, "width": 1480, "height": 68 },
+      "background": "#100B08",
+      "bottom_border": "1px solid rgba(255, 224, 204, 0.13)",
+      "title_text": "AXUMATIC Setup",
+      "controls": ["minimize", "close_disabled_during_write"]
+    },
+    "left_sidebar_banner": {
+      "bounds": { "x": 0, "y": 68, "width": 440, "height": 824 },
+      "background_css": "radial-gradient(ellipse 48% 36% at 58% 68%, rgba(223, 137, 94, 0.20) 0%, rgba(18, 12, 9, 0) 100%), linear-gradient(180deg, #120C09 0%, #0B0705 100%)",
+      "engineering_grid_css": {
+        "cell_size_2x": 55,
+        "line_color": "rgba(223, 137, 94, 0.035)"
+      },
+      "right_border": "1px solid rgba(255, 224, 204, 0.13)",
+      "version_badge": {
+        "text": "v1.0.0 • x64 Enterprise",
+        "background": "rgba(18, 12, 9, 0.82)",
+        "border": "1px solid rgba(223, 137, 94, 0.36)",
+        "border_radius_2x": 20
+      }
+    },
+    "right_wizard_content": {
+      "bounds": { "x": 440, "y": 68, "width": 1040, "height": 824 },
+      "background": "#1B130F",
+      "padding_horizontal_2x": 64,
+      "step_eyebrow": {
+        "text": "STEP 4 OF 4  •  INSTALLING AXUMATIC",
+        "background": "rgba(223, 137, 94, 0.12)",
+        "border": "1px solid rgba(223, 137, 94, 0.37)",
+        "text_color": "#EE9C72"
+      },
+      "progress_segments_2x": {
+        "total_width": 244,
+        "segment_height": 8,
+        "gap": 8,
+        "states": ["#6AD28B", "#6AD28B", "#6AD28B", "#DF895E"]
+      },
+      "heading": "Installing AXUMATIC",
+      "subtitle": "Please wait while Setup deploys AXUMATIC modules and design libraries to your workstation.",
+      "progress_card": {
+        "bounds": { "x": 504, "y": 240, "width": 912, "height": 188, "radius": 14 },
+        "background": "#120C09",
+        "border": "1px solid rgba(255, 224, 204, 0.16)",
+        "status_title": "Registering International Design Code Libraries (ACI / Eurocode / AISC)...",
+        "percentage": "76%",
+        "progress_bar": {
+          "bounds": { "x": 530, "y": 308, "width": 860, "height": 26, "radius": 13 },
+          "track_background": "#2E211A",
+          "fill_background": "linear-gradient(90deg, #C96F44 0%, #DF895E 55%, #F4A57A 100%)",
+          "fill_glow": "0 0 18px rgba(223, 137, 94, 0.35)"
+        },
+        "current_file": "C:\\Program Files\\AXUMATIC\\AXUMATIC 1.0\\Codes\\ACI318_19_RCDesign.dll",
+        "telemetry": {
+          "deployed": "1.40 GB / 1.84 GB",
+          "write_speed": "285 MB/s (NVMe)",
+          "time_remaining": "~6 sec"
+        }
+      },
+      "activity_log_box": {
+        "bounds": { "x": 504, "y": 480, "width": 912, "height": 318, "radius": 12 },
+        "background": "#100B08",
+        "border": "1px solid rgba(255, 224, 204, 0.13)",
+        "entries": [
+          { "state": "done", "text": "Verified SHA-256 package integrity & AXUMATIC Inc. Authenticode signature", "badge": "DONE" },
+          { "state": "done", "text": "Installed Microsoft VC++ 2022 (x64) & OpenGL 4.6 Hardware Viewport Runtime", "badge": "DONE" },
+          { "state": "done", "text": "Deployed AXUMATIC Core 3D BIM Modeler & Multi-Threaded FEA Solver (980 MB)", "badge": "DONE" },
+          { "state": "active", "text": "Installing International Design Code Libraries: ACI 318-19, Eurocode 2/3/8, AISC 360...", "badge": "76%" },
+          { "state": "queued", "text": "Deploy Automated Detailing, Rebar BBS & Stamped PDF Report Engine (280 MB)", "badge": "QUEUED" },
+          { "state": "queued", "text": "Configure IFC 4×3 / DXF / DWG Interoperability, .axp File Types & System PATH", "badge": "QUEUED" }
+        ]
+      }
+    },
+    "bottom_action_bar": {
+      "bounds": { "x": 0, "y": 892, "width": 1480, "height": 108 },
+      "background": "#110C09",
+      "top_border": "1px solid rgba(255, 224, 204, 0.13)",
+      "verified_publisher": "Verified Publisher: AXUMATIC Inc.  •  Windows 10 / 11 (x64)",
+      "buttons": {
+        "back_disabled": {
+          "label": "<  Back",
+          "size_2x": { "width": 176, "height": 56, "radius": 10 },
+          "background": "#18110D",
+          "border": "1px solid rgba(255, 224, 204, 0.09)",
+          "text_color": "rgba(120, 106, 96, 0.75)"
+        },
+        "next_disabled_during_install": {
+          "label": "Next  >",
+          "size_2x": { "width": 196, "height": 56, "radius": 10 },
+          "background": "#1E1510",
+          "border": "1px solid rgba(223, 137, 94, 0.16)",
+          "text_color": "rgba(134, 114, 102, 0.75)"
+        },
+        "cancel_secondary": {
+          "label": "Cancel",
+          "size_2x": { "width": 176, "height": 56, "radius": 10 },
+          "background": "#221813",
+          "border": "1px solid rgba(255, 224, 204, 0.20)",
+          "text_color": "#EEE2D8"
+        }
+      }
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/installer-sidebar-wireframe.png",
+      "resolution": "440x824",
+      "format": "RGBA straight-alpha transparent PNG"
+    },
+    {
+      "asset": "assets/logo-lockup-stacked-clay.png",
+      "resolution": "1600x879",
+      "format": "RGBA transparent PNG"
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788"
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024"
+    },
+    {
+      "asset": "assets/icons/log-step-done.svg",
+      "format": "SVG vector icon"
+    },
+    {
+      "asset": "assets/icons/log-step-active.svg",
+      "format": "SVG vector icon"
+    },
+    {
+      "asset": "assets/icons/deployment-log.svg",
+      "format": "SVG vector icon"
+    },
+    {
+      "asset": "assets/icons/installer-verified-shield.svg",
+      "format": "SVG vector icon"
+    }
+  ]
+}

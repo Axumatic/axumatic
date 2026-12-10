@@ -1,0 +1,86 @@
+{
+  "screen_id": "01-launching-screen",
+  "screen_name": "Launching / Splash Screen",
+  "window": {
+    "type": "frameless_desktop_splash",
+    "logical_size_1x": { "width": 800, "height": 680 },
+    "retina_size_2x": { "width": 1600, "height": 1360 },
+    "corner_radius_1x": 10,
+    "corner_radius_2x": 20,
+    "border": "1.5px solid rgba(255, 224, 204, 0.24)",
+    "centered_on_monitor": true,
+    "resizable": false
+  },
+  "code_implemented_styles": {
+    "background_css": "radial-gradient(ellipse 28% 28% at 74% 55%, rgba(223, 137, 94, 0.22) 0%, rgba(35, 23, 17, 0.0) 100%), linear-gradient(180deg, #160F0C 0%, #231711 52%, #0C0806 100%)",
+    "engineering_grid_css": {
+      "cell_size_1x": 40,
+      "cell_size_2x": 80,
+      "line_color": "rgba(223, 137, 94, 0.035)",
+      "line_width": "1px"
+    },
+    "progress_bar": {
+      "bounds_1x": { "x": 69, "y": 583, "width": 589, "height": 14, "border_radius": 7 },
+      "bounds_2x": { "x": 138, "y": 1166, "width": 1178, "height": 28, "border_radius": 14 },
+      "track_background": "rgba(62, 46, 38, 0.92)",
+      "track_border": "1px solid rgba(255, 224, 204, 0.16)",
+      "fill_background": "linear-gradient(90deg, #D2764A 0%, #DF895E 55%, #EE9666 100%)",
+      "fill_glow_shadow": "0 0 14px rgba(223, 137, 94, 0.35)"
+    },
+    "typography": {
+      "percentage_label": {
+        "text": "88%",
+        "font_family": "Inter",
+        "font_file": "assets/fonts/Inter-Bold.ttf",
+        "font_weight": 700,
+        "size_1x": 16.5,
+        "size_2x": 33,
+        "color": "#FFFFFF",
+        "position_1x": { "x": 677, "y_center": 590 },
+        "position_2x": { "x": 1354, "y_center": 1180 }
+      },
+      "status_label": {
+        "text": "Initializing Axumatic...",
+        "font_family": "Inter",
+        "font_file": "assets/fonts/Inter-Medium.ttf",
+        "font_weight": 500,
+        "size_1x": 13.5,
+        "size_2x": 27,
+        "color": "rgba(226, 210, 191, 0.93)",
+        "position_1x": { "x": 70, "y": 607 },
+        "position_2x": { "x": 140, "y": 1214 }
+      }
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/structure-wireframe.png",
+      "resolution": "1600x1360",
+      "format": "RGBA straight-alpha transparent PNG",
+      "placement_1x": { "x": 0, "y": 0, "width": 800, "height": 680 },
+      "placement_2x": { "x": 0, "y": 0, "width": 1600, "height": 1360 },
+      "description": "True 3D perspective BIM structural steel/RC wireframe illustration on transparent background."
+    },
+    {
+      "asset": "assets/logo-lockup-horizontal-clay.png",
+      "resolution": "2400x434",
+      "format": "RGBA transparent PNG",
+      "placement_1x": { "x": 67, "y": 219, "width": 442.5, "height": 80 },
+      "placement_2x": { "x": 134, "y": 438, "width": 885, "height": 160 },
+      "drop_shadow": "0 5px 12px rgba(8, 5, 3, 0.72)",
+      "description": "Official uppercase AXUMATIC | STRUCTURAL ENGINEERING AUTOMATION horizontal brand lockup."
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788",
+      "format": "RGBA transparent PNG",
+      "description": "Standalone Clay (#DF895E) truss A mark if the developer prefers rendering logo text separately."
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024",
+      "format": "RGBA PNG",
+      "description": "Desktop OS executable / taskbar / window icon."
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "screen_id": "06-about-dialog",
+  "screen_name": "About AXUMATIC Modal Dialog",
+  "reference_source": "Axumatic Engineering UI Design Board-1 (About & Help — shown over full-screen 16:9 workspace)",
+  "viewport_2x": { "width": 2560, "height": 1440, "aspect_ratio": "16:9" },
+  "modal_backdrop_css": {
+    "backdrop_filter": "blur(4px)",
+    "background": "rgba(10, 6, 4, 0.66)"
+  },
+  "dialog_window": {
+    "logical_size_1x": { "width": 660, "height": 360 },
+    "retina_size_2x": { "width": 1320, "height": 720 },
+    "position_in_2560x1440": { "x": 620, "y": 370 },
+    "corner_radius_1x": 8,
+    "corner_radius_2x": 16,
+    "background": "#160F0B",
+    "border": "1.5px solid rgba(255, 224, 204, 0.30)",
+    "box_shadow": "0 24px 76px rgba(0, 0, 0, 0.83)"
+  },
+  "dialog_zones_2x": {
+    "title_bar": {
+      "bounds": { "x": 0, "y": 0, "width": 1320, "height": 64 },
+      "background": "#100B08",
+      "title_text": "About AXUMATIC"
+    },
+    "body_banner": {
+      "bounds": { "x": 0, "y": 64, "width": 1320, "height": 552 },
+      "background_css": "radial-gradient(ellipse 25% 36% at 76% 52%, rgba(223, 137, 94, 0.16) 0%, rgba(22, 15, 11, 0) 100%), linear-gradient(180deg, #160F0B 0%, #110B08 100%)",
+      "engineering_grid_css": { "cell_size_2x": 64, "color": "rgba(223, 137, 94, 0.03)" },
+      "metadata_rows": [
+        { "label": "Version:", "value": "1.0.0.0 (64-bit Enterprise Edition)" },
+        { "label": "Build:", "value": "2026.12.09 • Solver Core v1.0" },
+        { "label": "License:", "value": "Active Commercial Seat (ACI / Eurocode / AISC)" }
+      ],
+      "quick_links": ["Documentation", "Release Notes", "License Agreement"],
+      "copyright": "© 2026 AXUMATIC. All rights reserved."
+    },
+    "footer_bar": {
+      "bounds": { "x": 0, "y": 616, "width": 1320, "height": 104 },
+      "background": "#110C09",
+      "secondary_buttons": [
+        { "label": "System Info...", "size_2x": { "width": 204, "height": 54, "radius": 10 } },
+        { "label": "Check for Updates", "size_2x": { "width": 232, "height": 54, "radius": 10 } }
+      ],
+      "primary_ok_button": {
+        "label": "OK",
+        "size_2x": { "width": 196, "height": 54, "radius": 10 },
+        "background": "linear-gradient(180deg, #EA9466 0%, #D0764A 100%)",
+        "text_color": "#160E0A"
+      }
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/about-structure-wireframe.png",
+      "resolution": "1320x552",
+      "format": "RGBA straight-alpha transparent PNG",
+      "placement_in_dialog_2x": { "x": 0, "y": 64, "width": 1320, "height": 552 },
+      "description": "Parametric 3D BIM glowing clay-copper stepped 3-story structural building wireframe on pure straight-alpha transparency."
+    },
+    {
+      "asset": "assets/logo-lockup-horizontal-clay.png",
+      "resolution": "2400x434",
+      "placement_in_dialog_2x": { "x": 72, "y": 138, "width": 660, "height": 119 },
+      "description": "Official uppercase AXUMATIC | STRUCTURAL ENGINEERING AUTOMATION horizontal lockup."
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788"
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024"
+    }
+  ]
+}

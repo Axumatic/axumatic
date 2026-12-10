@@ -1,0 +1,160 @@
+{
+  "screen_id": "08-installation-step-2",
+  "screen_name": "Standalone OS Installation Wizard — Step 2: License Agreement & Install Location",
+  "wizard_step": {
+    "current_step": 2,
+    "total_steps": 4,
+    "step_title": "License & Destination",
+    "follows_screen": "07-installation-wizard"
+  },
+  "window": {
+    "type": "standalone_fixed_os_installer_window",
+    "logical_size_1x": { "width": 740, "height": 500 },
+    "retina_size_2x": { "width": 1480, "height": 1000 },
+    "corner_radius_1x": 10,
+    "corner_radius_2x": 20,
+    "resizable": false,
+    "maximizable": false,
+    "centered_on_monitor": true,
+    "border": "1.5px solid rgba(255, 224, 204, 0.28)",
+    "box_shadow": "0 24px 72px rgba(0, 0, 0, 0.72)"
+  },
+  "zones_2x": {
+    "title_bar": {
+      "bounds": { "x": 0, "y": 0, "width": 1480, "height": 68 },
+      "background": "#100B08",
+      "bottom_border": "1px solid rgba(255, 224, 204, 0.13)",
+      "title_text": "AXUMATIC Setup",
+      "controls": ["minimize", "close"]
+    },
+    "left_sidebar_banner": {
+      "bounds": { "x": 0, "y": 68, "width": 440, "height": 824 },
+      "background_css": "radial-gradient(ellipse 48% 36% at 58% 68%, rgba(223, 137, 94, 0.20) 0%, rgba(18, 12, 9, 0) 100%), linear-gradient(180deg, #120C09 0%, #0B0705 100%)",
+      "engineering_grid_css": {
+        "cell_size_2x": 55,
+        "line_color": "rgba(223, 137, 94, 0.035)"
+      },
+      "right_border": "1px solid rgba(255, 224, 204, 0.13)",
+      "version_badge": {
+        "text": "v1.0.0 • x64 Enterprise",
+        "background": "rgba(18, 12, 9, 0.82)",
+        "border": "1px solid rgba(223, 137, 94, 0.36)",
+        "border_radius_2x": 20
+      }
+    },
+    "right_wizard_content": {
+      "bounds": { "x": 440, "y": 68, "width": 1040, "height": 824 },
+      "background": "#1B130F",
+      "padding_horizontal_2x": 64,
+      "step_eyebrow": {
+        "text": "STEP 2 OF 4  •  LICENSE & DESTINATION",
+        "background": "rgba(223, 137, 94, 0.12)",
+        "border": "1px solid rgba(223, 137, 94, 0.37)",
+        "text_color": "#EE9C72"
+      },
+      "progress_segments_2x": {
+        "total_width": 244,
+        "segment_height": 8,
+        "gap": 8,
+        "states": ["#6AD28B", "#DF895E", "#382820", "#382820"]
+      },
+      "heading": "License Agreement & Install Location",
+      "subtitle": "Review the enterprise software license terms and choose where AXUMATIC will be installed.",
+      "eula_scroll_box": {
+        "bounds": { "x": 504, "y": 274, "width": 912, "height": 252 },
+        "border_radius_2x": 12,
+        "background": "#120C09",
+        "border": "1px solid rgba(255, 224, 204, 0.15)",
+        "scrollbar_thumb": "rgba(223, 137, 94, 0.73)",
+        "accept_checkbox": {
+          "checked": true,
+          "label": "I accept the terms in the License Agreement",
+          "fill_checked": "#DF895E",
+          "check_color": "#160E0A"
+        }
+      },
+      "destination_folder": {
+        "path_input_bounds": { "x": 504, "y": 670, "width": 732, "height": 54, "radius": 10 },
+        "default_path": "C:\\Program Files\\AXUMATIC\\AXUMATIC 1.0",
+        "browse_button_bounds": { "x": 1252, "y": 670, "width": 164, "height": 54, "radius": 10 },
+        "file_association_checkbox": {
+          "checked": true,
+          "label": "Associate .axp structural project files and add Solver CLI to system PATH"
+        },
+        "storage_card": {
+          "bounds": { "x": 504, "y": 788, "width": 912, "height": 62, "radius": 10 },
+          "volume_label": "Local Disk (C:) — NVMe Workstation Volume",
+          "space_required": "1.84 GB",
+          "space_available": "412.6 GB",
+          "status_label": "Sufficient Space",
+          "status_color": "#6AD28B"
+        }
+      }
+    },
+    "bottom_action_bar": {
+      "bounds": { "x": 0, "y": 892, "width": 1480, "height": 108 },
+      "background": "#110C09",
+      "top_border": "1px solid rgba(255, 224, 204, 0.13)",
+      "verified_publisher": "Verified Publisher: AXUMATIC Inc.  •  Windows 10 / 11 (x64)",
+      "buttons": {
+        "back_enabled": {
+          "label": "<  Back",
+          "size_2x": { "width": 176, "height": 56, "radius": 10 },
+          "background": "#221813",
+          "border": "1px solid rgba(255, 224, 204, 0.20)",
+          "text_color": "#EEE2D8"
+        },
+        "next_primary": {
+          "label": "Next  >",
+          "size_2x": { "width": 196, "height": 56, "radius": 10 },
+          "background": "linear-gradient(180deg, #EC9668 0%, #D0764A 100%)",
+          "border": "1px solid rgba(255, 228, 206, 0.51)",
+          "text_color": "#160E0A"
+        },
+        "cancel_secondary": {
+          "label": "Cancel",
+          "size_2x": { "width": 176, "height": 56, "radius": 10 },
+          "background": "#221813",
+          "border": "1px solid rgba(255, 224, 204, 0.20)",
+          "text_color": "#EEE2D8"
+        }
+      }
+    }
+  },
+  "non_code_assets": [
+    {
+      "asset": "assets/installer-sidebar-wireframe.png",
+      "resolution": "440x824",
+      "format": "RGBA straight-alpha transparent PNG"
+    },
+    {
+      "asset": "assets/logo-lockup-stacked-clay.png",
+      "resolution": "1600x879",
+      "format": "RGBA transparent PNG"
+    },
+    {
+      "asset": "assets/logo-mark-clay.png",
+      "resolution": "2048x1788"
+    },
+    {
+      "asset": "assets/app-icon-1024.png",
+      "resolution": "1024x1024"
+    },
+    {
+      "asset": "assets/icons/control-check.svg",
+      "format": "SVG vector icon"
+    },
+    {
+      "asset": "assets/icons/folder-browse.svg",
+      "format": "SVG vector icon"
+    },
+    {
+      "asset": "assets/icons/storage-drive.svg",
+      "format": "SVG vector icon"
+    },
+    {
+      "asset": "assets/icons/installer-verified-shield.svg",
+      "format": "SVG vector icon"
+    }
+  ]
+}
