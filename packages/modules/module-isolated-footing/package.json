@@ -1,0 +1,27 @@
+{
+  "name": "@axumatic/module-isolated-footing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Axumatic structural detailing module for isolated (pad) footings — model validation, deterministic rebar layout, BBS/BDS payloads, and artifact generation (OD-004).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test ./test/*.test.ts"
+  },
+  "dependencies": {
+    "@axumatic/engineering-domain": "workspace:*",
+    "@axumatic/engineering-geometry": "workspace:*",
+    "@axumatic/engineering-units": "workspace:*",
+    "@axumatic/platform-application": "workspace:*",
+    "@axumatic/platform-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@axumatic/data-database": "workspace:*",
+    "@axumatic/data-repositories": "workspace:*",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}
