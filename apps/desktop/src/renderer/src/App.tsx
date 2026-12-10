@@ -33,6 +33,10 @@ const appDefaultUnitsKey = 'axumatic.default-unit-preferences';
 const RULE_PACK_LABEL = 'CES 149:2015';
 const REPOSITORY_URL = 'https://github.com/Axumatic/axumatic';
 
+// Apply the stored theme before the first render so theme-dependent asset
+// lookups (iconSrc) and CSS agree from the very first paint.
+document.documentElement.dataset.theme = localStorage.getItem('axumatic.theme') ?? 'dark';
+
 function readAppDefaultUnitPreferences(): UnitAndDraftingPreferences {
   try {
     const raw = localStorage.getItem(appDefaultUnitsKey);
@@ -101,6 +105,12 @@ function presetLabel(presetId: string): string {
   return PRESET_LABELS[presetId as UnitPresetId] ?? 'Custom';
 }
 
+/** Theme-aware icon path: light mode uses the dark-stroke icon set. */
+function iconSrc(name: string): string {
+  const base = document.documentElement.dataset.theme === 'light' ? '/icons-light' : '/icons';
+  return `${base}/${name}.svg`;
+}
+
 function readRecent(): Recent[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(recentKey) ?? '[]');
@@ -143,7 +153,13 @@ export function App() {
   );
   const [projectUnits, setProjectUnits] = useState<UnitAndDraftingPreferences | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('General');
-  const [theme, setTheme] = useState(() => localStorage.getItem('axumatic.theme') ?? 'dark');
+  const [theme, setThemeState] = useState(() => localStorage.getItem('axumatic.theme') ?? 'dark');
+  // Synchronous dataset update so theme-dependent icon paths resolve correctly
+  // during the re-render triggered by this state change.
+  const setTheme = useCallback((next: string) => {
+    document.documentElement.dataset.theme = next;
+    setThemeState(next);
+  }, []);
   const [backupReminder, setBackupReminder] = useState(
     () => localStorage.getItem('axumatic.autobackup') !== 'false',
   );
@@ -587,7 +603,7 @@ export function App() {
                 disabled={button.disabled}
                 onClick={button.action}
               >
-                <img src={`/icons/${button.icon}.svg`} alt="" />
+                <img src={iconSrc(button.icon)} alt="" />
                 <span>{button.label}</span>
               </button>
             ))}
@@ -602,7 +618,7 @@ export function App() {
               disabled={busy}
               onClick={() => openSettings('Units and Standards')}
             >
-              <img src="/icons/ribbon-units.svg" alt="" />
+              <img src={iconSrc('ribbon-units')} alt="" />
               <span>Units &amp; Standards</span>
             </button>
           </div>
@@ -612,7 +628,7 @@ export function App() {
         <div className="ribbon-group">
           <div className="ribbon-items">
             <button className="ribbon-btn" disabled={busy} onClick={() => openSettings()}>
-              <img src="/icons/ribbon-settings.svg" alt="" />
+              <img src={iconSrc('ribbon-settings')} alt="" />
               <span>Settings</span>
             </button>
           </div>
@@ -622,11 +638,11 @@ export function App() {
         <div className="ribbon-group">
           <div className="ribbon-items">
             <button className="ribbon-btn" onClick={openAbout}>
-              <img src="/icons/ribbon-help.svg" alt="" />
+              <img src={iconSrc('ribbon-help')} alt="" />
               <span>Help</span>
             </button>
             <button className="ribbon-btn" onClick={openAbout}>
-              <img src="/icons/ribbon-about.svg" alt="" />
+              <img src={iconSrc('ribbon-about')} alt="" />
               <span>About</span>
             </button>
           </div>
@@ -635,20 +651,21 @@ export function App() {
       </div>
 
       <div className="app-body">
-        <aside className="sidebar">
+        {!(page === 'workspace' && project) && (
+          <aside className="sidebar">
           <div className="side-caption">Workspace</div>
           <button
             className={`side-link ${page === 'home' ? 'active' : ''}`}
             onClick={() => setPage('home')}
           >
-            <img src="/icons/nav-home.svg" alt="" />
+            <img src={iconSrc('nav-home')} alt="" />
             Home
           </button>
           <button
             className={`side-link ${page === 'recent' ? 'active' : ''}`}
             onClick={() => setPage('recent')}
           >
-            <img src="/icons/nav-recent.svg" alt="" />
+            <img src={iconSrc('nav-recent')} alt="" />
             Recent Projects
             <span className="badge">{recent.length}</span>
           </button>
@@ -657,16 +674,16 @@ export function App() {
               className={`side-link ${page === 'workspace' ? 'active' : ''}`}
               onClick={() => setPage('workspace')}
             >
-              <img src="/icons/file-axp-project.svg" alt="" />
+              <img src={iconSrc('file-axp-project')} alt="" />
               Active Project
             </button>
           )}
           <button className="side-link" onClick={() => openSettings()}>
-            <img src="/icons/settings-general.svg" alt="" />
+            <img src={iconSrc('settings-general')} alt="" />
             Settings
           </button>
           <button className="side-link" onClick={openAbout}>
-            <img src="/icons/settings-about.svg" alt="" />
+            <img src={iconSrc('settings-about')} alt="" />
             About
           </button>
 
@@ -685,13 +702,19 @@ export function App() {
               <b>{presetLabel(activePresetId)}</b>
             </div>
           </div>
-        </aside>
+          </aside>
+        )}
 
         <main className="content">
           {page === 'home' && (
             <div className="page home-page">
               <div className="home-hero">
-                <img className="hero-art" src="/art/hero-building.png" alt="" />
+                <img className="hero-art hero-art-dark" src="/art/hero-building.png" alt="" />
+                <img
+                  className="hero-art hero-art-light"
+                  src="/art/hero-building-light.png"
+                  alt=""
+                />
                 <div className="hero-copy">
                   <div className="overline">Structural Detailing Workspace</div>
                   <h1>Welcome to AXUMATIC</h1>
@@ -706,7 +729,7 @@ export function App() {
                 <div className="home-main">
                   <div className="action-cards">
                     <button className="action-card" disabled={busy} onClick={openNewProjectWizard}>
-                      <img src="/icons/card-new-project.svg" alt="" />
+                      <img src={iconSrc('card-new-project')} alt="" />
                       <b>New Project</b>
                       <span>Start a new .axp project file</span>
                       <kbd>Ctrl+N</kbd>
@@ -716,13 +739,13 @@ export function App() {
                       disabled={busy}
                       onClick={() => void runAction(window.axumatic.openProject, 'Open project')}
                     >
-                      <img src="/icons/card-open-project.svg" alt="" />
+                      <img src={iconSrc('card-open-project')} alt="" />
                       <b>Open Project</b>
                       <span>Open an existing .axp file</span>
                       <kbd>Ctrl+O</kbd>
                     </button>
                     <button className="action-card" disabled={busy} onClick={() => void restore()}>
-                      <img src="/icons/nav-recent.svg" alt="" />
+                      <img src={iconSrc('nav-recent')} alt="" />
                       <b>Restore Backup</b>
                       <span>Restore from a backup snapshot</span>
                     </button>
@@ -836,7 +859,7 @@ export function App() {
                   </div>
                   <div className="dock-inner">
                     <button className="tree-root" type="button">
-                      <img src="/icons/tree-folder.svg" alt="" />
+                      <img src={iconSrc('tree-folder')} alt="" />
                       <b>{basename(project.filePath)}</b>
                     </button>
                     <div className="project-summary">
@@ -854,7 +877,7 @@ export function App() {
                       </div>
                     </div>
                     <div className="tree-placeholder">
-                      <img src="/icons/tree-document.svg" alt="" />
+                      <img src={iconSrc('tree-document')} alt="" />
                       <b>Empty project</b>
                       <span>Structural elements, levels, and schedules added to this project appear here.</span>
                     </div>
@@ -1074,7 +1097,7 @@ export function App() {
                     className={settingsSection === section ? 'selected' : ''}
                     onClick={() => setSettingsSection(section)}
                   >
-                    <img src={`/icons/${SECTION_ICONS[section]}.svg`} alt="" />
+                    <img src={iconSrc(SECTION_ICONS[section])} alt="" />
                     <span>{section}</span>
                   </button>
                 ))}
@@ -1222,7 +1245,7 @@ function RecentTable({
       {items.map((item) => (
         <div className="table-row" key={item.filePath} onDoubleClick={() => open(item)}>
           <span className="project-cell">
-            <img className="file-tile" src="/icons/file-axp-project.svg" alt="" />
+            <img className="file-tile" src={iconSrc('file-axp-project')} alt="" />
             <span>
               <b>{basename(item.filePath)}</b>
               <small>Axumatic Project</small>
