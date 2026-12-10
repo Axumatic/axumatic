@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "pnpm --filter @axumatic/desktop dev",
     "build": "pnpm --filter @axumatic/desktop build",
-    "typecheck": "pnpm --filter @axumatic/desktop typecheck",
-    "test": "pnpm --filter @axumatic/data-database test"
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test"
   }
 }

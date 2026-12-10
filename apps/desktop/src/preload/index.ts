@@ -3,8 +3,15 @@ import { contextBridge, ipcRenderer } from 'electron';
 const axumaticBridge = Object.freeze({
   runtimeVersion: process.versions.electron ?? 'unknown',
   getRuntimeInfo: () => ipcRenderer.invoke('system:runtime-info'),
+  getWorkstationPreferences: () => ipcRenderer.invoke('workstation:get-preferences'),
+  setWorkstationPreferences: (preferences: unknown) =>
+    ipcRenderer.invoke('workstation:set-preferences', preferences),
   getActiveProject: () => ipcRenderer.invoke('project:get-active'),
-  createProject: (name: string) => ipcRenderer.invoke('project:create', name),
+  getProjectPreferences: () => ipcRenderer.invoke('project:get-preferences'),
+  setProjectPreferences: (preferences: unknown) =>
+    ipcRenderer.invoke('project:set-preferences', preferences),
+  createProject: (name: string, preferences?: unknown) =>
+    ipcRenderer.invoke('project:create', name, preferences),
   openProject: () => ipcRenderer.invoke('project:open'),
   saveProjectAs: () => ipcRenderer.invoke('project:save-as'),
   backupProject: () => ipcRenderer.invoke('project:backup'),

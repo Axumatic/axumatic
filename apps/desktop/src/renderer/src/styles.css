@@ -1298,7 +1298,10 @@ button {
 }
 
 .wizard {
-  width: min(560px, calc(100% - 40px));
+  width: min(640px, calc(100% - 40px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--line2);
   background: var(--panel);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
@@ -1331,6 +1334,26 @@ button {
 
 .wizard-form {
   padding: 21px 20px 23px;
+  overflow-y: auto;
+}
+
+.unit-prefs-compact {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.unit-prefs-compact .setting-row {
+  padding: 9px 0;
+}
+
+.unit-prefs-compact select,
+.unit-prefs-full select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 11px;
 }
 
 .wizard-form label {

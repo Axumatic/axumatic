@@ -4,7 +4,18 @@ import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['@axumatic/data-database'] })],
+    plugins: [
+      externalizeDepsPlugin({
+        exclude: [
+          '@axumatic/data-database',
+          '@axumatic/data-repositories',
+          '@axumatic/engineering-domain',
+          '@axumatic/engineering-geometry',
+          '@axumatic/engineering-units',
+          '@axumatic/platform-contracts',
+        ],
+      }),
+    ],
     resolve: {
       alias: {
         '@main': fileURLToPath(new URL('./src/main', import.meta.url)),

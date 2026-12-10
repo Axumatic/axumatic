@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ProjectSummary } from '@axumatic/data-storage-contract';
+import {
+  UNIT_AND_DRAFTING_PRESETS,
+  createUnitAndDraftingPreferences,
+  validateUnitAndDraftingPreferences,
+  type BbsCutLengthMethod,
+  type DrawingSheetSize,
+  type LengthUnit,
+  type RebarCalloutStyle,
+  type RebarSpacingUnit,
+  type UnitAndDraftingPreferences,
+  type UnitPresetId,
+} from '@axumatic/engineering-units';
 import type { RuntimeInfo } from './bridge';
 
 type Recent = { filePath: string; openedAt: string };
@@ -15,6 +27,17 @@ type SettingsSection =
   | 'About';
 
 const recentKey = 'axumatic.recent-projects';
+const appDefaultUnitsKey = 'axumatic.default-unit-preferences';
+
+function readAppDefaultUnitPreferences(): UnitAndDraftingPreferences {
+  try {
+    const raw = localStorage.getItem(appDefaultUnitsKey);
+    if (!raw) return UNIT_AND_DRAFTING_PRESETS['ethiopian-mm-standard'];
+    return validateUnitAndDraftingPreferences(JSON.parse(raw));
+  } catch {
+    return UNIT_AND_DRAFTING_PRESETS['ethiopian-mm-standard'];
+  }
+}
 const settingsSections: SettingsSection[] = [
   'General',
   'Appearance',
@@ -56,11 +79,59 @@ export function App() {
   const [propertiesWidth, setPropertiesWidth] = useState(285);
   const [showWizard, setShowWizard] = useState(false);
   const [projectName, setProjectName] = useState('Untitled Project');
+  const [appDefaultUnits, setAppDefaultUnits] = useState<UnitAndDraftingPreferences>(
+    readAppDefaultUnitPreferences,
+  );
+  const [wizardUnits, setWizardUnits] = useState<UnitAndDraftingPreferences>(
+    readAppDefaultUnitPreferences,
+  );
+  const [projectUnits, setProjectUnits] = useState<UnitAndDraftingPreferences | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('General');
   const [theme, setTheme] = useState(() => localStorage.getItem('axumatic.theme') ?? 'dark');
   const [backupReminder, setBackupReminder] = useState(
     () => localStorage.getItem('axumatic.autobackup') !== 'false',
   );
+
+  const openNewProjectWizard = useCallback(() => {
+    setProjectName('Untitled Project');
+    setWizardUnits(appDefaultUnits);
+    setShowWizard(true);
+  }, [appDefaultUnits]);
+
+  const updateAppDefaultUnits = useCallback(async (next: UnitAndDraftingPreferences) => {
+    const validated = validateUnitAndDraftingPreferences(next);
+    setAppDefaultUnits(validated);
+    localStorage.setItem(appDefaultUnitsKey, JSON.stringify(validated));
+    try {
+      const saved = await window.axumatic.setWorkstationPreferences(validated);
+      setAppDefaultUnits(saved);
+      setMessage('Default workstation unit & drafting preferences saved.');
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Failed to persist workstation default unit preferences.',
+      );
+    }
+  }, []);
+
+  const updateActiveProjectUnits = useCallback(async (next: UnitAndDraftingPreferences) => {
+    const validated = validateUnitAndDraftingPreferences(next);
+    setBusy(true);
+    try {
+      const result = await window.axumatic.setProjectPreferences(validated);
+      setProjectUnits(result.preferences);
+      setMessage(
+        result.markedDeliverablesStale
+          ? 'Project unit preferences updated · Existing deliverables marked Stale until regenerated.'
+          : 'Project unit preferences updated.',
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Failed to save project unit preferences.');
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -71,12 +142,25 @@ export function App() {
   useEffect(() => {
     let active = true;
     void window.axumatic
+      .getWorkstationPreferences()
+      .then((wsPrefs) => {
+        if (!active) return;
+        setAppDefaultUnits(wsPrefs);
+        setWizardUnits(wsPrefs);
+        localStorage.setItem(appDefaultUnitsKey, JSON.stringify(wsPrefs));
+      })
+      .catch(() => {
+        // Fallback to local cache / preset already initialized.
+      });
+    void window.axumatic
       .getRuntimeInfo()
-      .then((info) => {
+      .then(async (info) => {
         if (!active) return;
         setRuntimeInfo(info);
         if (info.activeProject) {
           setProject(info.activeProject);
+          const loadedPrefs = await window.axumatic.getProjectPreferences();
+          if (active) setProjectUnits(loadedPrefs);
           setPage('workspace');
           setMessage('Workspace active');
         }
@@ -92,6 +176,10 @@ export function App() {
   const remember = useCallback(
     (next: ProjectSummary, statusLabel = 'Project ready') => {
       setProject(next);
+      void window.axumatic
+        .getProjectPreferences()
+        .then((prefs) => setProjectUnits(prefs))
+        .catch(() => setProjectUnits(null));
       setPage('workspace');
       setRecent((previous) => {
         const rows = [
@@ -132,8 +220,9 @@ export function App() {
     }
     setBusy(true);
     try {
-      const next = await window.axumatic.createProject(projectName.trim());
+      const next = await window.axumatic.createProject(projectName.trim(), wizardUnits);
       if (next) {
+        setProjectUnits(wizardUnits);
         remember(next, 'Project created');
         setShowWizard(false);
       }
@@ -142,7 +231,7 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, [projectName, remember]);
+  }, [projectName, remember, wizardUnits]);
 
   const backup = useCallback(async () => {
     setBusy(true);
@@ -169,6 +258,7 @@ export function App() {
     try {
       await window.axumatic.closeProject();
       setProject(null);
+      setProjectUnits(null);
       setPage('home');
       setMessage('Project closed');
     } catch (error) {
@@ -190,8 +280,7 @@ export function App() {
     () =>
       window.axumatic.onCommand((command) => {
         if (command === 'new-project') {
-          setProjectName('Untitled Project');
-          setShowWizard(true);
+          openNewProjectWizard();
         }
         if (command === 'open-project') void runAction(window.axumatic.openProject, 'Open project');
         if (command === 'save-as-project') void saveAs();
@@ -203,7 +292,7 @@ export function App() {
         if (command === 'settings') setPage('settings');
         if (command === 'help') setPage('help');
       }),
-    [backup, closeProject, project, restore, runAction, saveAs],
+    [backup, closeProject, openNewProjectWizard, project, restore, runAction, saveAs],
   );
 
   const visibleRecent = useMemo(() => {
@@ -250,10 +339,7 @@ export function App() {
         <button
           className="cmd-primary"
           disabled={busy}
-          onClick={() => {
-            setProjectName('Untitled Project');
-            setShowWizard(true);
-          }}
+          onClick={openNewProjectWizard}
         >
           ＋ New
         </button>
@@ -342,10 +428,7 @@ export function App() {
                     <button
                       className="button-brand"
                       disabled={busy}
-                      onClick={() => {
-                        setProjectName('Untitled Project');
-                        setShowWizard(true);
-                      }}
+                      onClick={openNewProjectWizard}
                     >
                       <b>＋</b> New Project <kbd>Ctrl+N</kbd>
                     </button>
@@ -414,10 +497,7 @@ export function App() {
                   <button
                     className="button-brand"
                     disabled={busy}
-                    onClick={() => {
-                      setProjectName('Untitled Project');
-                      setShowWizard(true);
-                    }}
+                    onClick={openNewProjectWizard}
                   >
                     ＋ New Project
                   </button>
@@ -617,6 +697,11 @@ export function App() {
                     setBackupReminder={setBackupReminder}
                     openFolder={() => void openProjectsDirectory()}
                     runtimeInfo={runtimeInfo}
+                    activeProject={project}
+                    projectUnits={projectUnits}
+                    onUpdateProjectUnits={updateActiveProjectUnits}
+                    appDefaultUnits={appDefaultUnits}
+                    onUpdateAppDefaultUnits={updateAppDefaultUnits}
                   />
                 </section>
               </div>
@@ -696,8 +781,13 @@ export function App() {
                   placeholder="e.g. Commercial Office Tower"
                 />
               </label>
+              <UnitPreferencesEditor
+                value={wizardUnits}
+                onChange={setWizardUnits}
+                compact
+              />
               <p className="form-help">
-                Enter a project name, then choose the destination path in the Windows Save dialog.
+                Internal canonical storage uses <b>mm, kg, MPa, rad</b>. Display, callout, DXF, and BBS preferences can also be adjusted anytime in Settings.
               </p>
               <div className="wizard-info">
                 <span>AXP</span>
@@ -799,6 +889,11 @@ function SettingsPanel({
   setBackupReminder,
   openFolder,
   runtimeInfo,
+  activeProject,
+  projectUnits,
+  onUpdateProjectUnits,
+  appDefaultUnits,
+  onUpdateAppDefaultUnits,
 }: {
   section: SettingsSection;
   theme: string;
@@ -807,6 +902,11 @@ function SettingsPanel({
   setBackupReminder: (v: boolean) => void;
   openFolder: () => void;
   runtimeInfo: RuntimeInfo | null;
+  activeProject: ProjectSummary | null;
+  projectUnits: UnitAndDraftingPreferences | null;
+  onUpdateProjectUnits: (next: UnitAndDraftingPreferences) => Promise<void>;
+  appDefaultUnits: UnitAndDraftingPreferences;
+  onUpdateAppDefaultUnits: (next: UnitAndDraftingPreferences) => void;
 }) {
   if (section === 'Appearance') {
     return (
@@ -873,11 +973,42 @@ function SettingsPanel({
     );
   }
   if (section === 'Units and Standards') {
+    const targetUnits = activeProject && projectUnits ? projectUnits : appDefaultUnits;
+    const handleUnitsChange = (next: UnitAndDraftingPreferences) => {
+      if (activeProject) {
+        void onUpdateProjectUnits(next);
+      } else {
+        onUpdateAppDefaultUnits(next);
+      }
+    };
     return (
-      <p className="setting-callout">
-        Project-specific unit systems, coordinate conventions, and detailing standards are stored per project record to
-        guarantee deterministic drawing and schedule reproduction.
-      </p>
+      <>
+        <p className="setting-callout">
+          {activeProject ? (
+            <>
+              Editing active project preferences for <b>{basename(activeProject.filePath)}</b>. Canonical internal storage remains immutable (<b>mm, kg, MPa, rad</b>); changing deliverable-affecting settings marks existing drawings/schedules <b>Stale</b> until regenerated.
+            </>
+          ) : (
+            <>
+              Editing <b>Application Default Preferences</b> used when creating new projects on this workstation. Canonical internal storage in every <code>.axp</code> file uses <b>mm, kg, MPa, rad</b>.
+            </>
+          )}
+        </p>
+        <UnitPreferencesEditor value={targetUnits} onChange={handleUnitsChange} />
+        {activeProject && (
+          <SettingRow
+            title="Save as workstation default"
+            description="Apply these project unit & drafting preferences as the default for newly created projects"
+          >
+            <button
+              className="button-secondary"
+              onClick={() => onUpdateAppDefaultUnits(targetUnits)}
+            >
+              Set as App Default
+            </button>
+          </SettingRow>
+        )}
+      </>
     );
   }
   if (section === 'Performance') {
@@ -934,6 +1065,212 @@ function SettingRow({
         <small>{description}</small>
       </div>
       <div className="setting-control">{children}</div>
+    </div>
+  );
+}
+
+function UnitPreferencesEditor({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: UnitAndDraftingPreferences;
+  onChange: (next: UnitAndDraftingPreferences) => void;
+  compact?: boolean;
+}) {
+  const applyOverride = (
+    overrides: Partial<Omit<UnitAndDraftingPreferences, 'schemaVersion' | 'presetId'>>,
+  ) => {
+    const basePreset: UnitPresetId =
+      value.presetId === 'custom' ? 'ethiopian-mm-standard' : value.presetId;
+    const { schemaVersion: _s, presetId: _p, ...currentFields } = value;
+    void _s;
+    void _p;
+    onChange(
+      createUnitAndDraftingPreferences(basePreset, {
+        ...currentFields,
+        ...overrides,
+      }),
+    );
+  };
+
+  return (
+    <div className={compact ? 'unit-prefs-compact' : 'unit-prefs-full'}>
+      <SettingRow
+        title="Unit & drafting preset"
+        description="Start from an Ethiopian office convention or customize individual fields"
+      >
+        <select
+          value={value.presetId}
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === 'custom') return;
+            onChange(UNIT_AND_DRAFTING_PRESETS[val as UnitPresetId]);
+          }}
+        >
+          <option value="ethiopian-mm-standard">Ethiopian Standard (mm details, m levels)</option>
+          <option value="ethiopian-cm-plan-hybrid">Ethiopian Hybrid (cm plans, m BBS)</option>
+          <option value="si-meters">SI Metric (m dimensions, A1 sheet)</option>
+          {value.presetId === 'custom' && <option value="custom">Custom Configuration</option>}
+        </select>
+      </SettingRow>
+
+      <SettingRow
+        title="Member & detail dimensions"
+        description="Display unit for footing plan/section dimensions (rebar Ø always in mm)"
+      >
+        <select
+          value={value.memberDimensionUnit}
+          onChange={(e) => applyOverride({ memberDimensionUnit: e.target.value as LengthUnit })}
+        >
+          <option value="mm">Millimeters (mm)</option>
+          <option value="cm">Centimeters (cm)</option>
+          <option value="m">Meters (m)</option>
+        </select>
+      </SettingRow>
+
+      <SettingRow
+        title="Elevations & grid levels"
+        description="Display unit for foundation levels (e.g. ±0.00, -1.80)"
+      >
+        <select
+          value={value.elevationAndGridUnit}
+          onChange={(e) => applyOverride({ elevationAndGridUnit: e.target.value as LengthUnit })}
+        >
+          <option value="m">Meters (m)</option>
+          <option value="cm">Centimeters (cm)</option>
+          <option value="mm">Millimeters (mm)</option>
+        </select>
+      </SettingRow>
+
+      <SettingRow
+        title="Rebar spacing & callout style"
+        description="Spacing unit and annotation format on drawings"
+      >
+        <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+          <select
+            aria-label="Rebar spacing unit"
+            value={value.rebarSpacingUnit}
+            onChange={(e) =>
+              applyOverride({ rebarSpacingUnit: e.target.value as RebarSpacingUnit })
+            }
+          >
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+          </select>
+          <select
+            aria-label="Rebar callout style"
+            value={value.rebarCalloutStyle}
+            onChange={(e) =>
+              applyOverride({ rebarCalloutStyle: e.target.value as RebarCalloutStyle })
+            }
+          >
+            <option value="diameter-at-spacing">Ø16 @ 150 c/c</option>
+            <option value="count-diameter-spacing">12Ø16 c/c 150</option>
+            <option value="mark-diameter-spacing">H16-01-150</option>
+          </select>
+        </span>
+      </SettingRow>
+
+      <SettingRow
+        title="BBS cut-length method & unit"
+        description="Printed explicitly in Bar Bending Schedule headers and provenance"
+      >
+        <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+          <select
+            aria-label="BBS cut-length method"
+            value={value.bbsCutLengthMethod}
+            onChange={(e) =>
+              applyOverride({ bbsCutLengthMethod: e.target.value as BbsCutLengthMethod })
+            }
+          >
+            <option value="mandrel-centerline-arc">ISO 3766 Method B — Exact Centerline Arc</option>
+            <option value="bend-deduction-2d">Detailing Convention — 2Ø Deduction (90°)</option>
+          </select>
+          <select
+            aria-label="BBS cut-length unit"
+            value={value.bbsCutLengthUnit}
+            onChange={(e) => applyOverride({ bbsCutLengthUnit: e.target.value as LengthUnit })}
+          >
+            <option value="mm">mm</option>
+            <option value="m">m</option>
+            <option value="cm">cm</option>
+          </select>
+        </span>
+      </SettingRow>
+
+      {!compact && (
+        <>
+          <SettingRow
+            title="DXF / AutoCAD target units ($INSUNITS)"
+            description="Drawing unit header written into exported DXF/DWG sheets"
+          >
+            <select
+              value={value.dxfInsertUnits}
+              onChange={(e) => applyOverride({ dxfInsertUnits: e.target.value as LengthUnit })}
+            >
+              <option value="mm">Millimeters ($INSUNITS = 4)</option>
+              <option value="cm">Centimeters ($INSUNITS = 5)</option>
+              <option value="m">Meters ($INSUNITS = 6)</option>
+            </select>
+          </SettingRow>
+
+          <SettingRow
+            title="Default sheet size & detail scale"
+            description="ISO sheet frame and default isolated-footing detail scale"
+          >
+            <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+              <select
+                aria-label="Sheet size"
+                value={value.drawingSheetSize}
+                onChange={(e) =>
+                  applyOverride({ drawingSheetSize: e.target.value as DrawingSheetSize })
+                }
+              >
+                <option value="A3">A3</option>
+                <option value="A2">A2</option>
+                <option value="A1">A1</option>
+                <option value="A0">A0</option>
+                <option value="A4">A4</option>
+              </select>
+              <select
+                aria-label="Detail scale"
+                value={String(value.detailScale)}
+                onChange={(e) => applyOverride({ detailScale: Number(e.target.value) })}
+              >
+                <option value="10">1:10</option>
+                <option value="20">1:20</option>
+                <option value="25">1:25</option>
+                <option value="50">1:50</option>
+              </select>
+            </span>
+          </SettingRow>
+
+          <SettingRow
+            title="Ethiopian mass summary units"
+            description="Include Quintal (100 kg) and Metric Ton (1000 kg) alongside kg in BBS & BOQ summaries"
+          >
+            <span style={{ display: 'inline-flex', gap: '12px', alignItems: 'center' }}>
+              <label style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                <input
+                  type="checkbox"
+                  checked={value.showWeightInQuintals}
+                  onChange={(e) => applyOverride({ showWeightInQuintals: e.target.checked })}
+                />
+                Quintal
+              </label>
+              <label style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                <input
+                  type="checkbox"
+                  checked={value.showWeightInTons}
+                  onChange={(e) => applyOverride({ showWeightInTons: e.target.checked })}
+                />
+                Ton
+              </label>
+            </span>
+          </SettingRow>
+        </>
+      )}
     </div>
   );
 }

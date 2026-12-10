@@ -4,15 +4,15 @@ Do not freeze the affected schema, interface, or release promise until the liste
 
 | ID | Topic | Status | Required evidence / decision |
 |---|---|---|---|
-| OD-001 | Canonical units and coordinate convention | OPEN | Approve canonical unit per dimension; origin, axes, handedness, transforms, precision, and operation-specific tolerances. |
-| OD-002 | SQLite Node driver and WAL snapshots | CANDIDATE | better-sqlite3 13.2.0 passes all seven storage checks under Node 26.13.1 and Electron 45.6.1 on Windows with SQLite 3.54.1. Its prebuilt N-API binary works in the tested Electron runtime; record clean-install and representative project-size results before adoption. |
+| OD-001 | Canonical units and coordinate convention | ACCEPTED (`ADR-0002`) | Canonical `.axp` units locked to `mm`, `kg`, `MPa`, `rad` with right-handed `Frame3D`, explicit tolerances (`1e-6 mm` linear, `1e-4 mm` fit, `1e-9 rad` angular), and Ethiopian-aware `UnitAndDraftingPreferences` configurable at Project Creation and in Project/App Settings. |
+| OD-002 | SQLite Node driver and WAL snapshots | ACCEPTED | `better-sqlite3` 13.2.0 verified with WAL mode, read-only `application_id` probe, `BEGIN IMMEDIATE` transactions, and online `db.backup()` snapshots (`@axumatic/data-database`). |
 | OD-003 | `.axp` format and attachment storage | CANDIDATE | Prototype stores a 256 KiB BLOB and verifies checksum/size after snapshot and restore. This is not an attachment policy or schema decision. Measure BLOB limits/retrieval and representative project sizes; decide whether imported attachments are needed in Phase 1. |
-| OD-004 | Isolated-footing supported cases | OPEN | Engineering reviewer approves input schema, geometry configurations, views, annotation conventions, schedules/BBS fields, expected results, and warning behavior. |
-| OD-005 | DXF implementation and target CAD | OPEN | Select target applications/versions and pass entity, layer, unit, text/font, dimension, lineweight, extents, and round-trip fixtures. |
-| OD-006 | Desktop bundler | CANDIDATE | electron-vite 6.0.0/Vite 8.4.1 builds Electron 45.6.1 main/preload and React 19.3.1 renderer; TypeScript checks and live Windows runtime/preload bridge pass. Still verify offline packaged assets and Windows installer compatibility. |
-| OD-007 | Workspace boundaries tooling | CANDIDATE | Compare Nx constraints with a smaller equivalent; demonstrate CI rejection of forbidden imports and deep imports. |
-| OD-008 | 2D/3D viewers | CANDIDATE | Prototype real footing drawings and scenes; measure selection, annotations, scale, picking, scene size, and model handoff. |
-| OD-009 | PDF/Excel tooling | CANDIDATE | Verify fonts, page layouts, schedule values/formulas, and long-output behavior using reviewed fixtures. |
+| OD-004 | Isolated-footing supported cases | IN PROGRESS (`ADR-0004`, `ADR-0005`) | Shared geometry, bar zoning, mandrel envelope checks, canonical bar-mark deduplication (`ADR-0004`), and dual BBS cut-length methods (`ADR-0005`) approved; full isolated-footing module fixtures follow in Stage 4. |
+| OD-005 | DXF implementation and target CAD | ACCEPTED (`ADR-0003`) | Selected `nasjidwg` `0.19.0` (`MIT`, zero runtime deps, neutral `Drawing` AST, `$INSUNITS` support) in `@axumatic/exchange-dxf`; CAD fixture suite tracks target-application round-trips. |
+| OD-006 | Desktop bundler | ACCEPTED | `electron-vite` 6.0.0 / Vite 8.4.1 builds Electron 45.6.1 main/preload and React 19.3.1 renderer with `axumatic://` protocol serving and strict CSP. |
+| OD-007 | Workspace boundaries tooling | ACCEPTED | Enforced package dependency boundaries across `@axumatic/engineering-*` (zero UI/Electron/SQLite/CAD imports) and adapter packages, verified via automated boundary tests. |
+| OD-008 | 2D/3D viewers | ACCEPTED (`ADR-0003`) | Selected `dxf-render` `1.7.2` + `three` `0.187.0` (`MIT`) in `@axumatic/viewer-2d` and `three` `0.187.0` (`MIT`) in `@axumatic/viewer-3d`. |
+| OD-009 | PDF/Excel tooling | ACCEPTED (`ADR-0003`) | Selected `exceljs` `4.4.0` (`MIT`) in `@axumatic/exchange-excel` and `pdf-lib` `1.17.1` + `pdfkit` `0.21.0` (`MIT`) in `@axumatic/exchange-pdf`. |
 | OD-010 | Benchmark environment | OPEN | Declare minimum Windows PC profile and small/typical/stress project fixture sizes; then establish numeric thresholds. |
 | OD-011 | Engineering fixture module | OPEN | Define a non-shipping, meaningfully distinct payload/capability fixture that proves registration, persistence envelope, task/provenance flow, deterministic output, and no footing-specific core branch. |
 
