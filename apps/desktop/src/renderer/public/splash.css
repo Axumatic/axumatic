@@ -1,0 +1,165 @@
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/Inter-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/Inter-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/Inter-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --ax-canvas: #160f0c;
+  --ax-canvas-deep: #0c0806;
+  --ax-clay: #df895e;
+  --ax-white: #f5ede6;
+  --ax-muted: #a9988a;
+  --ax-border: rgba(255, 224, 204, 0.16);
+  --ax-track: rgba(255, 224, 204, 0.14);
+  --ax-progress-from: #d2764a;
+  --ax-progress-to: #ee9666;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#splash {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ax-border);
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 90% at 50% 8%, rgba(66, 40, 28, 0.55) 0%, rgba(22, 15, 12, 0) 62%),
+    linear-gradient(160deg, #1a120d 0%, var(--ax-canvas) 45%, var(--ax-canvas-deep) 100%);
+  -webkit-app-region: drag;
+}
+
+#splash .wireframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+#splash .shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 8, 6, 0.55) 0%,
+    rgba(12, 8, 6, 0.18) 42%,
+    rgba(12, 8, 6, 0.72) 100%
+  );
+  pointer-events: none;
+}
+
+#splash .lockup {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+#splash .lockup img {
+  height: 84px;
+  width: auto;
+  display: block;
+}
+
+#splash .tagline {
+  margin: 0;
+  color: var(--ax-white);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-transform: uppercase;
+  opacity: 0.92;
+}
+
+#splash .progress-zone {
+  position: absolute;
+  left: 70px;
+  right: 70px;
+  bottom: 58px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#splash .progress-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+#splash .track {
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--ax-track);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+#splash .fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ax-progress-from) 0%, var(--ax-progress-to) 100%);
+  transition: width 260ms ease;
+}
+
+#splash .percent {
+  min-width: 56px;
+  text-align: right;
+  color: var(--ax-white);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#splash .status {
+  margin: 0;
+  color: var(--ax-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
