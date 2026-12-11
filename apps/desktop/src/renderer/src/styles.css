@@ -2422,3 +2422,468 @@ kbd {
     margin-top: 2px;
   }
 }
+
+/* ==========================================================================
+   Modeling workspace (roadmap Step 5 — PR-003/PR-004/PR-007/PR-008).
+   Explorer elements, sheet views, 3D viewport, schedules and the footing
+   form. All colors come from shared tokens so both themes stay designed to
+   the same standard; the sheet/scene engineering colors are theme-tuned
+   below the light-theme block.
+   ========================================================================== */
+
+.explorer-group {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.explorer-group-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ax-clay);
+  padding: 6px 8px 4px;
+}
+
+.explorer-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--ax-radius-sm);
+  background: transparent;
+  color: var(--ax-text);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.explorer-item img {
+  width: 15px;
+  height: 15px;
+  opacity: 0.85;
+}
+
+.explorer-item b {
+  font-weight: 600;
+  flex: 1;
+}
+
+.explorer-item:hover {
+  background: var(--ax-panel-3);
+  border-color: var(--ax-line-soft);
+}
+
+.explorer-item.selected {
+  background: var(--ax-panel-3);
+  border-color: var(--ax-clay-deep);
+}
+
+.fresh-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ax-line);
+  color: var(--ax-faint);
+}
+
+.fresh-badge.current {
+  color: var(--ax-good);
+  background: var(--ax-good-bg);
+  border-color: transparent;
+}
+
+.fresh-badge.stale {
+  color: var(--ax-clay-light);
+  background: rgba(223, 137, 94, 0.14);
+  border-color: transparent;
+}
+
+.explorer-add {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--ax-line-strong);
+  border-radius: var(--ax-radius-sm);
+  background: transparent;
+  color: var(--ax-clay-light);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.explorer-add:hover {
+  background: var(--ax-panel-3);
+  border-color: var(--ax-clay-deep);
+}
+
+.view-toolbar button.viewport-tab {
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ax-muted);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.view-toolbar button.viewport-tab:hover {
+  color: var(--ax-text);
+}
+
+.view-toolbar button.viewport-tab.active {
+  color: var(--ax-clay-light);
+  border-bottom-color: var(--ax-clay);
+}
+
+.toolbar-generate {
+  font-size: 10px !important;
+  letter-spacing: 0.12em;
+  padding: 6px 14px !important;
+}
+
+.stale-chip {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ax-clay-light);
+  background: rgba(223, 137, 94, 0.12);
+  border: 1px solid var(--ax-clay-deep);
+  border-radius: 999px;
+  padding: 3px 10px;
+  margin-right: 8px;
+}
+
+/* --- Sheet views (SVG from the viewer-2d view model) --- */
+
+.sheet-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 14px;
+  padding: 16px 16px 44px;
+  overflow: auto;
+}
+
+.sheet-figure {
+  margin: 0;
+  flex: 1 1 340px;
+  min-width: 320px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--ax-panel);
+  border: 1px solid var(--ax-line-soft);
+  border-radius: var(--ax-radius-sm);
+  padding: 10px;
+}
+
+.sheet-figure figcaption {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ax-muted);
+  padding-top: 6px;
+  border-top: 1px solid var(--ax-line-soft);
+  margin-top: 6px;
+}
+
+.sheet-svg {
+  width: 100%;
+  flex: 1;
+  min-height: 220px;
+}
+
+.sheet-svg polyline,
+.sheet-svg circle {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.sheet-concrete {
+  stroke: var(--ax-sheet-concrete);
+  stroke-width: 2.2;
+}
+
+.sheet-rebar-main {
+  stroke: var(--ax-sheet-main);
+  stroke-width: 1.5;
+}
+
+.sheet-rebar-dist {
+  stroke: var(--ax-sheet-dist);
+  stroke-width: 1.2;
+  stroke-dasharray: 7 4;
+}
+
+.sheet-annotation {
+  fill: var(--ax-sheet-annotation);
+  stroke: none;
+  font-family: var(--font-ui);
+  font-weight: 500;
+}
+
+:root {
+  --ax-sheet-concrete: #d8c9bc;
+  --ax-sheet-main: #e08a5f;
+  --ax-sheet-dist: #8fb4d8;
+  --ax-sheet-annotation: #a9988a;
+  --ax-sheet-fill: rgba(223, 137, 94, 0.07);
+}
+
+:root[data-theme='light'] {
+  --ax-sheet-concrete: #4b4038;
+  --ax-sheet-main: #b0502a;
+  --ax-sheet-dist: #2f6497;
+  --ax-sheet-annotation: #6d5c50;
+  --ax-sheet-fill: rgba(176, 80, 42, 0.07);
+}
+
+/* --- 3D viewport (viewer-3d) --- */
+
+.scene3d-shell {
+  position: absolute;
+  inset: 0;
+  padding-bottom: 26px;
+}
+
+.scene3d-host {
+  width: 100%;
+  height: 100%;
+}
+
+.scene3d-hint {
+  position: absolute;
+  right: 14px;
+  bottom: 34px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--ax-faint);
+}
+
+/* --- Schedules --- */
+
+.schedule-scroll {
+  position: absolute;
+  inset: 0;
+  padding: 16px 16px 44px;
+  overflow: auto;
+}
+
+.schedule-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.schedule-table th {
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ax-clay-light);
+  border-bottom: 1px solid var(--ax-line-strong);
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+
+.schedule-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--ax-line-soft);
+  color: var(--ax-text-2);
+}
+
+.schedule-table tr:hover td {
+  background: var(--ax-panel-3);
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+  color: var(--ax-text);
+}
+
+/* --- Non-certification banner (PR-007) --- */
+
+.notice-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 12px;
+  background: var(--ax-panel);
+  border-top: 1px solid var(--ax-line-soft);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ax-muted);
+  text-align: center;
+}
+
+/* --- Properties panel content --- */
+
+.properties-body {
+  padding: 12px 14px;
+  overflow: auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.properties-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ax-line-soft);
+}
+
+.properties-heading b {
+  font-size: 15px;
+  color: var(--ax-white);
+}
+
+.properties-heading span {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ax-clay);
+}
+
+.properties-list {
+  margin: 0;
+  padding: 6px 0;
+}
+
+.property-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--ax-line-soft);
+}
+
+.property-row dt {
+  font-size: 11px;
+  color: var(--ax-muted);
+}
+
+.property-row dd {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ax-text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.properties-notice {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--ax-line-soft);
+  border-radius: var(--ax-radius-sm);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ax-muted);
+}
+
+/* --- Footing input form --- */
+
+.footing-dialog {
+  width: min(780px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+}
+
+.footing-dialog .dialog-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ax-white);
+  flex: 1;
+}
+
+.dialog-close {
+  background: transparent;
+  border: none;
+  color: var(--ax-muted);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 2px 8px;
+}
+
+.dialog-close:hover {
+  color: var(--ax-text);
+}
+
+.dialog-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ax-muted);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.form-field select {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--ax-canvas-mid);
+  border: 1px solid var(--ax-line);
+  border-radius: var(--ax-radius-sm);
+  color: var(--ax-text);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.issue-list {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  list-style: none;
+  border: 1px solid var(--ax-bad);
+  background: var(--ax-bad-bg);
+  border-radius: var(--ax-radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.issue-list li {
+  font-size: 11px;
+  color: var(--ax-text);
+  line-height: 1.5;
+}
+
+.issue-list li small {
+  display: block;
+  color: var(--ax-muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.issue-warning {
+  color: var(--ax-clay-light);
+}
+
+.viewport-empty button {
+  margin-top: 14px;
+}

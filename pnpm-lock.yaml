@@ -19,12 +19,27 @@ importers:
       '@axumatic/data-storage-contract':
         specifier: workspace:*
         version: link:../../packages/data/storage-contract
+      '@axumatic/engineering-domain':
+        specifier: workspace:*
+        version: link:../../packages/engineering/domain
       '@axumatic/engineering-units':
         specifier: workspace:*
         version: link:../../packages/engineering/units
+      '@axumatic/module-isolated-footing':
+        specifier: workspace:*
+        version: link:../../packages/modules/module-isolated-footing
+      '@axumatic/platform-application':
+        specifier: workspace:*
+        version: link:../../packages/platform/application
       '@axumatic/platform-contracts':
         specifier: workspace:*
         version: link:../../packages/platform/contracts
+      '@axumatic/viewer-2d':
+        specifier: workspace:*
+        version: link:../../packages/visualization/viewer-2d
+      '@axumatic/viewer-3d':
+        specifier: workspace:*
+        version: link:../../packages/visualization/viewer-3d
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0

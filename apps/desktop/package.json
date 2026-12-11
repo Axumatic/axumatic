@@ -16,8 +16,13 @@
     "@axumatic/data-database": "workspace:*",
     "@axumatic/data-repositories": "workspace:*",
     "@axumatic/data-storage-contract": "workspace:*",
+    "@axumatic/engineering-domain": "workspace:*",
     "@axumatic/engineering-units": "workspace:*",
+    "@axumatic/module-isolated-footing": "workspace:*",
+    "@axumatic/platform-application": "workspace:*",
     "@axumatic/platform-contracts": "workspace:*",
+    "@axumatic/viewer-2d": "workspace:*",
+    "@axumatic/viewer-3d": "workspace:*",
     "better-sqlite3": "13.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

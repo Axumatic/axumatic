@@ -23,6 +23,11 @@ const axumaticBridge = Object.freeze({
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
   setChromeTheme: (mode: string) => ipcRenderer.invoke('window:set-chrome-theme', mode),
+  modelingListElements: () => ipcRenderer.invoke('modeling:list-elements'),
+  modelingListTasks: () => ipcRenderer.invoke('modeling:list-tasks'),
+  modelingCreateFooting: (input: unknown) => ipcRenderer.invoke('modeling:create-footing', input),
+  modelingGenerate: (objectId: string) => ipcRenderer.invoke('modeling:generate', objectId),
+  modelingGetWorkspace: (objectId: string) => ipcRenderer.invoke('modeling:get-workspace', objectId),
   onCommand: (callback: (command: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, command: string) => callback(command);
     ipcRenderer.on('app:command', listener);

@@ -463,7 +463,7 @@ describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deli
         totalMassKg: r['totalMassKg'] as number,
         outerLegLengthsMm: r['outerLegLengthsMm'] as number[],
         bendAnglesDeg: r['bendAnglesDeg'] as number[],
-        innerMandrelDiameterMm: (r['innerMandrelRadiusMm'] as number) * 2,
+        innerMandrelDiameterMm: r['innerMandrelDiameterMm'] as number,
         cutLengthBreakdownMm: r['cutLengthBreakdownMm'] as ExcelDeliverableBbsRow['cutLengthBreakdownMm'],
       }));
 
