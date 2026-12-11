@@ -7,7 +7,9 @@ import {
 } from '@axumatic/engineering-units';
 import {
   EXCEL_ENGINEERING_LIMITATION_NOTICE,
+  defaultDeliverablesWorkbookFileName,
   generateBbsWorkbookBuffer,
+  generateDeliverablesWorkbookBuffer,
 } from '../src/index.ts';
 
 /**
@@ -125,5 +127,113 @@ describe('@axumatic/exchange-excel (independent OOXML ZIP/XML verification)', ()
     const corpus2d = `${entries2d.get('xl/sharedStrings.xml') ?? ''}\n${entries2d.get('xl/worksheets/sheet1.xml')!}`;
     assert.match(corpus2d, /Detailing Convention/);
     assert.match(corpus2d, /2Ø/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Deliverable workbook from the module schedule/BBS payloads (V1 output package).
+// ---------------------------------------------------------------------------
+
+describe('@axumatic/exchange-excel deliverable workbook (V1 schedule + BBS output package)', () => {
+  it('writes the 3-sheet deliverable workbook with method disclosure, rounding notes, provenance and notice (independent OOXML)', async () => {
+    const catalog16 = getRebarCatalogEntry(16);
+    const catalog12 = getRebarCatalogEntry(12);
+    const cut16 = 2303;
+    const cut12 = 1700;
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 2,
+      inputFingerprint: 'a'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-10T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const workbookBytes = await generateDeliverablesWorkbookBuffer({
+      provenance,
+      preferences: createUnitAndDraftingPreferences(),
+      cutLengthMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
+      scheduleRows: [
+        {
+          barMark: '01',
+          shapeDescription: 'Straight bar',
+          barDiameterMm: 16,
+          steelGradeId: 'B500BWR',
+          quantity: 4,
+          cutLengthMm: cut16,
+          totalLengthMm: cut16 * 4,
+          totalMassKg: ((cut16 * 4) / 1000) * catalog16.linearMassKgPerM,
+        },
+        {
+          barMark: '02',
+          shapeDescription: 'Straight bar with U-hooks',
+          barDiameterMm: 12,
+          steelGradeId: 'B500BWR',
+          quantity: 3,
+          cutLengthMm: cut12,
+          totalLengthMm: cut12 * 3,
+          totalMassKg: ((cut12 * 3) / 1000) * catalog12.linearMassKgPerM,
+        },
+      ],
+      bbsRows: [
+        {
+          barMark: '01',
+          shapeDescription: 'Straight bar',
+          barDiameterMm: 16,
+          steelGradeId: 'B500BWR',
+          quantity: 4,
+          cutLengthMm: cut16,
+          totalLengthMm: cut16 * 4,
+          totalMassKg: ((cut16 * 4) / 1000) * catalog16.linearMassKgPerM,
+          outerLegLengthsMm: [cut16],
+          bendAnglesDeg: [],
+          innerMandrelDiameterMm: 64,
+          cutLengthBreakdownMm: {
+            outerLegSumMm: cut16,
+            totalTangentSetbackMm: 0,
+            totalBendArcLengthMm: 0,
+            totalBendDeductionMm: 0,
+            exactCutLengthMm: cut16,
+          },
+        },
+        {
+          barMark: '02',
+          shapeDescription: 'Straight bar with U-hooks',
+          barDiameterMm: 12,
+          steelGradeId: 'B500BWR',
+          quantity: 3,
+          cutLengthMm: cut12,
+          totalLengthMm: cut12 * 3,
+          totalMassKg: ((cut12 * 3) / 1000) * catalog12.linearMassKgPerM,
+          outerLegLengthsMm: [1400, 150, 150],
+          bendAnglesDeg: [90, 90],
+          innerMandrelDiameterMm: 48,
+        },
+      ],
+      summaryNotes: ['4 members — 7 bars — 19.06 kg total.'],
+      roundingNotes: [
+        'Cut lengths exact to 0.001 mm; presentation rounding step 5 mm (round to nearest) per BBS preference.',
+      ],
+    });
+
+    const entries = extractZipEntries(workbookBytes);
+    const workbookXml = entries.get('xl/workbook.xml') ?? '';
+    assert.match(workbookXml, /Reinforcement Schedule/);
+    assert.match(workbookXml, /Bar Bending Schedule/);
+    assert.match(workbookXml, /Notes &amp; Provenance/);
+
+    const allXml = [...entries.values()].join('\n');
+    assert.ok(allXml.includes(EXCEL_ENGINEERING_LIMITATION_NOTICE), 'notice in workbook');
+    assert.ok(allXml.includes('Exact Neutral-Axis Centerline Arc Geometry'), 'method disclosure');
+    assert.ok(allXml.includes('a'.repeat(64)), 'input fingerprint');
+    assert.ok(allXml.includes('presentation rounding step 5 mm'), 'rounding note');
+    assert.ok(allXml.includes('never silently overwritten'), 'FILE-005 lifecycle note');
+    assert.ok(allXml.includes('Draft for engineering review'), 'review status');
+
+    // Rounded cut length 2303 mm -> 2305 mm at a 5 mm step appears as a numeric cell.
+    assert.match(allXml, /<v>2305(\.0+)?<\/v>/);
+    // FILE-005 revision-stamped default file name.
+    assert.equal(defaultDeliverablesWorkbookFileName(provenance), 'F1-reinforcement-schedules-rev2.xlsx');
   });
 });

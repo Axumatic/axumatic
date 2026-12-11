@@ -35,6 +35,7 @@ import {
   type BackgroundTaskState,
   type GeneratedArtifactDraft,
   type ModuleGenerationContext,
+  type PersistentBarShapeCandidate,
   type ProjectId,
   type RulePackBinding,
   type StructuralDetailingModule,
@@ -1147,6 +1148,15 @@ export class ElementArtifactGenerationService {
 
     // --- Worker generation (cooperatively cancellable) ---
     this.#tasks.start(taskId, this.#now());
+    // Persistent bar-mark ledger snapshot (`ADR-0005` §3): modules assign edit-stable
+    // marks from this state; reconciliation persists them after successful generation.
+    const barLedgerEntries = this.#repository.listPersistentBarIdentityRecords(objectId);
+    let nextAvailableBarMarkNumber = 1;
+    for (const entry of barLedgerEntries) {
+      if (entry.barMarkNumber >= nextAvailableBarMarkNumber) {
+        nextAvailableBarMarkNumber = entry.barMarkNumber + 1;
+      }
+    }
     const context: ModuleGenerationContext = {
       projectId: project.projectId,
       projectRevisionId: project.currentProjectRevisionId,
@@ -1157,6 +1167,14 @@ export class ElementArtifactGenerationService {
       preferences: project.preferences,
       engineBuild: this.#engineBuild,
       taskId,
+      persistentBarMarks: {
+        entries: barLedgerEntries.map((entry) => ({
+          shapeKey: entry.shapeKey,
+          barMark: entry.barMark,
+          barMarkNumber: entry.barMarkNumber,
+        })),
+        nextAvailableBarMarkNumber,
+      },
     };
     const job: GenerationWorkerJob = {
       jobId: taskId,
@@ -1219,6 +1237,31 @@ export class ElementArtifactGenerationService {
       const message = `Module '${manifest.moduleId}' produced no artifacts; nothing published.`;
       this.#tasks.fail(taskId, message, this.#now());
       return { status: 'failed', task: this.#tasks.get(taskId)!, errorMessage: message };
+    }
+
+    // --- Persistent bar-mark reconciliation (`ADR-0005` §3) ---
+    // Modules return reinforcement shape candidates on their drafts; reconcile them
+    // against the `.axp` ledger BEFORE publication so payload marks and ledger marks
+    // can never diverge. Modules without candidates (or without marks) skip this step.
+    const candidateById = new Map<string, PersistentBarShapeCandidate>();
+    for (const draft of workerResult.artifacts) {
+      for (const candidate of draft.barShapeCandidates ?? []) {
+        if (!candidateById.has(candidate.id)) {
+          candidateById.set(candidate.id, candidate);
+        }
+      }
+    }
+    if (candidateById.size > 0) {
+      try {
+        this.#repository.reconcileAndPersistObjectBarMarks({
+          ownerObjectId: objectId,
+          candidates: [...candidateById.values()],
+        });
+      } catch (error) {
+        const message = `Persistent bar-mark reconciliation failed; no artifacts published. ${error instanceof Error ? error.message : String(error)}`;
+        this.#tasks.fail(taskId, message, this.#now());
+        return { status: 'failed', task: this.#tasks.get(taskId)!, errorMessage: message };
+      }
     }
 
     // --- Atomic publication (stale-snapshot guarded; last-known-good preserved) ---

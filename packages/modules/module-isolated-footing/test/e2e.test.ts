@@ -29,6 +29,21 @@ import {
   type GenerateElementArtifactsResult,
 } from '@axumatic/platform-application';
 import { ISOLATED_FOOTING_MODULE } from '../src/index.ts';
+import {
+  defaultDeliverablesWorkbookFileName,
+  generateDeliverablesWorkbookBuffer,
+  type DeliverableBbsRow as ExcelDeliverableBbsRow,
+} from '@axumatic/exchange-excel';
+import {
+  defaultDeliverablePdfFileName,
+  generateFootingDeliverablePdfBytes,
+  type FootingDrawing2DPayloadV1 as PdfDrawingPayloadV1,
+} from '@axumatic/exchange-pdf';
+import {
+  defaultDeliverableDxfFileName,
+  generateFootingDeliverableDxfText,
+  type FootingDrawing2DPayloadV1 as DxfDrawingPayloadV1,
+} from '@axumatic/exchange-dxf';
 
 const CES_RULE_PACK: RulePackBinding = {
   rulePackId: ETHIOPIA_CES149_2015_RULE_PACK_V1.rulePackId,
@@ -330,6 +345,180 @@ describe('@axumatic/module-isolated-footing (OD-004 e2e: publication, provenance
         ),
       );
       assert.deepEqual(harness.repo.listArtifactSlotsForObject(objectId), []);
+    } finally {
+      await destroyHarness(harness);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Step 5 integration (PR-006/FILE-005): persistent bar marks across revisions
+// (ADR-0005 §3) and the payload -> deliverable export pipeline (exchange-*).
+// ---------------------------------------------------------------------------
+
+function currentPayloadOfKind(
+  harness: Harness,
+  publication: Extract<GenerateElementArtifactsResult, { status: 'completed' }>['publication'],
+  kind: string,
+): Record<string, any> {
+  const slot = publication.slots.find((s) => s.kind === kind)!;
+  const revision = publication.revisions.find((r) => r.revisionId === slot.currentRevisionId)!;
+  return JSON.parse(revision.payloadJson!) as Record<string, any>;
+}
+
+describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deliverable exports)', () => {
+  it('keeps persistent bar marks stable across revisions and allocates fresh marks on shape change (ADR-0005 §3)', async () => {
+    const harness = await createHarness();
+    try {
+      const objectId = createFootingObject(harness, VALID_INPUT as unknown as Record<string, unknown>);
+      expectStatus(await harness.service.generateElementArtifacts({ objectId }), 'completed');
+
+      const records1 = harness.repo.listPersistentBarIdentityRecords(objectId);
+      assert.equal(records1.length, 2);
+      assert.deepEqual(records1.map((r) => r.barMark).sort(), ['01', '02']);
+      assert.ok(records1.every((r) => r.activeInLatestRevision));
+      assert.deepEqual(records1.map((r) => r.barMarkNumber).sort(), [1, 2]);
+
+      // Shape-changing edit: give the alongLength bars 90° end hooks — that bending
+      // shape gets a new shape key; the unchanged alongWidth shape keeps its mark.
+      const edited = structuredClone(VALID_INPUT) as Record<string, any>;
+      edited['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 128;
+      harness.repo.updateStructuralObjectInput({ objectId, authoritativeInput: edited });
+      const regen = expectStatus(
+        await harness.service.generateElementArtifacts({ objectId }),
+        'completed',
+      );
+      const bbsRows = currentPayloadOfKind(harness, regen.publication, 'bar-bending-schedule')['rows'] as {
+        barMark: string;
+        shapeKey: string;
+        shapeDescription: string;
+      }[];
+
+      const records2 = harness.repo.listPersistentBarIdentityRecords(objectId);
+      assert.equal(records2.length, 3, 'retired shapes remain in the append-only ledger');
+      assert.deepEqual(records2.map((r) => r.barMark).sort(), ['01', '02', '03']);
+      const active2 = records2.filter((r) => r.activeInLatestRevision);
+      assert.deepEqual(active2.map((r) => r.barMark).sort(), ['02', '03'], 'unchanged shape keeps its mark; marks are never reused');
+      assert.deepEqual(records2.filter((r) => !r.activeInLatestRevision).map((r) => r.barMark).sort(), ['01']);
+      // Payload marks equal ledger marks (reconcile before publish).
+      assert.deepEqual(bbsRows.map((r) => r.barMark).sort(), ['02', '03']);
+      assert.ok(bbsRows.every((r) => typeof r.shapeKey === 'string' && r.shapeKey.length > 8));
+      assert.equal(bbsRows.find((r) => r.barMark === '03')!.shapeDescription, 'U-bar with 90 degree upturned end hooks');
+
+      // Unchanged regeneration keeps the marks (ISO 3766:2003 Clause 6.2 — no renumbering).
+      expectStatus(await harness.service.generateElementArtifacts({ objectId }), 'completed');
+      const records3 = harness.repo.listPersistentBarIdentityRecords(objectId);
+      assert.equal(records3.length, 3);
+      assert.deepEqual(records3.filter((r) => r.activeInLatestRevision).map((r) => r.barMark).sort(), ['02', '03']);
+    } finally {
+      await destroyHarness(harness);
+    }
+  });
+
+  it('exports the generated payloads to Excel, PDF and experimental DXF deliverables (PR-006 pipeline, FILE-005 names)', async () => {
+    const harness = await createHarness();
+    try {
+      const objectId = createFootingObject(harness, VALID_INPUT as unknown as Record<string, unknown>);
+      const completed = expectStatus(
+        await harness.service.generateElementArtifacts({ objectId }),
+        'completed',
+      );
+
+      const drawing = currentPayloadOfKind(harness, completed.publication, 'drawing-2d');
+      const schedule = currentPayloadOfKind(harness, completed.publication, 'reinforcement-schedule');
+      const bbs = currentPayloadOfKind(harness, completed.publication, 'bar-bending-schedule');
+      const manifest = currentPayloadOfKind(harness, completed.publication, 'export-manifest');
+
+      const provenance = {
+        projectName: 'Isolated Footing Module E2E',
+        elementMark: 'F1',
+        sourceObjectRevision: 1,
+        inputFingerprint: manifest['source']['inputFingerprint'] as string,
+        rulePackLabel: `${CES_RULE_PACK.rulePackId} @${CES_RULE_PACK.rulePackVersion}`,
+        engineBuild: 'axumatic-test@0.1.0',
+        generatedAtIso: new Date().toISOString(),
+        reviewStatus: 'Draft for engineering review',
+      };
+      const bbsMethodLabel = bbs['bbs']['methodLabel'] as string;
+      assert.match(bbsMethodLabel, /ISO 3766:2003/);
+
+      const scheduleRows = (schedule['rows'] as Record<string, any>[]).map((r) => ({
+        barMark: r['barMark'] as string,
+        shapeDescription: r['shapeDescription'] as string,
+        barDiameterMm: r['barDiameterMm'] as number,
+        steelGradeId: r['steelGradeId'] as string,
+        quantity: r['quantity'] as number,
+        cutLengthMm: r['cutLengthMm'] as number,
+        totalLengthMm: r['totalLengthMm'] as number,
+        totalMassKg: r['totalMassKg'] as number,
+      }));
+      const bbsRows: ExcelDeliverableBbsRow[] = (bbs['rows'] as Record<string, any>[]).map((r) => ({
+        barMark: r['barMark'] as string,
+        shapeDescription: r['shapeDescription'] as string,
+        barDiameterMm: r['barDiameterMm'] as number,
+        steelGradeId: r['steelGradeId'] as string,
+        quantity: r['quantity'] as number,
+        cutLengthMm: r['cutLengthMm'] as number,
+        totalLengthMm: r['totalLengthMm'] as number,
+        totalMassKg: r['totalMassKg'] as number,
+        outerLegLengthsMm: r['outerLegLengthsMm'] as number[],
+        bendAnglesDeg: r['bendAnglesDeg'] as number[],
+        innerMandrelDiameterMm: (r['innerMandrelRadiusMm'] as number) * 2,
+        cutLengthBreakdownMm: r['cutLengthBreakdownMm'] as ExcelDeliverableBbsRow['cutLengthBreakdownMm'],
+      }));
+
+      // Payload marks equal ledger marks (reconcile before publish invariant).
+      const ledgerMarks = harness.repo
+        .listPersistentBarIdentityRecords(objectId)
+        .filter((r) => r.activeInLatestRevision)
+        .map((r) => r.barMark)
+        .sort();
+      assert.deepEqual(ledgerMarks, scheduleRows.map((r) => r.barMark).sort());
+
+      const preferences = createUnitAndDraftingPreferences('ethiopian-mm-standard');
+      const workbookBytes = await generateDeliverablesWorkbookBuffer({
+        provenance,
+        preferences,
+        cutLengthMethodLabel: bbsMethodLabel,
+        scheduleRows,
+        bbsRows,
+        summaryNotes: [
+          `4 members — ${scheduleRows.reduce((s, r) => s + r.quantity, 0)} bars — ${scheduleRows.reduce((s, r) => s + r.totalMassKg, 0).toFixed(2)} kg total.`,
+        ],
+        roundingNotes: [
+          `Cut lengths exact to 0.001 mm; presentation rounding step ${preferences.bbsCutLengthRoundingStepMm} mm (round to nearest) per BBS preference.`,
+        ],
+      });
+      assert.equal(Buffer.from(workbookBytes.slice(0, 2)).toString('latin1'), 'PK', 'workbook is a ZIP container');
+
+      const pdfBytes = await generateFootingDeliverablePdfBytes({
+        provenance,
+        preferences,
+        drawing: drawing as unknown as PdfDrawingPayloadV1,
+        bbsMethodLabel,
+        scheduleRows,
+        bbsRows,
+        roundingNotes: [
+          `Cut lengths exact to 0.001 mm; presentation rounding step ${preferences.bbsCutLengthRoundingStepMm} mm per BBS preference.`,
+        ],
+      });
+      assert.equal(Buffer.from(pdfBytes.slice(0, 5)).toString('latin1'), '%PDF-');
+
+      const { dxfText, auditFindings } = generateFootingDeliverableDxfText({
+        provenance,
+        dxfInsertUnits: 'mm',
+        drawing: drawing as unknown as DxfDrawingPayloadV1,
+        bbsMethodLabel,
+      });
+      assert.equal(auditFindings.length, 0);
+      assert.match(dxfText, /EOF\s*$/);
+      assert.match(dxfText, /S-REBR-MAIN/);
+      assert.match(dxfText, /S-TITL-BLCK/);
+
+      // FILE-005: revision-stamped deliverable names (never silently overwritten).
+      assert.equal(defaultDeliverablesWorkbookFileName(provenance), 'F1-reinforcement-schedules-rev1.xlsx');
+      assert.equal(defaultDeliverablePdfFileName(provenance), 'F1-plan-rev1.pdf');
+      assert.equal(defaultDeliverableDxfFileName(provenance), 'F1-plan-rev1.dxf');
     } finally {
       await destroyHarness(harness);
     }

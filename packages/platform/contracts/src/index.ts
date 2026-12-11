@@ -214,6 +214,36 @@ export interface StructuralModuleManifest {
   readonly supportedArtifactKinds: readonly ArtifactKind[];
 }
 
+/** Serializable snapshot of the persistent bar-mark ledger (`ADR-0005` §3) carried into module generation. */
+export interface PersistentBarMarkState {
+  readonly entries: readonly {
+    readonly shapeKey: string;
+    readonly barMark: string;
+    readonly barMarkNumber: number;
+  }[];
+  readonly nextAvailableBarMarkNumber: number;
+  readonly markPrefix?: string;
+}
+
+/**
+ * A reinforcement shape candidate for persistent bar-mark reconciliation (`ADR-0005` §3).
+ * Structurally compatible with `RebarGroupCandidate` in `@axumatic/engineering-geometry`
+ * plus the project-domain metadata the ledger persists.
+ */
+export interface PersistentBarShapeCandidate {
+  readonly id: string;
+  readonly outerCornerVerticesMm: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  }[];
+  readonly barDiameterMm: number;
+  readonly innerMandrelRadiusMm: number;
+  /** Detailing role of the bar group (e.g. `'footing-flexural-mat'`). */
+  readonly barGroupRole: string;
+  readonly steelGradeId: string;
+}
+
 export interface ModuleGenerationContext {
   readonly projectId: ProjectId;
   readonly projectRevisionId: ProjectRevisionId;
@@ -224,6 +254,8 @@ export interface ModuleGenerationContext {
   readonly preferences: UnitAndDraftingPreferences;
   readonly engineBuild: string;
   readonly taskId: TaskId;
+  /** When present, modules must assign bar marks from this ledger state (`ADR-0005` edit-stability). */
+  readonly persistentBarMarks?: PersistentBarMarkState;
 }
 
 export interface GeneratedArtifactDraft {
@@ -234,6 +266,11 @@ export interface GeneratedArtifactDraft {
   readonly payloadBytes?: Uint8Array;
   readonly dependsOnDeliverablePreferences: boolean;
   readonly dependsOnBbsPreferences: boolean;
+  /**
+   * Reinforcement shape candidates whose persistent bar marks the application layer
+   * reconciles against the `.axp` ledger after successful generation (`ADR-0005` §3).
+   */
+  readonly barShapeCandidates?: readonly PersistentBarShapeCandidate[];
 }
 
 export interface StructuralDetailingModule<TInput = unknown> {

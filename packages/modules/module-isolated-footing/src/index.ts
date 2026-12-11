@@ -32,6 +32,7 @@
  */
 
 import {
+  allocatePersistentBarMarks,
   assignDeterministicBarMarks,
   computeBarCutLengthMm,
   computeBottomMatLayerElevationsMm,
@@ -65,6 +66,8 @@ import {
   type ArtifactKind,
   type GeneratedArtifactDraft,
   type ModuleGenerationContext,
+  type PersistentBarMarkState,
+  type PersistentBarShapeCandidate,
   type RulePackBinding,
   type StructuralDetailingModule,
   type StructuralModuleManifest,
@@ -637,11 +640,13 @@ interface FootingModel {
   readonly groups: readonly BarGroupPlan[];
   readonly lowerLayerCenterZMm: number;
   readonly upperLayerCenterZMm: number;
+  readonly barShapeCandidates: readonly PersistentBarShapeCandidate[];
 }
 
 function buildFootingModel(
   input: NormalizedIsolatedFootingInput,
   method: BbsCutLengthMethod,
+  markState?: PersistentBarMarkState,
 ): FootingModel {
   const lowerDirection = input.reinforcement.bottomMatLowerDirection;
   const upperDirection: Direction = lowerDirection === 'alongLength' ? 'alongWidth' : 'alongLength';
@@ -685,7 +690,22 @@ function buildFootingModel(
       innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
     },
   ];
-  const markGroups = assignDeterministicBarMarks(candidates);
+  // Persistent bar marks (ADR-0005 §3): when the application hands us the project
+  // ledger state, marks are allocated edit-stably against it; the service reconciles
+  // and persists the returned candidates after successful generation. Without ledger
+  // state (pure/direct calls) marks fall back to deterministic shape-order assignment.
+  const markGroups = markState
+    ? allocatePersistentBarMarks(candidates, {
+        existingByShapeKey: new Map(
+          markState.entries.map((entry) => [
+            entry.shapeKey,
+            { barMark: entry.barMark, barMarkNumber: entry.barMarkNumber },
+          ]),
+        ),
+        nextAvailableBarMarkNumber: markState.nextAvailableBarMarkNumber,
+        prefix: markState.markPrefix ?? '',
+      }).groups
+    : assignDeterministicBarMarks(candidates);
   const markByDirection = new Map<Direction, string>();
   for (const markGroup of markGroups) {
     for (const memberId of markGroup.memberIds) {
@@ -701,6 +721,14 @@ function buildFootingModel(
     groups,
     lowerLayerCenterZMm: layers.lowerLayerCenterZMm,
     upperLayerCenterZMm: layers.upperLayerCenterZMm,
+    barShapeCandidates: candidates.map((candidate) => ({
+      id: candidate.id,
+      outerCornerVerticesMm: candidate.outerCornerVerticesMm.map((p) => ({ x: p.x, y: p.y, z: p.z })),
+      barDiameterMm: candidate.barDiameterMm,
+      innerMandrelRadiusMm: candidate.innerMandrelRadiusMm,
+      barGroupRole: 'footing-flexural-mat',
+      steelGradeId: input.steelGradeId,
+    })),
   };
 }
 
@@ -1733,7 +1761,7 @@ export const ISOLATED_FOOTING_MODULE: StructuralDetailingModule<NormalizedIsolat
     const method = context.preferences.bbsCutLengthMethod;
     reportJobProgress(15, 'Planning reinforcement layout');
     throwIfJobCancelled();
-    const model = buildFootingModel(normalized, method);
+    const model = buildFootingModel(normalized, method, context.persistentBarMarks);
     const inputFingerprint = ISOLATED_FOOTING_MODULE.computeCanonicalInputFingerprint(
       normalized,
       context.rulePack,
@@ -1803,6 +1831,15 @@ export const ISOLATED_FOOTING_MODULE: StructuralDetailingModule<NormalizedIsolat
     });
 
     reportJobProgress(100, 'Isolated-footing artifacts ready');
-    return { validation: report, artifacts: drafts };
+    return {
+      validation: report,
+      // Shape candidates let the application layer reconcile persistent bar marks
+      // against the .axp ledger (ADR-0005 §3) — same candidates on every draft,
+      // deduplicated by the service.
+      artifacts: drafts.map((draft) => ({
+        ...draft,
+        barShapeCandidates: model.barShapeCandidates,
+      })),
+    };
   },
 };
