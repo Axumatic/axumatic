@@ -333,10 +333,7 @@ kbd {
   background: rgba(255, 224, 204, 0.06);
 }
 
-.mb-item.open {
-  color: var(--ax-clay-light);
-  background: rgba(223, 137, 94, 0.14);
-}
+/* engaged state: see Engaged-state system */
 
 .mb-menu {
   position: absolute;
@@ -463,12 +460,7 @@ kbd {
   background: rgba(223, 137, 94, 0.18);
 }
 
-/* A tool that is currently in use (top-bar tools strip). */
-.ribbon-btn.is-active {
-  background: rgba(223, 137, 94, 0.22);
-  color: var(--ax-white);
-  box-shadow: inset 0 -2px 0 var(--ax-clay);
-}
+/* engaged state: see Engaged-state system */
 
 .ribbon-btn:disabled {
   opacity: 0.38;
@@ -547,11 +539,7 @@ kbd {
   color: var(--ax-white);
 }
 
-.side-link.active {
-  background: rgba(223, 137, 94, 0.16);
-  color: var(--ax-clay-light);
-  box-shadow: inset 3px 0 0 var(--ax-clay);
-}
+/* engaged state: see Engaged-state system */
 
 .side-link.active img {
   opacity: 1;
@@ -1709,13 +1697,7 @@ kbd {
   color: var(--ax-white);
 }
 
-.preset-pill.active {
-  background: rgba(223, 137, 94, 0.15);
-  border-color: rgba(223, 137, 94, 0.55);
-  color: var(--ax-white);
-  box-shadow: inset 3px 0 0 var(--ax-clay);
-  font-weight: 600;
-}
+/* engaged state: see Engaged-state system */
 
 .preset-pill .chip {
   font-style: normal;
@@ -1867,13 +1849,7 @@ kbd {
   color: var(--ax-white);
 }
 
-.settings-nav button.selected {
-  background: rgba(223, 137, 94, 0.15);
-  border-color: rgba(223, 137, 94, 0.55);
-  color: var(--ax-white);
-  font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--ax-clay);
-}
+/* engaged state: see Engaged-state system */
 
 .settings-nav button.selected img {
   opacity: 1;
@@ -2149,10 +2125,7 @@ kbd {
   color: var(--ax-text);
 }
 
-:root[data-theme='light'] .menubar .mb-item.open {
-  background: rgba(168, 85, 39, 0.14);
-  color: var(--ax-clay-light);
-}
+
 
 :root[data-theme='light'] .mb-menu {
   background: #ffffff;
@@ -2421,10 +2394,7 @@ kbd {
   color: var(--ax-text);
 }
 
-.view-toolbar button.viewport-tab.active {
-  color: var(--ax-clay-light);
-  border-bottom-color: var(--ax-clay);
-}
+/* engaged state: see Engaged-state system */
 
 .view-toolbar button.toolbar-generate {
   font-size: 10px !important;
@@ -2465,11 +2435,11 @@ kbd {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
+  flex-wrap: nowrap;
+  align-items: stretch;
   gap: 14px;
   padding: 16px 16px 44px;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .sheet-figure {
@@ -2563,10 +2533,7 @@ kbd {
   color: var(--ax-text);
 }
 
-.viewport-nav button.is-active {
-  background: var(--ax-clay);
-  color: var(--ax-on-clay);
-}
+/* engaged state: see Engaged-state system */
 
 .viewport-nav-pct {
   min-width: 46px;
@@ -3036,12 +3003,7 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Design selection: bg + 1px border + 3px clay left bar */
-.tree-element.selected {
-  background: var(--ax-node-sel-bg);
-  border: 1px solid var(--ax-node-sel-border);
-  border-left: 3px solid var(--ax-node-sel-bar);
-}
+/* engaged state: see Engaged-state system */
 .fresh-dot {
   margin-left: auto;
   width: 7px;
@@ -3150,12 +3112,7 @@ kbd {
   background: rgba(223, 137, 94, 0.12);
   color: var(--ax-tree-label);
 }
-.viewport-tab.active {
-  background: rgba(223, 137, 94, 0.1);
-  color: var(--ax-tree-label);
-  font-weight: 700;
-  border-bottom-color: var(--ax-node-sel-bar);
-}
+/* engaged state: see Engaged-state system */
 
 /* --- Properties inspector (design sections + boxed value rows) --- */
 .properties-body {
@@ -3650,4 +3607,150 @@ kbd {
   font-size: 8.5px;
   letter-spacing: 0.06em;
   color: var(--ax-text-muted);
+}
+
+/* ==========================================================================
+   Engaged-state system (AXUMATIC)
+   An engaged control never becomes a solid filled pill. It shows:
+     · ink lift — the label goes to full white at weight 600
+     · a warm wash that fades away from the mark (directional, never flat)
+     · a clay precision mark drawn like a drafting dimension line:
+       rail + end ticks (rows), underline + end ticks (tab strips and menus),
+       corner registration brackets (buttons and chips).
+   Shared by the sidebar, project tree, settings, menus, view tabs, ribbon
+   tools and preset chips — both themes.
+   ========================================================================== */
+
+:root {
+  --ax-wash-engage-row: linear-gradient(90deg, color-mix(in srgb, var(--ax-clay) 15%, transparent), color-mix(in srgb, var(--ax-clay) 3%, transparent) 55%, transparent 92%);
+  --ax-wash-engage-tab: linear-gradient(0deg, color-mix(in srgb, var(--ax-clay) 14%, transparent), color-mix(in srgb, var(--ax-clay) 2%, transparent) 65%, transparent);
+}
+
+/* Hovering an engaged control keeps the engaged treatment (never falls back
+   to the neutral hover wash). */
+.side-link.active:hover,
+.settings-nav button.selected:hover,
+.tree-element.selected:hover,
+.preset-pill.active:hover,
+:root[data-theme='light'] .preset-pill.active:hover {
+  background: var(--ax-wash-engage-row);
+  color: var(--ax-white);
+  font-weight: 600;
+}
+
+.view-toolbar button.viewport-tab.active:hover,
+.preview-tabs button.viewport-tab.active:hover,
+.viewport-tab.active:hover,
+.menubar .mb-item.open:hover,
+:root[data-theme='light'] .menubar .mb-item.open:hover {
+  background: var(--ax-wash-engage-tab);
+  color: var(--ax-white);
+  font-weight: 600;
+}
+
+.ribbon-btn.is-active:hover:not(:disabled),
+.viewport-nav button.is-active:hover {
+  background: var(--ax-wash-engage-row);
+  color: var(--ax-white);
+  font-weight: 600;
+}
+
+/* Family A — rows: rail + end ticks */
+.side-link.active,
+.settings-nav button.selected,
+.tree-element.selected {
+  position: relative;
+  background: var(--ax-wash-engage-row);
+  color: var(--ax-white);
+  font-weight: 600;
+}
+
+.side-link.active::before,
+.settings-nav button.selected::before,
+.tree-element.selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  background: var(--ax-clay);
+}
+
+.side-link.active::after,
+.settings-nav button.selected::after,
+.tree-element.selected::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 6px;
+  background:
+    linear-gradient(var(--ax-clay), var(--ax-clay)) left top / 6px 2px no-repeat,
+    linear-gradient(var(--ax-clay), var(--ax-clay)) left bottom / 6px 2px no-repeat;
+}
+
+/* Family B — tab strips and menu items: underline + end ticks */
+.view-toolbar button.viewport-tab.active,
+.preview-tabs button.viewport-tab.active,
+.viewport-tab.active,
+.menubar .mb-item.open {
+  position: relative;
+  background: var(--ax-wash-engage-tab);
+  color: var(--ax-white);
+  font-weight: 600;
+  border-bottom-color: transparent;
+}
+
+.view-toolbar button.viewport-tab.active::before,
+.preview-tabs button.viewport-tab.active::before,
+.viewport-tab.active::before,
+.menubar .mb-item.open::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 2px;
+  background: var(--ax-clay);
+}
+
+.view-toolbar button.viewport-tab.active::after,
+.preview-tabs button.viewport-tab.active::after,
+.viewport-tab.active::after,
+.menubar .mb-item.open::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 6px;
+  background:
+    linear-gradient(var(--ax-clay), var(--ax-clay)) left bottom / 2px 6px no-repeat,
+    linear-gradient(var(--ax-clay), var(--ax-clay)) right bottom / 2px 6px no-repeat;
+}
+
+/* Family C — buttons and chips: corner registration brackets */
+.ribbon-btn.is-active,
+.preset-pill.active,
+.viewport-nav button.is-active {
+  position: relative;
+  background: var(--ax-wash-engage-row);
+  color: var(--ax-white);
+  font-weight: 600;
+}
+
+.ribbon-btn.is-active::before,
+.preset-pill.active::before,
+.viewport-nav button.is-active::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--ax-clay), var(--ax-clay)) left top / 7px 2px no-repeat,
+    linear-gradient(var(--ax-clay), var(--ax-clay)) left top / 2px 7px no-repeat,
+    linear-gradient(var(--ax-clay), var(--ax-clay)) right bottom / 7px 2px no-repeat,
+    linear-gradient(var(--ax-clay), var(--ax-clay)) right bottom / 2px 7px no-repeat;
 }
