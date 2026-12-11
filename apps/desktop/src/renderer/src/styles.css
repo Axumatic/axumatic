@@ -1322,6 +1322,12 @@ kbd {
   padding: 0 12px;
   border-bottom: 1px solid var(--ax-line-soft);
   background: rgba(25, 18, 14, 0.8);
+  /* Responsive: keep every button intact and scroll the strip when tight. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.view-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .viewport-tab {
@@ -2397,6 +2403,11 @@ kbd {
   border-bottom: 2px solid transparent;
   padding: 6px 10px;
   cursor: pointer;
+  width: auto;
+  min-width: 0;
+  height: 100%;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .view-toolbar button.viewport-tab:hover {
@@ -2408,13 +2419,28 @@ kbd {
   border-bottom-color: var(--ax-clay);
 }
 
-.toolbar-generate {
+.view-toolbar button.toolbar-generate {
   font-size: 10px !important;
   letter-spacing: 0.12em;
   padding: 6px 14px !important;
+  width: auto;
+  height: 26px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--ax-grad-btn);
+  color: var(--ax-on-clay);
+  border: 0;
+  box-shadow: 0 2px 10px rgba(208, 118, 74, 0.28);
+}
+.view-toolbar button.toolbar-generate:hover:not(:disabled) {
+  background: var(--ax-grad-btn);
+  filter: brightness(1.07);
 }
 
 .stale-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.1em;
