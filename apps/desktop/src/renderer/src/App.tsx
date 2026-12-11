@@ -205,6 +205,7 @@ export function App() {
   const [modelTasks, setModelTasks] = useState<readonly ModelingTaskDto[]>([]);
   const [showFootingForm, setShowFootingForm] = useState(false);
   const [modelViewTab, setModelViewTab] = useState<'plan' | 'sections' | '3d' | 'schedule' | 'bbs'>('plan');
+  const [sectionTab, setSectionTab] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [modelingRefreshTick, setModelingRefreshTick] = useState(0);
   // Screen 04 sidebar: dock collapse + tree expansion (default expanded per design).
@@ -517,6 +518,15 @@ export function App() {
     if (!drawing || !workspace) return null;
     return buildFootingSheetViewModel(drawing as never, workspace.element.humanMark);
   }, [workspace]);
+
+  // One drawing fills the canvas at a time (model-space behaviour) — section
+  // sheets are switched with the strip in the view toolbar.
+  const sectionViews = useMemo(
+    () => (sheetModel ? sheetModel.views.filter((view) => view.id !== 'PLAN') : []),
+    [sheetModel],
+  );
+  const activeSection =
+    sectionViews.find((view) => view.id === sectionTab) ?? sectionViews[0] ?? null;
 
   // Screen 04 sidebar model: design tree (registry-driven) + MODEL SUMMARY aggregation.
   const treeElements: readonly TreeElementInput[] = useMemo(
@@ -1134,6 +1144,21 @@ export function App() {
                             {label}
                           </button>
                         ))}
+                        {modelViewTab === 'sections' && sectionViews.length > 1 ? (
+                          <>
+                            <span className="toolbar-separator" />
+                            {sectionViews.map((view) => (
+                              <button
+                                key={view.id}
+                                type="button"
+                                className={`viewport-tab${activeSection?.id === view.id ? ' active' : ''}`}
+                                onClick={() => setSectionTab(view.id)}
+                              >
+                                {view.id}
+                              </button>
+                            ))}
+                          </>
+                        ) : null}
                         <span className="toolbar-flex" />
                         {anyStale ? <span className="stale-chip">OUTPUT STALE</span> : null}
                         <button
@@ -1198,13 +1223,9 @@ export function App() {
                                 <SheetSvgView key={view.id} view={view} />
                               ))}
                           </div>
-                        ) : modelViewTab === 'sections' && sheetModel ? (
+                        ) : modelViewTab === 'sections' && activeSection ? (
                           <div className="sheet-stage">
-                            {sheetModel.views
-                              .filter((view) => view.id !== 'PLAN')
-                              .map((view) => (
-                                <SheetSvgView key={view.id} view={view} />
-                              ))}
+                            <SheetSvgView key={activeSection.id} view={activeSection} />
                           </div>
                         ) : modelViewTab === '3d' && workspace.payloads['scene-3d'] ? (
                           <Footing3DView
