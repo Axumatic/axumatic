@@ -151,6 +151,31 @@ describe('@axumatic/viewer-2d footing sheet view model (PR-004 view fixtures)', 
     assert.match(joined, /02 · 3× Ø12 U150/);
     assert.match(joined, /2400/);
     assert.match(joined, /1800/);
+    // Annotation placement: dimension labels are centred on their lines and no
+    // two text bounding boxes overlap (generous glyph width estimate).
+    for (const t of texts) {
+      if (t.text === '2400' || t.text === '1800' || t.text === '400') {
+        assert.equal(t.textAnchor, 'middle', `dimension label ${t.text} must be centred`);
+      }
+    }
+    const generousBox = (t: (typeof texts)[number]) => {
+      const run = t.text.length * t.heightMm * 0.7;
+      const vertical = (t.rotationDeg ?? 0) % 180 !== 0;
+      const startOffset = (t.textAnchor ?? 'start') === 'start' ? 0 : (t.textAnchor ?? 'start') === 'middle' ? -run / 2 : -run;
+      const w = vertical ? t.heightMm * 1.2 : run;
+      const h = vertical ? run : t.heightMm * 1.4;
+      const cx = vertical ? t.positionMm[0] : t.positionMm[0] + startOffset + run / 2;
+      const cy = vertical ? t.positionMm[1] : t.positionMm[1] + t.heightMm * 0.4;
+      return { minX: cx - w / 2, maxX: cx + w / 2, minY: cy - h / 2, maxY: cy + h / 2 };
+    };
+    for (let i = 0; i < texts.length; i += 1) {
+      for (let j = i + 1; j < texts.length; j += 1) {
+        const a = generousBox(texts[i]!);
+        const b = generousBox(texts[j]!);
+        const overlap = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+        assert.ok(!overlap, `annotations overlap: "${texts[i]!.text}" vs "${texts[j]!.text}"`);
+      }
+    }
     // View box covers the outline with padding.
     assert.ok(plan.viewBoxMm.minX < -1200 && plan.viewBoxMm.minX + plan.viewBoxMm.width > 1200);
     assert.ok(plan.viewBoxMm.minY < -900 && plan.viewBoxMm.minY + plan.viewBoxMm.height > 900);

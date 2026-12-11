@@ -2973,7 +2973,7 @@ function buildExportManifestPayload(
     limitations: [
       'Configuration: rectangular/square pad footing; optional top mat, starter bars, pedestal, ground level and blinding are represented only when supplied by the engineer (Form & Detailing Workflow spec).',
       'No structural analysis or code certification of adequacy is performed.',
-      'DXF/DWG/PDF/XLSX exchange exporters consume this JSON payload set (roadmap Step 5).',
+      'DXF/DWG/PDF/XLSX exchange packages consume this JSON payload set.',
     ],
   };
 }

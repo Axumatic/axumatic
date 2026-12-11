@@ -291,10 +291,11 @@ describe('@axumatic/exchange-dxf deliverable DXF (PR-006 experimental — pendin
     assert.match(decodedDxf, /01 · 4× Ø16/);
     assert.match(decodedDxf, /SECTION A-A/);
     assert.match(decodedDxf, /Bole Office Building/);
+    assert.ok(DXF_EXPERIMENTAL_NOTICE.includes('EXPERIMENTAL DXF EXPORT'));
+    assert.ok(!/PR-\d+/.test(DXF_EXPERIMENTAL_NOTICE), 'deliverable text must not carry internal references');
 
     // 3. FILE-005 revision-stamped default file name.
     assert.equal(defaultDeliverableDxfFileName(provenance), 'F1-plan-rev2.dxf');
-    assert.equal(DXF_EXPERIMENTAL_NOTICE.includes('PR-006'), true);
   });
 });
 

@@ -86,6 +86,10 @@ export interface SheetText {
   readonly positionMm: readonly [number, number];
   readonly text: string;
   readonly heightMm: number;
+  /** Horizontal anchor of the text run at `positionMm` (default `start`). */
+  readonly textAnchor?: 'start' | 'middle' | 'end';
+  /** Rotation in the model frame (degrees, counter-clockwise positive; e.g. 90 = vertical, reads bottom-to-top). */
+  readonly rotationDeg?: number;
 }
 
 export type SheetPrimitive = SheetPolyline | SheetCircle | SheetText;
@@ -257,6 +261,37 @@ function paddedViewBox(
   };
 }
 
+/** Approximate run width of monospace annotation text (generous 0.68 × height per glyph). */
+function textRunWidthMm(text: string, heightMm: number): number {
+  return text.length * heightMm * 0.68;
+}
+
+/**
+ * Corner points of a text's bounding box in model coordinates, honouring anchor
+ * and rotation — used so every annotation is guaranteed inside the view box.
+ */
+function textBoxPoints(
+  positionMm: readonly [number, number],
+  text: string,
+  heightMm: number,
+  textAnchor: 'start' | 'middle' | 'end' = 'start',
+  rotationDeg = 0,
+): (readonly [number, number])[] {
+  const run = textRunWidthMm(text, heightMm);
+  const startOffset = textAnchor === 'start' ? 0 : textAnchor === 'middle' ? -run / 2 : -run;
+  // Local (unrotated) extents relative to the anchor position.
+  const local: (readonly [number, number])[] = [
+    [startOffset, -heightMm * 0.3],
+    [startOffset + run, heightMm * 1.1],
+  ];
+  const cos = Math.cos((rotationDeg * Math.PI) / 180);
+  const sin = Math.sin((rotationDeg * Math.PI) / 180);
+  return local.map(([dx, dy]) => [
+    positionMm[0] + dx * cos - dy * sin,
+    positionMm[1] + dx * sin + dy * cos,
+  ] as const);
+}
+
 /**
  * Builds the deterministic PR-004 sheet view model for an isolated footing:
  * plan with mat bars, mark callouts, hook symbols and dimension lines, plus one
@@ -280,38 +315,38 @@ export function buildFootingSheetViewModel(
     primitives.push({ kind: 'polyline', layer: 'concrete', pointsMm: plan.pedestal.outlineMm, closed: true });
   }
   primitives.push({ kind: 'polyline', layer: 'concrete', pointsMm: plan.column.outlineMm, closed: true });
-  if (plan.gridReference) {
-    primitives.push({
-      kind: 'text',
-      layer: 'annotation',
-      positionMm: [plan.outlineMm[2]![0], plan.outlineMm[2]![1] + 420],
-      text: `GRID ${plan.gridReference}`,
-      heightMm: 160,
-    });
-    allPoints.push([plan.outlineMm[2]![0], plan.outlineMm[2]![1] + 580]);
-  }
 
-  // --- Starter bars (plan dots at exact positions + callout) ---
-  if (plan.starterBars) {
-    for (const [x, y] of plan.starterBars.positionsMm) {
-      primitives.push({
-        kind: 'circle',
-        layer: 'rebar-starter',
-        centerMm: [x, y],
-        radiusMm: Math.max(plan.starterBars.barDiameterMm / 2, 40),
-      });
-    }
-    const anchor = plan.starterBars.positionsMm[0] ?? [0, 0];
-    primitives.push({
-      kind: 'text',
-      layer: 'annotation',
-      positionMm: [anchor[0] + 260, anchor[1] + 260],
-      text: `${plan.starterBars.barMark} · ${plan.starterBars.callout}`,
-      heightMm: 140,
-    });
-  }
+  // Annotation layout (professional CAD convention): every label lives in a
+  // clear band outside the drawn geometry — grid + X-bar callouts above the
+  // plan, Y-bar callouts to the right, starter callout below, dimension lines
+  // offset outside their edges with centred labels — so no two texts can
+  // collide. Text boxes are recorded in `allPoints` so nothing clips.
+  const geomPoints: (readonly [number, number])[] = [...plan.outlineMm];
+  if (plan.blinding) geomPoints.push(...plan.blinding.outlineMm);
+  if (plan.pedestal) geomPoints.push(...plan.pedestal.outlineMm);
+  const geomMinX = Math.min(...geomPoints.map((p) => p[0]));
+  const geomMaxX = Math.max(...geomPoints.map((p) => p[0]));
+  const geomMinY = Math.min(...geomPoints.map((p) => p[1]));
+  const geomMaxY = Math.max(...geomPoints.map((p) => p[1]));
+  const outlineMinX = Math.min(...plan.outlineMm.map((p) => p[0]));
+  const outlineMaxX = Math.max(...plan.outlineMm.map((p) => p[0]));
+  const outlineMinY = Math.min(...plan.outlineMm.map((p) => p[1]));
+  const outlineMaxY = Math.max(...plan.outlineMm.map((p) => p[1]));
+
+  const pushText = (
+    positionMm: readonly [number, number],
+    text: string,
+    heightMm: number,
+    textAnchor: 'start' | 'middle' | 'end' = 'start',
+    rotationDeg = 0,
+  ): void => {
+    primitives.push({ kind: 'text', layer: 'annotation', positionMm, text, heightMm, textAnchor, rotationDeg });
+    allPoints.push(...textBoxPoints(positionMm, text, heightMm, textAnchor, rotationDeg));
+  };
 
   // --- Mat layers: bar lines, mark callouts, hook symbols ---
+  let xCalloutRow = 0;
+  let yCalloutRow = 0;
   for (const layerSpec of plan.matLayers) {
     const layer = matSheetLayer(layerSpec.mat, layerSpec.direction);
     for (const positionMm of layerSpec.positionsMm) {
@@ -342,41 +377,90 @@ export function buildFootingSheetViewModel(
         }
       }
     }
-    // Group mark callout at the first bar (all bars of the group share the mark).
-    const first = layerSpec.positionsMm[0] ?? 0;
-    const mid = (layerSpec.runStartMm + layerSpec.runEndMm) / 2;
+    // Group mark callout outside the plan (all bars of the group share the mark).
     const label = layerSpec.callout
       ? `${layerSpec.barMark} · ${layerSpec.count}× ${layerSpec.callout}${layerSpec.hookHeightMm > 0 ? ` U${layerSpec.hookHeightMm}` : ''}`
       : `${layerSpec.barMark} · ${layerSpec.count}× Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ` U${layerSpec.hookHeightMm}` : ''}`;
-    const position: readonly [number, number] =
-      layerSpec.direction === 'alongLength'
-        ? [mid, first - planWidthHalf(drawing) + 260]
-        : [first - planLengthHalf(drawing) + 260, mid];
-    primitives.push({ kind: 'text', layer: 'annotation', positionMm: position, text: label, heightMm: 150 });
+    if (layerSpec.direction === 'alongLength') {
+      pushText([geomMinX, geomMaxY + 380 + xCalloutRow * 300], label, 95, 'start');
+      xCalloutRow += 1;
+    } else {
+      pushText([geomMaxX + 320, geomMaxY - 120 - yCalloutRow * 320], label, 95, 'start');
+      yCalloutRow += 1;
+    }
   }
 
-  // --- Dimensions (labelled dimension lines) ---
+  // --- GRID label (its own row above the X-bar callouts, right-aligned) ---
+  if (plan.gridReference) {
+    pushText([geomMaxX, geomMaxY + 380 + xCalloutRow * 300], `GRID ${plan.gridReference}`, 110, 'end');
+  }
+
+  // --- Starter bars (plan dots at exact positions + callout below the plan) ---
+  if (plan.starterBars) {
+    for (const [x, y] of plan.starterBars.positionsMm) {
+      primitives.push({
+        kind: 'circle',
+        layer: 'rebar-starter',
+        centerMm: [x, y],
+        radiusMm: Math.max(plan.starterBars.barDiameterMm / 2, 40),
+      });
+    }
+    const anchor = plan.starterBars.positionsMm[0] ?? [0, 0];
+    const starterX = Math.min(Math.max(anchor[0], geomMinX + 400), geomMaxX - 400);
+    pushText(
+      [starterX, geomMinY - 640],
+      `${plan.starterBars.barMark} · ${plan.starterBars.callout}`,
+      95,
+      'middle',
+    );
+  }
+
+  // --- Dimensions (edge lines offset outside the plan; labels centred) ---
   for (const dimension of plan.dimensions) {
-    primitives.push({
-      kind: 'polyline',
-      layer: 'annotation',
-      pointsMm: [dimension.fromMm, dimension.toMm],
-      closed: false,
-    });
-    const horizontal = Math.abs(dimension.toMm[0] - dimension.fromMm[0]) >= Math.abs(dimension.toMm[1] - dimension.fromMm[1]);
-    const offsetX = horizontal ? 0 : 320;
-    const offsetY = horizontal ? 320 : 0;
-    primitives.push({
-      kind: 'text',
-      layer: 'annotation',
-      positionMm: [
-        (dimension.fromMm[0] + dimension.toMm[0]) / 2 + offsetX,
-        (dimension.fromMm[1] + dimension.toMm[1]) / 2 + offsetY,
-      ],
-      text: dimension.label,
-      heightMm: 130,
-    });
-    allPoints.push(dimension.fromMm, dimension.toMm);
+    const horizontal =
+      Math.abs(dimension.toMm[0] - dimension.fromMm[0]) >= Math.abs(dimension.toMm[1] - dimension.fromMm[1]);
+    const from = dimension.fromMm;
+    const to = dimension.toMm;
+    const midX = (from[0] + to[0]) / 2;
+    const midY = (from[1] + to[1]) / 2;
+    if (horizontal) {
+      const edgeY = from[1];
+      // Edge-hugging lines move clear of the plan; interior lines (column dims) stay.
+      const shiftedY =
+        edgeY <= outlineMinY + 5 ? geomMinY - 300 : edgeY >= outlineMaxY - 5 ? geomMaxY + 300 : null;
+      const lineY = shiftedY ?? edgeY;
+      primitives.push({
+        kind: 'polyline',
+        layer: 'annotation',
+        pointsMm: [
+          [from[0], lineY],
+          [to[0], lineY],
+        ],
+        closed: false,
+      });
+      // Label sits just above its line (below it when the line is above the member).
+      const textY = shiftedY !== null && shiftedY > edgeY ? lineY - 175 : lineY + 175;
+      pushText([midX, textY], dimension.label, 85, 'middle');
+      allPoints.push([from[0], lineY], [to[0], lineY]);
+    } else {
+      const edgeX = from[0];
+      const shiftedX =
+        edgeX <= outlineMinX + 5 ? geomMinX - 300 : edgeX >= outlineMaxX - 5 ? geomMaxX + 300 : null;
+      const lineX = shiftedX ?? edgeX;
+      primitives.push({
+        kind: 'polyline',
+        layer: 'annotation',
+        pointsMm: [
+          [lineX, from[1]],
+          [lineX, to[1]],
+        ],
+        closed: false,
+      });
+      // Vertical label reads bottom-to-top (rotation +90°), clear of its line.
+      const textX = shiftedX !== null && shiftedX > edgeX ? lineX + 175 : lineX - 175;
+      pushText([textX, midY], dimension.label, 85, 'middle', 90);
+      allPoints.push([lineX, from[1]], [lineX, to[1]]);
+    }
   }
 
   const planView: Sheet2DView = {
@@ -474,40 +558,32 @@ export function buildFootingSheetViewModel(
       }
       points.push([dowel.uPositionMm, dowel.zFromMm], [dowel.uPositionMm, dowel.zToMm]);
     }
+    const pushSectionText = (
+      positionMm: readonly [number, number],
+      text: string,
+      heightMm: number,
+      textAnchor: 'start' | 'middle' | 'end' = 'start',
+      rotationDeg = 0,
+    ): void => {
+      sectionPrimitives.push({ kind: 'text', layer: 'annotation', positionMm, text, heightMm, textAnchor, rotationDeg });
+      points.push(...textBoxPoints(positionMm, text, heightMm, textAnchor, rotationDeg));
+    };
+    const secMinU = Math.min(...points.map((p) => p[0]));
+    const secMaxU = Math.max(...points.map((p) => p[0]));
     if (section.groundLevelZMm !== undefined) {
-      const minX = Math.min(...points.map((p) => p[0]));
-      const maxX = Math.max(...points.map((p) => p[0]));
       sectionPrimitives.push({
         kind: 'polyline',
         layer: 'construction',
         pointsMm: [
-          [minX, section.groundLevelZMm],
-          [maxX, section.groundLevelZMm],
+          [secMinU, section.groundLevelZMm],
+          [secMaxU, section.groundLevelZMm],
         ],
         closed: false,
       });
-      sectionPrimitives.push({
-        kind: 'text',
-        layer: 'annotation',
-        positionMm: [maxX + 120, section.groundLevelZMm],
-        text: `GL ${section.groundLevelMm ?? ''}`.trim(),
-        heightMm: 110,
-      });
+      pushSectionText([secMaxU + 150, section.groundLevelZMm], `GL ${section.groundLevelMm ?? ''}`.trim(), 85, 'start');
     }
-    sectionPrimitives.push({
-      kind: 'text',
-      layer: 'annotation',
-      positionMm: [Math.min(...points.map((p) => p[0])), topZ + 260],
-      text: `SECTION ${section.id}`,
-      heightMm: 180,
-    });
-    sectionPrimitives.push({
-      kind: 'text',
-      layer: 'annotation',
-      positionMm: [Math.min(...points.map((p) => p[0])), -260],
-      text: `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`,
-      heightMm: 120,
-    });
+    pushSectionText([secMinU, topZ + 320], `SECTION ${section.id}`, 125, 'start');
+    pushSectionText([secMinU, -340], `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`, 85, 'start');
 
     return {
       id: `SECTION ${section.id}`,
