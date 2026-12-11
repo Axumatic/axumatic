@@ -26,6 +26,13 @@ import {
   createFootingSceneViewport,
   type FootingSceneViewport,
 } from '@axumatic/viewer-3d';
+import {
+  buildExplorerTree,
+  computeModelSummary,
+  type ExplorerTreeNode,
+  type ModelSummary,
+  type TreeElementInput,
+} from './modeling-tree';
 
 type Recent = { filePath: string; openedAt: string };
 type Page = 'home' | 'recent' | 'workspace';
@@ -150,8 +157,12 @@ export function App() {
   const [message, setMessage] = useState('Ready');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
-  const [explorerWidth, setExplorerWidth] = useState(240);
-  const [propertiesWidth, setPropertiesWidth] = useState(285);
+  const [explorerWidth, setExplorerWidth] = useState(() =>
+    Math.min(360, Math.max(230, Math.round(window.innerWidth * 0.165))),
+  );
+  const [propertiesWidth, setPropertiesWidth] = useState(() =>
+    Math.min(380, Math.max(250, Math.round(window.innerWidth * 0.19))),
+  );
   const [showWizard, setShowWizard] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
@@ -176,6 +187,16 @@ export function App() {
   const [modelViewTab, setModelViewTab] = useState<'plan' | 'sections' | '3d' | 'schedule' | 'bbs'>('plan');
   const [generating, setGenerating] = useState(false);
   const [modelingRefreshTick, setModelingRefreshTick] = useState(0);
+  // Screen 04 sidebar: dock collapse + tree expansion (default expanded per design).
+  const [explorerCollapsed, setExplorerCollapsed] = useState(false);
+  const [propertiesCollapsed, setPropertiesCollapsed] = useState(false);
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>(() => ({
+    'project-root': true,
+    'folder:structures': true,
+    'folder:isolated-footing': true,
+    'folder:documents': true,
+    'folder:schedules': false,
+  }));
   // Synchronous dataset update so theme-dependent icon paths resolve correctly
   // during the re-render triggered by this state change.
   const setTheme = useCallback((next: string) => {
@@ -476,6 +497,26 @@ export function App() {
     if (!drawing || !workspace) return null;
     return buildFootingSheetViewModel(drawing as never, workspace.element.humanMark);
   }, [workspace]);
+
+  // Screen 04 sidebar model: design tree (registry-driven) + MODEL SUMMARY aggregation.
+  const treeElements: readonly TreeElementInput[] = useMemo(
+    () =>
+      elements.map((element) => ({
+        objectId: element.objectId,
+        humanMark: element.humanMark,
+        elementType: element.elementType,
+        authoritativeInput: element.authoritativeInput,
+        freshness: slotFreshness(element.slots),
+        reinforcementSteelKg: element.reinforcementSteelKg,
+      })),
+    [elements],
+  );
+  const projectTitle = project ? basename(project.filePath).replace(/\.axp$/i, '') : '';
+  const explorerTree = useMemo(
+    () => buildExplorerTree({ projectName: projectTitle, elements: treeElements }),
+    [projectTitle, treeElements],
+  );
+  const modelSummary: ModelSummary = useMemo(() => computeModelSummary(treeElements), [treeElements]);
 
   const scheduleRows: readonly Record<string, unknown>[] =
     (workspace?.payloads['reinforcement-schedule'] as { rows?: Record<string, unknown>[] } | undefined)
@@ -968,89 +1009,59 @@ export function App() {
               <div
                 className="workbench"
                 style={{
-                  gridTemplateColumns: `${explorerWidth}px 5px minmax(300px,1fr) 5px ${propertiesWidth}px`,
+                  gridTemplateColumns: [
+                    explorerCollapsed ? '30px' : `${explorerWidth}px`,
+                    explorerCollapsed ? '0px' : '5px',
+                    'minmax(300px,1fr)',
+                    propertiesCollapsed ? '0px' : '5px',
+                    propertiesCollapsed ? '30px' : `${propertiesWidth}px`,
+                  ].join(' '),
                 }}
               >
-                <aside className="dock explorer-dock">
-                  <div className="dock-title">
-                    <span>Project Explorer</span>
-                  </div>
-                  <div className="dock-inner">
-                    <button className="tree-root" type="button">
-                      <img src={iconSrc('tree-folder')} alt="" />
-                      <b>{basename(project.filePath)}</b>
-                    </button>
-                    <div className="project-summary">
-                      <div className="project-row">
-                        <span>File</span>
-                        <b title={project.filePath}>{project.filePath}</b>
-                      </div>
-                      <div className="project-row">
-                        <span>Engine</span>
-                        <b>SQLite · WAL</b>
-                      </div>
-                      <div className="project-row">
-                        <span>Integrity</span>
-                        <b className="integrity-ok">{project.integrity.toUpperCase()}</b>
-                      </div>
-                    </div>
-                    {elements.length === 0 ? (
-                      <div className="tree-placeholder">
-                        <img src={iconSrc('tree-document')} alt="" />
-                        <b>Empty project</b>
-                        <span>
-                          Structural elements, levels, and schedules added to this project appear
-                          here.
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="explorer-group">
-                        <div className="explorer-group-title">ISOLATED FOOTINGS</div>
-                        {elements.map((element) => {
-                          const state = slotFreshness(element.slots);
-                          return (
-                            <button
-                              key={element.objectId}
-                              type="button"
-                              className={`explorer-item${selectedElementId === element.objectId ? ' selected' : ''}`}
-                              onClick={() => setSelectedElementId(element.objectId)}
-                            >
-                              <img src={iconSrc('tree-document')} alt="" />
-                              <b>{element.humanMark}</b>
-                              <span className={`fresh-badge ${state}`}>
-                                {state === 'none' ? 'NEW' : state === 'current' ? 'CURRENT' : 'STALE'}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="explorer-add"
-                      onClick={() => setShowFootingForm(true)}
-                    >
-                      ＋ Isolated Footing
-                    </button>
-                  </div>
-                </aside>
+                {explorerCollapsed ? (
+                  <button
+                    type="button"
+                    className="dock-restore-bar"
+                    onClick={() => setExplorerCollapsed(false)}
+                    title="Restore Project Explorer"
+                  >
+                    PROJECT EXPLORER
+                  </button>
+                ) : (
+                  <ExplorerSidebar
+                    projectName={projectTitle}
+                    filePath={project.filePath}
+                    tree={explorerTree}
+                    expanded={expandedFolders}
+                    toggleFolder={(id) =>
+                      setExpandedFolders((prev) => ({ ...prev, [id]: prev[id] === false }))
+                    }
+                    selectedElementId={selectedElementId}
+                    onSelectElement={setSelectedElementId}
+                    onNewFooting={() => setShowFootingForm(true)}
+                    summary={modelSummary}
+                    onCollapse={() => setExplorerCollapsed(true)}
+                  />
+                )}
 
-                <div
-                  className="dock-splitter"
-                  onPointerDown={(event) => {
-                    const start = event.clientX;
-                    const initial = explorerWidth;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    const move = (e: PointerEvent) =>
-                      setExplorerWidth(Math.max(180, Math.min(420, initial + e.clientX - start)));
-                    const up = () => {
-                      window.removeEventListener('pointermove', move);
-                      window.removeEventListener('pointerup', up);
-                    };
-                    window.addEventListener('pointermove', move);
-                    window.addEventListener('pointerup', up);
-                  }}
-                />
+                {!explorerCollapsed ? (
+                  <div
+                    className="dock-splitter"
+                    onPointerDown={(event) => {
+                      const start = event.clientX;
+                      const initial = explorerWidth;
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      const move = (e: PointerEvent) =>
+                        setExplorerWidth(Math.max(180, Math.min(480, initial + e.clientX - start)));
+                      const up = () => {
+                        window.removeEventListener('pointermove', move);
+                        window.removeEventListener('pointerup', up);
+                      };
+                      window.addEventListener('pointermove', move);
+                      window.addEventListener('pointerup', up);
+                    }}
+                  />
+                ) : null}
 
                 <section className="viewport">
                   <div className="view-toolbar">
@@ -1201,29 +1212,53 @@ export function App() {
                   </div>
                 </section>
 
-                <div
-                  className="dock-splitter"
-                  onPointerDown={(event) => {
-                    const start = event.clientX;
-                    const initial = propertiesWidth;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    const move = (e: PointerEvent) =>
-                      setPropertiesWidth(Math.max(220, Math.min(400, initial + start - e.clientX)));
-                    const up = () => {
-                      window.removeEventListener('pointermove', move);
-                      window.removeEventListener('pointerup', up);
-                    };
-                    window.addEventListener('pointermove', move);
-                    window.addEventListener('pointerup', up);
-                  }}
-                />
+                {!propertiesCollapsed ? (
+                  <div
+                    className="dock-splitter"
+                    onPointerDown={(event) => {
+                      const start = event.clientX;
+                      const initial = propertiesWidth;
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      const move = (e: PointerEvent) =>
+                        setPropertiesWidth(Math.max(220, Math.min(440, initial + start - e.clientX)));
+                      const up = () => {
+                        window.removeEventListener('pointermove', move);
+                        window.removeEventListener('pointerup', up);
+                      };
+                      window.addEventListener('pointermove', move);
+                      window.addEventListener('pointerup', up);
+                    }}
+                  />
+                ) : null}
 
-                <aside className="dock properties-dock">
-                  <div className="dock-title">
-                    <span>Properties</span>
-                  </div>
-                  <ModelingPropertiesPanel workspace={workspace} />
-                </aside>
+                {propertiesCollapsed ? (
+                  <button
+                    type="button"
+                    className="dock-restore-bar"
+                    onClick={() => setPropertiesCollapsed(false)}
+                    title="Restore Properties"
+                  >
+                    PROPERTIES
+                  </button>
+                ) : (
+                  <aside className="dock properties-dock">
+                    <div className="dock-title">
+                      <span>Properties</span>
+                      <button
+                        type="button"
+                        className="dock-close"
+                        title="Collapse Properties"
+                        onClick={() => setPropertiesCollapsed(true)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <ModelingPropertiesPanel
+                      workspace={workspace}
+                      memberUnit={projectUnits?.memberDimensionUnit ?? 'mm'}
+                    />
+                  </aside>
+                )}
               </div>
             </div>
           )}
@@ -1472,6 +1507,17 @@ export function App() {
             </footer>
           </section>
         </div>
+      )}
+
+      {showFootingForm && (
+        <FootingFormModal
+          onCancel={() => setShowFootingForm(false)}
+          onCreated={(element) => {
+            setShowFootingForm(false);
+            setSelectedElementId(element.objectId);
+            void refreshModeling().then(() => generateElement(element.objectId));
+          }}
+        />
       )}
     </div>
   );
@@ -2248,7 +2294,220 @@ function FootingFormModal({
   );
 }
 
-function ModelingPropertiesPanel({ workspace }: { workspace: ModelingWorkspace | null }) {
+// --- Screen 04 sidebar: Project Explorer tree + MODEL SUMMARY -----------------
+
+function freshnessDot(freshness: 'none' | 'current' | 'stale'): string {
+  return `fresh-dot ${freshness}`;
+}
+
+function ExplorerTreeRows({
+  nodes,
+  depth,
+  expanded,
+  toggleFolder,
+  selectedElementId,
+  onSelectElement,
+  onNewFooting,
+}: {
+  nodes: readonly ExplorerTreeNode[];
+  depth: number;
+  expanded: Record<string, boolean>;
+  toggleFolder: (id: string) => void;
+  selectedElementId: string | null;
+  onSelectElement: (objectId: string) => void;
+  onNewFooting: () => void;
+}): ReactNode {
+  return (
+    <>
+      {nodes.map((node) => {
+        const pad = { paddingLeft: `${10 + depth * 16}px` } as const;
+        if (node.kind === 'folder') {
+          const isOpen = expanded[node.id] !== false;
+          return (
+            <div className="tree-branch" key={node.id}>
+              <div className="tree-folder-row" style={pad}>
+                <button
+                  type="button"
+                  className={`tree-caret${isOpen ? ' open' : ''}`}
+                  aria-label={isOpen ? 'Collapse' : 'Expand'}
+                  onClick={() => toggleFolder(node.id)}
+                >
+                  ▸
+                </button>
+                <img src={iconSrc(node.icon)} alt="" />
+                <b>{node.label}</b>
+                {node.badge ? <span className="tree-badge">{node.badge}</span> : null}
+                <span className="tree-count">{node.count}</span>
+                {node.id === 'folder:isolated-footing' ? (
+                  <button
+                    type="button"
+                    className="tree-new-action"
+                    title="New Isolated Footing"
+                    onClick={onNewFooting}
+                  >
+                    ＋
+                  </button>
+                ) : null}
+              </div>
+              {isOpen ? (
+                node.id === 'folder:isolated-footing' && node.children.length === 0 ? (
+                  <div className="tree-empty-children" style={{ paddingLeft: `${10 + (depth + 1) * 16}px` }}>
+                    <span>No footings yet</span>
+                    <button type="button" className="tree-empty-action" onClick={onNewFooting}>
+                      ＋ New Isolated Footing
+                    </button>
+                  </div>
+                ) : (
+                  <ExplorerTreeRows
+                    nodes={node.children}
+                    depth={depth + 1}
+                    expanded={expanded}
+                    toggleFolder={toggleFolder}
+                    selectedElementId={selectedElementId}
+                    onSelectElement={onSelectElement}
+                    onNewFooting={onNewFooting}
+                  />
+                )
+              ) : null}
+            </div>
+          );
+        }
+        if (node.kind === 'element') {
+          return (
+            <button
+              key={node.id}
+              type="button"
+              className={`tree-element${selectedElementId === node.objectId ? ' selected' : ''}`}
+              style={pad}
+              onClick={() => onSelectElement(node.objectId)}
+            >
+              <img src={iconSrc(node.icon)} alt="" />
+              <b>{node.mark}</b>
+              <span className="tree-element-desc">{node.descriptor}</span>
+              <span className={freshnessDot(node.freshness)} title={node.freshness === 'stale' ? 'Output stale — regenerate' : node.freshness === 'current' ? 'Artifacts current' : 'Not generated yet'} />
+            </button>
+          );
+        }
+        // Design group row: "F4 – F9 [Standard] 6"
+        if (node.kind === 'group') {
+          return (
+            <div key={node.id} className="tree-group-row" style={pad} title="Collapsed group of similar elements">
+              <img src={iconSrc(node.icon)} alt="" />
+              <b>{node.label}</b>
+              <span className="tree-count">{node.count}</span>
+            </div>
+          );
+        }
+        return null;
+      })}
+    </>
+  );
+}
+
+function ExplorerSidebar({
+  projectName,
+  filePath,
+  tree,
+  expanded,
+  toggleFolder,
+  selectedElementId,
+  onSelectElement,
+  onNewFooting,
+  summary,
+  onCollapse,
+}: {
+  projectName: string;
+  filePath: string;
+  tree: ReturnType<typeof buildExplorerTree>;
+  expanded: Record<string, boolean>;
+  toggleFolder: (id: string) => void;
+  selectedElementId: string | null;
+  onSelectElement: (objectId: string) => void;
+  onNewFooting: () => void;
+  summary: ModelSummary;
+  onCollapse: () => void;
+}) {
+  return (
+    <aside className="dock explorer-dock">
+      <div className="dock-title">
+        <span>Project Explorer</span>
+        <button
+          type="button"
+          className="dock-close"
+          title="Collapse Project Explorer"
+          onClick={onCollapse}
+        >
+          ×
+        </button>
+      </div>
+      <div className="dock-inner explorer-tree">
+        <div className="tree-folder-row root" title={filePath}>
+          <span className="tree-caret-spacer" />
+          <img src={iconSrc('tree-folder')} alt="" />
+          <b>Project ({projectName})</b>
+        </div>
+        <ExplorerTreeRows
+          nodes={tree.root.children}
+          depth={1}
+          expanded={expanded}
+          toggleFolder={toggleFolder}
+          selectedElementId={selectedElementId}
+          onSelectElement={onSelectElement}
+          onNewFooting={onNewFooting}
+        />
+      </div>
+      <div className="model-summary">
+        <div className="model-summary-title">MODEL SUMMARY</div>
+        <div className="model-summary-row">
+          <span>Total Members</span>
+          <b>{summary.memberCount} Elements</b>
+        </div>
+        <div className="model-summary-row">
+          <span>Concrete Volume</span>
+          <b>{summary.concreteVolumeM3.toFixed(1)} m³</b>
+        </div>
+        <div className="model-summary-row">
+          <span>Reinforcement Steel</span>
+          <b>
+            {summary.reinforcementSteelKg === null
+              ? '—'
+              : `${Math.round(summary.reinforcementSteelKg).toLocaleString('en-US')} kg`}
+          </b>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+// --- Screen 04 properties inspector ------------------------------------------
+
+function InspectorSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="inspector-section">
+      <h3>
+        <span className="inspector-caret">▾</span> {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function InspectorRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="inspector-row">
+      <span>{label}</span>
+      <b className="inspector-value">{value}</b>
+    </div>
+  );
+}
+
+function ModelingPropertiesPanel({
+  workspace,
+  memberUnit,
+}: {
+  workspace: ModelingWorkspace | null;
+  memberUnit: 'mm' | 'cm' | 'm';
+}) {
   if (!workspace) {
     return (
       <div className="properties-empty">
@@ -2264,38 +2523,70 @@ function ModelingPropertiesPanel({ workspace }: { workspace: ModelingWorkspace |
   const bottomMat = (reinforcement['bottomMat'] ?? {}) as Record<string, unknown>;
   const alongLength = (bottomMat['alongLength'] ?? {}) as Record<string, unknown>;
   const alongWidth = (bottomMat['alongWidth'] ?? {}) as Record<string, unknown>;
-  const rows: readonly (readonly [string, string])[] = [
-    ['Mark', element.humanMark],
-    ['Element type', 'Isolated footing (pad)'],
-    ['Plan length', `${String(input['planLengthMm'])} mm`],
-    ['Plan width', `${String(input['planWidthMm'])} mm`],
-    ['Thickness', `${String(input['thicknessMm'])} mm`],
-    ['Top / Bottom', `${String(input['topLevelMm'])} / ${String(input['bottomLevelMm'])} mm`],
-    ['Concrete', String(input['concreteGradeId'])],
-    ['Steel', String(input['steelGradeId'])],
-    ['Main bars', `Ø${String(alongLength['barDiameterMm'])} @ ${String(alongLength['spacingMm'])} mm`],
-    ['Dist. bars', `Ø${String(alongWidth['barDiameterMm'])} @ ${String(alongWidth['spacingMm'])} mm`],
-    ['Covers (b/t/s)', `${String(reinforcement['coverBottomMm'])} / ${String(reinforcement['coverTopMm'])} / ${String(reinforcement['coverSideMm'])} mm`],
-    ['Mandrel Ø', `${String(input['innerMandrelDiameterMm'])} mm`],
-    ['Input revision', String(element.authoritativeRevision)],
-    ['Input fingerprint', element.inputFingerprint.slice(0, 16)],
-    ['Review status', 'Draft for engineering review'],
-  ];
+  const column = (input['column'] ?? {}) as Record<string, unknown>;
+  const dim = (valueMm: unknown): string => {
+    const mm = typeof valueMm === 'number' ? valueMm : 0;
+    const converted = memberUnit === 'm' ? mm / 1000 : memberUnit === 'cm' ? mm / 10 : mm;
+    return converted.toFixed(memberUnit === 'm' ? 3 : memberUnit === 'cm' ? 1 : 0);
+  };
+  const anyStale = element.slots.some((slot) => slot.freshnessState === 'stale');
+  const generated = element.slots.some((slot) => slot.currentRevisionId);
+
   return (
     <div className="properties-body">
-      <div className="properties-heading">
-        <b>{element.humanMark}</b>
-        <span>Isolated footing</span>
+      <div className="inspector-card">
+        <img src={iconSrc('tree-footing')} alt="" />
+        <b>Footing — {element.humanMark}</b>
+        <span className="inspector-caret">⌄</span>
       </div>
-      <dl className="properties-list">
-        {rows.map(([label, value]) => (
-          <div className="property-row" key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="properties-notice">{NON_CERTIFICATION_BANNER}</p>
+
+      <InspectorSection title="Geometry & Materials">
+        <InspectorRow label="Type" value="Isolated" />
+        <InspectorRow label={`Length (${memberUnit})`} value={dim(input['planLengthMm'])} />
+        <InspectorRow label={`Width (${memberUnit})`} value={dim(input['planWidthMm'])} />
+        <InspectorRow label={`Depth (${memberUnit})`} value={dim(input['thicknessMm'])} />
+        <InspectorRow label="Concrete (MPa)" value={String(input['concreteGradeId'])} />
+        <InspectorRow label="Steel (MPa)" value={String(input['steelGradeId'])} />
+      </InspectorSection>
+
+      <InspectorSection title="Position & Levels">
+        <InspectorRow label={`Top level (${memberUnit})`} value={dim(input['topLevelMm'])} />
+        <InspectorRow label={`Bottom level (${memberUnit})`} value={dim(input['bottomLevelMm'])} />
+        <InspectorRow
+          label={`Column size (${memberUnit})`}
+          value={`${dim(column['lengthMm'])} × ${dim(column['widthMm'])}`}
+        />
+        <InspectorRow label="Orientation (°)" value={String(input['orientationDeg'] ?? 0)} />
+      </InspectorSection>
+
+      <InspectorSection title="Reinforcement">
+        <InspectorRow
+          label="Bottom mat (main)"
+          value={`Ø${String(alongLength['barDiameterMm'])} @ ${String(alongLength['spacingMm'])} mm`}
+        />
+        <InspectorRow
+          label="Bottom mat (dist.)"
+          value={`Ø${String(alongWidth['barDiameterMm'])} @ ${String(alongWidth['spacingMm'])} mm`}
+        />
+        <InspectorRow
+          label="Covers (b/t/s)"
+          value={`${String(reinforcement['coverBottomMm'])} / ${String(reinforcement['coverTopMm'])} / ${String(reinforcement['coverSideMm'])} mm`}
+        />
+        <InspectorRow label="Inner mandrel Ø" value={`${String(input['innerMandrelDiameterMm'])} mm`} />
+      </InspectorSection>
+
+      <InspectorSection title="Provenance">
+        <InspectorRow label="Input revision" value={String(element.authoritativeRevision)} />
+        <InspectorRow label="Input fingerprint" value={element.inputFingerprint.slice(0, 16)} />
+      </InspectorSection>
+
+      <div className={`review-card ${anyStale ? 'stale' : generated ? 'current' : 'pending'}`}>
+        <div className="review-card-head">
+          <b>REVIEW STATUS</b>
+          <span>{anyStale ? 'STALE' : generated ? 'CURRENT' : 'NOT GENERATED'}</span>
+        </div>
+        <p>Draft for engineering review — Phase 1 does not establish structural adequacy or code compliance.</p>
+      </div>
     </div>
   );
 }

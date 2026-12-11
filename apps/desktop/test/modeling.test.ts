@@ -98,6 +98,10 @@ describe('@axumatic/desktop modeling workspace (PR-003/PR-004/ART-003/TASK-002 t
       // TASK-002: task records expose identity, state and progress.
       const outcome = await modeling.generate(element.objectId);
       assert.equal(outcome.status, 'completed', outcome.errorMessage ?? '');
+      // MODEL SUMMARY feeds on real schedule totals (no fabricated mass).
+      const withSteel = modeling.listElements()[0];
+      assert.equal(typeof withSteel.reinforcementSteelKg, 'number');
+      assert.equal(withSteel.reinforcementSteelKg, 67.7, 'exact schedule total mass');
       const tasks = modeling.listTasks();
       assert.equal(tasks.length, 1);
       assert.equal(tasks[0]!.taskId, outcome.taskId);

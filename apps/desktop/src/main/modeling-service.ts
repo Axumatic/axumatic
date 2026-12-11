@@ -48,6 +48,8 @@ export interface ModelingElementSummary {
   readonly inputFingerprint: string;
   readonly authoritativeInput: Record<string, unknown>;
   readonly slots: readonly ModelingSlotSummary[];
+  /** Total reinforcement mass from CURRENT schedules (`kg`); `null` when absent/stale (ART-003). */
+  readonly reinforcementSteelKg: number | null;
 }
 
 export interface ModelingIssueDto {
@@ -293,6 +295,24 @@ export class DesktopModelingService {
           dependsOnBbsPreferences: slot.dependsOnBbsPreferences,
         }),
       );
+
+    // Steel mass only from CURRENT schedules (stale output is never summarized as fact).
+    let reinforcementSteelKg: number | null = null;
+    const scheduleSlot = slots.find((slot) => slot.kind === 'reinforcement-schedule');
+    if (scheduleSlot && scheduleSlot.freshnessState === 'current' && scheduleSlot.currentRevisionId) {
+      const revision = this.#repository
+        .listArtifactRevisions(scheduleSlot.artifactId as never)
+        .find((entry) => entry.revisionId === scheduleSlot.currentRevisionId);
+      if (revision?.payloadJson) {
+        const payload = JSON.parse(revision.payloadJson) as {
+          totals?: { totalMassKg?: number };
+        };
+        if (typeof payload.totals?.totalMassKg === 'number') {
+          reinforcementSteelKg = Number(payload.totals.totalMassKg.toFixed(1));
+        }
+      }
+    }
+
     return Object.freeze({
       objectId: envelope.objectId,
       humanMark: envelope.humanMark,
@@ -302,6 +322,7 @@ export class DesktopModelingService {
       inputFingerprint: envelope.canonicalInputFingerprint,
       authoritativeInput: envelope.authoritativeInput,
       slots,
+      reinforcementSteelKg,
     });
   }
 }
