@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import * as THREE from 'three';
 import {
   buildRebarTubeMesh,
   point3,
   sampleFilletedBarCenterline3D,
 } from '@axumatic/engineering-geometry';
 import {
+  createFootingSceneThreeGroup,
   createThreeRebarBufferGeometry,
   createTranslucentConcreteBoxMesh,
 } from '../src/index.ts';
@@ -41,5 +43,64 @@ describe('@axumatic/viewer-3d (three 0.187.0 + @axumatic/engineering-geometry in
     assert.equal(concreteMesh.position.x, 1000);
     assert.equal(concreteMesh.position.y, 1000);
     assert.equal(concreteMesh.position.z, 225);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PR-004 3D scene: concrete envelopes + rebar tube meshes from the payload.
+// ---------------------------------------------------------------------------
+
+describe('@axumatic/viewer-3d footing 3D scene (PR-004 view fixtures)', () => {
+  it('builds a Three.js group with concrete solids and one tube mesh per rebar bar', () => {
+    const scene = {
+      frame: 'local-plan-frame (origin at plan center, Z up from the footing bottom face)',
+      solids: [
+        {
+          role: 'footing',
+          concreteGradeId: 'C25',
+          cornersMm: [
+            [-1200, -900, 0], [1200, -900, 0], [1200, 900, 0], [-1200, 900, 0],
+            [-1200, -900, 400], [1200, -900, 400], [1200, 900, 400], [-1200, 900, 400],
+          ],
+        },
+        {
+          role: 'column',
+          concreteGradeId: 'C25',
+          cornersMm: [
+            [-200, -200, 400], [200, -200, 400], [200, 200, 400], [-200, 200, 400],
+            [-200, -200, 700], [200, -200, 700], [200, 200, 700], [-200, 200, 700],
+          ],
+        },
+      ],
+      rebarBars: [
+        {
+          barMark: '01', direction: 'alongLength', layer: 'lower', barDiameterMm: 16, shapeKey: 'k1',
+          centerlineMm: [[-1150, -844, 58], [1150, -844, 58]],
+        },
+        {
+          barMark: '01', direction: 'alongLength', layer: 'lower', barDiameterMm: 16, shapeKey: 'k1',
+          centerlineMm: [[-1150, 844, 58], [1150, 844, 58]],
+        },
+        {
+          barMark: '02', direction: 'alongWidth', layer: 'upper', barDiameterMm: 12, shapeKey: 'k2',
+          centerlineMm: [[-844, -850, 72], [-844, 850, 72]],
+        },
+      ],
+    } as const;
+
+    const group = createFootingSceneThreeGroup(scene as never);
+
+    assert.equal(group.name, 'axumatic-footing-scene');
+    // 2 concrete solids + 3 bars = 5 meshes.
+    assert.equal(group.children.length, 5);
+    assert.equal(group.children.filter((c) => c.name === 'concrete-footing').length, 1);
+    assert.equal(group.children.filter((c) => c.name === 'concrete-column').length, 1);
+    assert.equal(group.children.filter((c) => c.name.startsWith('bar-01-lower')).length, 2);
+    assert.equal(group.children.filter((c) => c.name.startsWith('bar-02-upper')).length, 1);
+
+    // Bounds cover the full footing envelope (mm, Z from 0 to 700).
+    const bounds = new THREE.Box3().setFromObject(group);
+    assert.ok(bounds.min.x < -1100 && bounds.max.x > 1100);
+    assert.ok(bounds.min.z < 10 && bounds.max.z > 690);
   });
 });

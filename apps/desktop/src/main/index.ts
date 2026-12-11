@@ -8,6 +8,7 @@ import {
   DesktopProjectSessionController,
   WorkstationDefaultsStore,
 } from './session-controller.js';
+import { ModelingValidationError } from './modeling-service.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -336,6 +337,50 @@ function registerIpcHandlers(): void {
     return true;
   });
 
+  // --- Modeling workspace (roadmap Step 5: PR-003/PR-004/PR-008, TASK-002) ---
+  ipcMain.handle('modeling:list-elements', (event) => {
+    assertTrustedRenderer(event);
+    return ensureSession(sessionController).modeling.listElements();
+  });
+
+  ipcMain.handle('modeling:list-tasks', (event) => {
+    assertTrustedRenderer(event);
+    return ensureSession(sessionController).modeling.listTasks();
+  });
+
+  ipcMain.handle('modeling:create-footing', (event, rawInput: unknown) => {
+    assertTrustedRenderer(event);
+    try {
+      return {
+        ok: true,
+        element: ensureSession(sessionController).modeling.createFooting(rawInput),
+        issues: [],
+      };
+    } catch (error) {
+      if (error instanceof ModelingValidationError) {
+        // PR-003: field-specific rejection feedback without a hard IPC failure.
+        return { ok: false, element: null, issues: error.issues, message: error.message };
+      }
+      throw error;
+    }
+  });
+
+  ipcMain.handle('modeling:generate', async (event, objectId: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof objectId !== 'string' || !objectId.trim()) {
+      throw new Error('Select a structural element before generating artifacts.');
+    }
+    return ensureSession(sessionController).modeling.generate(objectId);
+  });
+
+  ipcMain.handle('modeling:get-workspace', (event, objectId: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof objectId !== 'string' || !objectId.trim()) {
+      throw new Error('Select a structural element to inspect.');
+    }
+    return ensureSession(sessionController).modeling.getWorkspace(objectId);
+  });
+
   ipcMain.handle('window:toggle-fullscreen', (event) => {
     assertTrustedRenderer(event);
     const target = BrowserWindow.getFocusedWindow() ?? mainWindow;
@@ -506,6 +551,7 @@ app.whenReady().then(async () => {
     storage: projectStorage,
     workstationStore,
     onActiveProjectChanged: () => installApplicationMenu(),
+    workerEntryUrl: new URL('./module-worker.js', import.meta.url),
   });
 
   if (!isDevelopment) await installApplicationProtocol();

@@ -10,6 +10,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import type { ProjectDatabase, ProjectSummary } from '@axumatic/data-storage-contract';
 import { ProjectDomainRepository } from '@axumatic/data-repositories';
+import type { GenerationJobRunner } from '@axumatic/platform-application';
+import { DesktopModelingService } from './modeling-service.ts';
 import {
   UNIT_AND_DRAFTING_PRESETS,
   validateUnitAndDraftingPreferences,
@@ -161,17 +163,26 @@ export class DesktopProjectSessionController {
   readonly #storage: ProjectStorageDriver;
   readonly #workstationStore: WorkstationDefaultsStore;
   readonly #onActiveProjectChanged?: (active: ProjectDatabase | undefined) => void;
+  readonly #workerEntryUrl: string | URL | undefined;
+  readonly #modelingRunner: GenerationJobRunner | undefined;
   #activeProject: ProjectDatabase | undefined;
   #activeRepository: ProjectDomainRepository | undefined;
+  #activeModeling: DesktopModelingService | undefined;
 
   constructor(params: {
     readonly storage: ProjectStorageDriver;
     readonly workstationStore: WorkstationDefaultsStore;
     readonly onActiveProjectChanged?: (active: ProjectDatabase | undefined) => void;
+    /** Worker entry for background artifact generation (bundled `module-worker.js`). */
+    readonly workerEntryUrl?: string | URL;
+    /** Injectable generation runner (integration tests pass stubs or real workers). */
+    readonly modelingRunner?: GenerationJobRunner;
   }) {
     this.#storage = params.storage;
     this.#workstationStore = params.workstationStore;
     this.#onActiveProjectChanged = params.onActiveProjectChanged;
+    this.#workerEntryUrl = params.workerEntryUrl;
+    this.#modelingRunner = params.modelingRunner;
   }
 
   get activeDatabase(): ProjectDatabase | undefined {
@@ -318,6 +329,14 @@ export class DesktopProjectSessionController {
     this.#setActive(undefined, undefined);
   }
 
+  /** Modeling workspace service bound to the active project (roadmap Step 5). */
+  get modeling(): DesktopModelingService {
+    if (!this.#activeModeling) {
+      throw new Error('Open or create a project before using the modeling workspace.');
+    }
+    return this.#activeModeling;
+  }
+
   #setActive(
     nextDb: ProjectDatabase | undefined,
     nextRepo: ProjectDomainRepository | undefined,
@@ -327,6 +346,13 @@ export class DesktopProjectSessionController {
     }
     this.#activeProject = nextDb;
     this.#activeRepository = nextRepo;
+    this.#activeModeling = nextRepo
+      ? new DesktopModelingService({
+          repository: nextRepo,
+          workerEntryUrl: this.#workerEntryUrl,
+          runner: this.#modelingRunner,
+        })
+      : undefined;
     this.#onActiveProjectChanged?.(nextDb);
   }
 }

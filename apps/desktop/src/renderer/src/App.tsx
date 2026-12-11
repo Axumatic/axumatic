@@ -12,7 +12,20 @@ import {
   type UnitAndDraftingPreferences,
   type UnitPresetId,
 } from '@axumatic/engineering-units';
-import type { RuntimeInfo } from './bridge';
+import type {
+  ModelingCreateResult,
+  ModelingElementSummary,
+  ModelingIssueDto,
+  ModelingSlotSummary,
+  ModelingTaskDto,
+  ModelingWorkspace,
+  RuntimeInfo,
+} from './bridge';
+import { buildFootingSheetViewModel, type Sheet2DView } from '@axumatic/viewer-2d';
+import {
+  createFootingSceneViewport,
+  type FootingSceneViewport,
+} from '@axumatic/viewer-3d';
 
 type Recent = { filePath: string; openedAt: string };
 type Page = 'home' | 'recent' | 'workspace';
@@ -154,6 +167,15 @@ export function App() {
   const [projectUnits, setProjectUnits] = useState<UnitAndDraftingPreferences | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('General');
   const [theme, setThemeState] = useState(() => localStorage.getItem('axumatic.theme') ?? 'dark');
+  // --- Modeling workspace (roadmap Step 5) ---
+  const [elements, setElements] = useState<readonly ModelingElementSummary[]>([]);
+  const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<ModelingWorkspace | null>(null);
+  const [modelTasks, setModelTasks] = useState<readonly ModelingTaskDto[]>([]);
+  const [showFootingForm, setShowFootingForm] = useState(false);
+  const [modelViewTab, setModelViewTab] = useState<'plan' | 'sections' | '3d' | 'schedule' | 'bbs'>('plan');
+  const [generating, setGenerating] = useState(false);
+  const [modelingRefreshTick, setModelingRefreshTick] = useState(0);
   // Synchronous dataset update so theme-dependent icon paths resolve correctly
   // during the re-render triggered by this state change.
   const setTheme = useCallback((next: string) => {
@@ -367,6 +389,101 @@ export function App() {
     },
     [remember],
   );
+
+  // --- Modeling workspace (roadmap Step 5: PR-003/PR-004/ART-003/TASK-002) ---
+  const refreshModeling = useCallback(async () => {
+    if (!project) {
+      setElements([]);
+      setWorkspace(null);
+      setModelTasks([]);
+      return;
+    }
+    try {
+      const [list, tasks] = await Promise.all([
+        window.axumatic.modelingListElements(),
+        window.axumatic.modelingListTasks(),
+      ]);
+      setElements(list);
+      setModelTasks(tasks);
+    } catch {
+      // Project closed concurrently — keep the last-known UI state.
+    }
+  }, [project]);
+
+  const loadWorkspace = useCallback(async (objectId: string | null) => {
+    if (!objectId) {
+      setWorkspace(null);
+      return;
+    }
+    try {
+      setWorkspace(await window.axumatic.modelingGetWorkspace(objectId));
+    } catch {
+      setWorkspace(null);
+    }
+  }, []);
+
+  const generateElement = useCallback(
+    async (objectId: string) => {
+      setGenerating(true);
+      setMessage('Generating artifacts…');
+      try {
+        const outcome = await window.axumatic.modelingGenerate(objectId);
+        if (outcome.issues.length > 0) {
+          setMessage(outcome.issues.map((issue) => issue.message).join(' '));
+        } else if (outcome.status === 'completed') {
+          setMessage(`Artifacts generated for ${outcome.element?.humanMark ?? 'element'}.`);
+        } else {
+          setMessage(outcome.errorMessage ?? 'Generation did not complete.');
+        }
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Generation failed.');
+      } finally {
+        setGenerating(false);
+        await Promise.all([loadWorkspace(objectId), refreshModeling()]);
+      }
+    },
+    [loadWorkspace, refreshModeling],
+  );
+
+  // Project lifecycle: reload the element list whenever the active project changes.
+  useEffect(() => {
+    void refreshModeling();
+    setSelectedElementId(null);
+  }, [project?.filePath, refreshModeling]);
+
+  // Selection: pull the workspace (current payloads + freshness) for the element.
+  useEffect(() => {
+    void loadWorkspace(selectedElementId);
+  }, [selectedElementId, modelingRefreshTick, loadWorkspace]);
+
+  // TASK-002: live task progress in the status bar while generation runs.
+  useEffect(() => {
+    if (!generating) return undefined;
+    const timer = window.setInterval(() => {
+      void window.axumatic
+        .modelingListTasks()
+        .then(setModelTasks)
+        .catch(() => undefined);
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [generating]);
+
+  const activeModelTask =
+    modelTasks.find((task) => task.state === 'running' || task.state === 'queued') ?? null;
+
+  const sheetModel = useMemo(() => {
+    const drawing = workspace?.payloads['drawing-2d'];
+    if (!drawing || !workspace) return null;
+    return buildFootingSheetViewModel(drawing as never, workspace.element.humanMark);
+  }, [workspace]);
+
+  const scheduleRows: readonly Record<string, unknown>[] =
+    (workspace?.payloads['reinforcement-schedule'] as { rows?: Record<string, unknown>[] } | undefined)
+      ?.rows ?? [];
+  const bbsRows: readonly Record<string, unknown>[] =
+    (workspace?.payloads['bar-bending-schedule'] as { rows?: Record<string, unknown>[] } | undefined)
+      ?.rows ?? [];
+  const anyStale = workspace?.element.slots.some((slot) => slot.freshnessState === 'stale') ?? false;
 
   const createProject = useCallback(async () => {
     if (!projectName.trim()) {
@@ -877,11 +994,44 @@ export function App() {
                         <b className="integrity-ok">{project.integrity.toUpperCase()}</b>
                       </div>
                     </div>
-                    <div className="tree-placeholder">
-                      <img src={iconSrc('tree-document')} alt="" />
-                      <b>Empty project</b>
-                      <span>Structural elements, levels, and schedules added to this project appear here.</span>
-                    </div>
+                    {elements.length === 0 ? (
+                      <div className="tree-placeholder">
+                        <img src={iconSrc('tree-document')} alt="" />
+                        <b>Empty project</b>
+                        <span>
+                          Structural elements, levels, and schedules added to this project appear
+                          here.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="explorer-group">
+                        <div className="explorer-group-title">ISOLATED FOOTINGS</div>
+                        {elements.map((element) => {
+                          const state = slotFreshness(element.slots);
+                          return (
+                            <button
+                              key={element.objectId}
+                              type="button"
+                              className={`explorer-item${selectedElementId === element.objectId ? ' selected' : ''}`}
+                              onClick={() => setSelectedElementId(element.objectId)}
+                            >
+                              <img src={iconSrc('tree-document')} alt="" />
+                              <b>{element.humanMark}</b>
+                              <span className={`fresh-badge ${state}`}>
+                                {state === 'none' ? 'NEW' : state === 'current' ? 'CURRENT' : 'STALE'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="explorer-add"
+                      onClick={() => setShowFootingForm(true)}
+                    >
+                      ＋ Isolated Footing
+                    </button>
                   </div>
                 </aside>
 
@@ -904,42 +1054,150 @@ export function App() {
 
                 <section className="viewport">
                   <div className="view-toolbar">
-                    <span className="viewport-tab">
-                      MODEL SPACE <i />
-                    </span>
-                    <span className="toolbar-flex" />
-                    <button title="Select" disabled>
-                      ↖
-                    </button>
-                    <button title="Pan" disabled>
-                      ✥
-                    </button>
-                    <button title="Fit extents" disabled>
-                      ⤢
-                    </button>
-                    <span className="toolbar-separator" />
-                    <button title="Display options" disabled>
-                      ⋯
-                    </button>
+                    {workspace ? (
+                      <>
+                        {(
+                          [
+                            ['plan', 'PLAN'],
+                            ['sections', 'SECTIONS'],
+                            ['3d', '3D'],
+                            ['schedule', 'SCHEDULE'],
+                            ['bbs', 'BBS'],
+                          ] as const
+                        ).map(([tab, label]) => (
+                          <button
+                            key={tab}
+                            type="button"
+                            className={`viewport-tab${modelViewTab === tab ? ' active' : ''}`}
+                            onClick={() => setModelViewTab(tab)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        <span className="toolbar-flex" />
+                        {anyStale ? <span className="stale-chip">OUTPUT STALE</span> : null}
+                        <button
+                          type="button"
+                          className="button-brand toolbar-generate"
+                          onClick={() => void generateElement(workspace.element.objectId)}
+                          disabled={generating}
+                        >
+                          {generating
+                            ? 'GENERATING…'
+                            : workspace.element.slots.some((slot) => slot.currentRevisionId)
+                              ? 'REGENERATE'
+                              : 'GENERATE'}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="viewport-tab">
+                          MODEL SPACE <i />
+                        </span>
+                        <span className="toolbar-flex" />
+                        <button title="Select" disabled>
+                          ↖
+                        </button>
+                        <button title="Pan" disabled>
+                          ✥
+                        </button>
+                        <button title="Fit extents" disabled>
+                          ⤢
+                        </button>
+                        <span className="toolbar-separator" />
+                        <button title="Display options" disabled>
+                          ⋯
+                        </button>
+                      </>
+                    )}
                   </div>
                   <div className="viewport-canvas">
-                    <div className="viewport-grid" />
-                    <img className="viewport-art" src="/art/workspace-placeholder.png" alt="" />
-                    <div className="viewport-empty">
-                      <b>No active view</b>
-                      <span>
-                        Structural elements, levels, and schedules added to this project will appear
-                        here as the modeling workspace comes online.
-                      </span>
-                    </div>
-                    <span className="axis-mark">
-                      X <i /> Y <i /> Z
-                    </span>
+                    {workspace ? (
+                      <>
+                        {anyStale && Object.keys(workspace.payloads).length === 0 ? (
+                          <div className="viewport-empty">
+                            <b>Output is stale</b>
+                            <span>
+                              Inputs changed since the last generation. Regenerate to inspect
+                              current drawings, schedules and the 3D representation.
+                            </span>
+                            <button
+                              type="button"
+                              className="button-brand"
+                              onClick={() => void generateElement(workspace.element.objectId)}
+                              disabled={generating}
+                            >
+                              Regenerate artifacts
+                            </button>
+                          </div>
+                        ) : modelViewTab === 'plan' && sheetModel ? (
+                          <div className="sheet-stage">
+                            {sheetModel.views
+                              .filter((view) => view.id === 'PLAN')
+                              .map((view) => (
+                                <SheetSvgView key={view.id} view={view} />
+                              ))}
+                          </div>
+                        ) : modelViewTab === 'sections' && sheetModel ? (
+                          <div className="sheet-stage">
+                            {sheetModel.views
+                              .filter((view) => view.id !== 'PLAN')
+                              .map((view) => (
+                                <SheetSvgView key={view.id} view={view} />
+                              ))}
+                          </div>
+                        ) : modelViewTab === '3d' && workspace.payloads['scene-3d'] ? (
+                          <Footing3DView
+                            scene={workspace.payloads['scene-3d']}
+                            theme={theme}
+                          />
+                        ) : modelViewTab === 'schedule' && scheduleRows.length > 0 ? (
+                          <ScheduleTable rows={scheduleRows} withBreakdown={false} />
+                        ) : modelViewTab === 'bbs' && bbsRows.length > 0 ? (
+                          <ScheduleTable rows={bbsRows} withBreakdown />
+                        ) : (
+                          <div className="viewport-empty">
+                            <b>No generated output</b>
+                            <span>
+                              Generate artifacts to inspect the footing plan, specified sections,
+                              the 3D representation and the schedules.
+                            </span>
+                          </div>
+                        )}
+                        <div className="notice-strip">{NON_CERTIFICATION_BANNER}</div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="viewport-grid" />
+                        <img className="viewport-art" src="/art/workspace-placeholder.png" alt="" />
+                        <div className="viewport-empty">
+                          <b>No active view</b>
+                          <span>
+                            Select an isolated footing in the Project Explorer to inspect its plan,
+                            sections and 3D representation.
+                          </span>
+                        </div>
+                        <span className="axis-mark">
+                          X <i /> Y <i /> Z
+                        </span>
+                      </>
+                    )}
                   </div>
                   <div className="viewport-foot">
-                    <span>READY</span>
-                    <span>FORMAT v{project.schemaVersion}</span>
-                    <span>VERIFIED</span>
+                    {workspace ? (
+                      <>
+                        <span>{generating ? 'GENERATING' : anyStale ? 'STALE' : 'CURRENT'}</span>
+                        <span>REVISION {workspace.element.authoritativeRevision}</span>
+                        <span>FORMAT v{project.schemaVersion}</span>
+                        <span>DRAFT FOR ENGINEERING REVIEW</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>READY</span>
+                        <span>FORMAT v{project.schemaVersion}</span>
+                        <span>VERIFIED</span>
+                      </>
+                    )}
                   </div>
                 </section>
 
@@ -964,11 +1222,7 @@ export function App() {
                   <div className="dock-title">
                     <span>Properties</span>
                   </div>
-                  <div className="properties-empty">
-                    <span>◇</span>
-                    <b>No selection</b>
-                    <small>Select an item in Project Explorer or Model Space to view its parameters.</small>
-                  </div>
+                  <ModelingPropertiesPanel workspace={workspace} />
                 </aside>
               </div>
             </div>
@@ -978,7 +1232,13 @@ export function App() {
 
       <footer className="statusbar">
         <span className="status-led" />
-        <span className="status-msg">{busy ? 'Working…' : message}</span>
+        <span className="status-msg">
+          {busy
+            ? 'Working…'
+            : generating && activeModelTask
+              ? `${activeModelTask.message} · ${activeModelTask.progressPercent}%`
+              : message}
+        </span>
         <span className="status-spacer" />
         <span className="status-item">Units: {presetLabel(activePresetId)}</span>
         <span className="status-sep" />
@@ -1651,6 +1911,391 @@ function UnitPreferencesEditor({
           </SettingRow>
         </>
       )}
+    </div>
+  );
+}
+
+// ============================================================================
+// Modeling workspace (roadmap Step 5 — PR-003/PR-004/PR-007/PR-008):
+// isolated-footing explorer, 2D sheet views (SVG from the viewer-2d view
+// model), interactive 3D scene (viewer-3d viewport), schedules, and the
+// engineer-input form with field-specific validation feedback.
+// ============================================================================
+
+const NON_CERTIFICATION_BANNER =
+  'PHASE 1 DOES NOT ESTABLISH STRUCTURAL ADEQUACY OR CODE COMPLIANCE — DRAFT FOR ENGINEERING REVIEW';
+
+function slotFreshness(slots: readonly ModelingSlotSummary[]): 'none' | 'current' | 'stale' {
+  if (slots.length === 0 || slots.every((s) => s.currentRevisionId === null)) return 'none';
+  return slots.some((s) => s.freshnessState === 'stale') ? 'stale' : 'current';
+}
+
+function SheetSvgView({ view }: { view: Sheet2DView }) {
+  const { viewBoxMm } = view;
+  return (
+    <figure className="sheet-figure">
+      <svg
+        className="sheet-svg"
+        viewBox={`${viewBoxMm.minX} ${-(viewBoxMm.minY + viewBoxMm.height)} ${viewBoxMm.width} ${viewBoxMm.height}`}
+        role="img"
+        aria-label={view.title}
+      >
+        {view.primitives.map((primitive, index) => {
+          const key = `${index}`;
+          if (primitive.kind === 'polyline') {
+            return (
+              <polyline
+                key={key}
+                className={`sheet-${primitive.layer}`}
+                points={primitive.pointsMm.map(([x, y]) => `${x},${-y}`).join(' ')}
+                fill={primitive.closed ? 'var(--ax-sheet-fill)' : 'none'}
+              />
+            );
+          }
+          if (primitive.kind === 'circle') {
+            return (
+              <circle
+                key={key}
+                className={`sheet-${primitive.layer}`}
+                cx={primitive.centerMm[0]}
+                cy={-primitive.centerMm[1]}
+                r={primitive.radiusMm}
+                fill="var(--ax-sheet-fill)"
+              />
+            );
+          }
+          return (
+            <text
+              key={key}
+              className="sheet-annotation"
+              x={primitive.positionMm[0]}
+              y={-primitive.positionMm[1] - primitive.heightMm * 0.25}
+              fontSize={primitive.heightMm}
+            >
+              {primitive.text}
+            </text>
+          );
+        })}
+      </svg>
+      <figcaption>{view.title}</figcaption>
+    </figure>
+  );
+}
+
+function Footing3DView({ scene, theme }: { scene: unknown; theme: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<FootingSceneViewport | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return undefined;
+    const viewport = createFootingSceneViewport(host, scene as never, {
+      theme: theme === 'light' ? 'light' : 'dark',
+    });
+    viewportRef.current = viewport;
+    return () => {
+      viewport.dispose();
+      viewportRef.current = null;
+    };
+  }, [scene]);
+
+  useEffect(() => {
+    viewportRef.current?.setTheme(theme === 'light' ? 'light' : 'dark');
+  }, [theme]);
+
+  return (
+    <div className="scene3d-shell">
+      <div className="scene3d-host" ref={hostRef} />
+      <span className="scene3d-hint">Drag to orbit · Scroll to zoom</span>
+    </div>
+  );
+}
+
+function ScheduleTable({
+  rows,
+  withBreakdown,
+}: {
+  rows: readonly Record<string, unknown>[];
+  withBreakdown: boolean;
+}) {
+  return (
+    <div className="schedule-scroll">
+      <table className="schedule-table">
+        <thead>
+          <tr>
+            <th>Mark</th>
+            <th>Shape</th>
+            <th>Ø</th>
+            <th>Grade</th>
+            <th>Qty</th>
+            {withBreakdown ? <th>Outer legs (mm)</th> : null}
+            {withBreakdown ? <th>Bends (°)</th> : null}
+            <th>Cut length (mm)</th>
+            <th>Total length (m)</th>
+            <th>Mass (kg)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={String(row['barMark'])}>
+              <td className="mono">{String(row['barMark'])}</td>
+              <td>{String(row['shapeDescription'])}</td>
+              <td className="mono">Ø{String(row['barDiameterMm'])}</td>
+              <td>{String(row['steelGradeId'])}</td>
+              <td className="mono">{String(row['quantity'])}</td>
+              {withBreakdown ? (
+                <td className="mono">{(row['outerLegLengthsMm'] as number[]).join(' + ')}</td>
+              ) : null}
+              {withBreakdown ? (
+                <td className="mono">{((row['bendAnglesDeg'] as number[]).join(', ') || '—')}</td>
+              ) : null}
+              <td className="mono">{Number(row['cutLengthMm']).toFixed(1)}</td>
+              <td className="mono">{(Number(row['totalLengthMm']) / 1000).toFixed(3)}</td>
+              <td className="mono">{Number(row['totalMassKg']).toFixed(2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+interface FootingFormState {
+  [key: string]: string;
+}
+
+const FOOTING_FORM_FIELDS: readonly {
+  key: string;
+  label: string;
+  unit?: string;
+  options?: readonly string[];
+}[] = [
+  { key: 'footingMark', label: 'Footing mark' },
+  { key: 'description', label: 'Description' },
+  { key: 'planLengthMm', label: 'Plan length', unit: 'mm' },
+  { key: 'planWidthMm', label: 'Plan width', unit: 'mm' },
+  { key: 'thicknessMm', label: 'Thickness', unit: 'mm' },
+  { key: 'topLevelMm', label: 'Top level', unit: 'mm' },
+  { key: 'bottomLevelMm', label: 'Bottom level', unit: 'mm' },
+  { key: 'column.lengthMm', label: 'Column length', unit: 'mm' },
+  { key: 'column.widthMm', label: 'Column width', unit: 'mm' },
+  { key: 'column.pedestalHeightMm', label: 'Pedestal height', unit: 'mm' },
+  { key: 'reinforcement.coverBottomMm', label: 'Cover bottom', unit: 'mm' },
+  { key: 'reinforcement.coverTopMm', label: 'Cover top', unit: 'mm' },
+  { key: 'reinforcement.coverSideMm', label: 'Cover side', unit: 'mm' },
+  {
+    key: 'reinforcement.bottomMat.alongLength.barDiameterMm',
+    label: 'Main bars Ø (along length)',
+    unit: 'mm',
+    options: ['10', '12', '14', '16', '20', '25'],
+  },
+  { key: 'reinforcement.bottomMat.alongLength.spacingMm', label: 'Main bars spacing', unit: 'mm' },
+  {
+    key: 'reinforcement.bottomMat.alongWidth.barDiameterMm',
+    label: 'Distribution bars Ø',
+    unit: 'mm',
+    options: ['10', '12', '14', '16', '20', '25'],
+  },
+  { key: 'reinforcement.bottomMat.alongWidth.spacingMm', label: 'Distribution spacing', unit: 'mm' },
+  {
+    key: 'innerMandrelDiameterMm',
+    label: 'Inner mandrel Ø',
+    unit: 'mm',
+    options: ['48', '56', '64', '80', '112', '140', '175'],
+  },
+];
+
+const FOOTING_FORM_DEFAULTS: FootingFormState = {
+  footingMark: 'F1',
+  description: 'Isolated pad footing under grid A/1',
+  planLengthMm: '2400',
+  planWidthMm: '1800',
+  thicknessMm: '400',
+  topLevelMm: '-150',
+  bottomLevelMm: '-550',
+  'column.lengthMm': '400',
+  'column.widthMm': '400',
+  'column.pedestalHeightMm': '300',
+  'reinforcement.coverBottomMm': '50',
+  'reinforcement.coverTopMm': '50',
+  'reinforcement.coverSideMm': '50',
+  'reinforcement.bottomMat.alongLength.barDiameterMm': '16',
+  'reinforcement.bottomMat.alongLength.spacingMm': '150',
+  'reinforcement.bottomMat.alongWidth.barDiameterMm': '12',
+  'reinforcement.bottomMat.alongWidth.spacingMm': '150',
+  innerMandrelDiameterMm: '64',
+};
+
+function setFormValue(target: Record<string, unknown>, path: string, value: unknown): void {
+  const segments = path.split('.');
+  let cursor = target;
+  for (const segment of segments.slice(0, -1)) {
+    if (typeof cursor[segment] !== 'object' || cursor[segment] === null) cursor[segment] = {};
+    cursor = cursor[segment] as Record<string, unknown>;
+  }
+  cursor[segments[segments.length - 1]!] = value;
+}
+
+function FootingFormModal({
+  onCancel,
+  onCreated,
+}: {
+  onCancel: () => void;
+  onCreated: (element: ModelingElementSummary) => void;
+}) {
+  const [values, setValues] = useState<FootingFormState>({ ...FOOTING_FORM_DEFAULTS });
+  const [issues, setIssues] = useState<readonly ModelingIssueDto[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = async () => {
+    setSubmitting(true);
+    setIssues([]);
+    try {
+      const input: Record<string, unknown> = {
+        orientationDeg: 0,
+        column: { positionXmm: 0, positionYmm: 0 },
+        concreteGradeId: 'C25',
+        steelGradeId: 'B500BWR',
+        reinforcement: { bottomMatLowerDirection: 'alongLength' },
+      };
+      for (const field of FOOTING_FORM_FIELDS) {
+        const raw = values[field.key] ?? '';
+        const value = field.options || field.key === 'footingMark' || field.key === 'description'
+          ? raw
+          : Number(raw);
+        setFormValue(input, field.key, value);
+      }
+      const result: ModelingCreateResult = await window.axumatic.modelingCreateFooting(input);
+      if (result.ok && result.element) {
+        onCreated(result.element);
+        return;
+      }
+      setIssues(result.issues);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-scrim"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <section className="dialog footing-dialog" role="dialog" aria-modal="true" aria-labelledby="footing-form-title">
+        <header className="dialog-title">
+          <h2 id="footing-form-title">New Isolated Footing</h2>
+          <button type="button" className="dialog-close" onClick={onCancel} aria-label="Close">
+            ×
+          </button>
+        </header>
+        <p className="dialog-note">
+          Engineer-approved input only — derived values and artifacts are generated separately and
+          never overwrite these parameters (ENG-002). Phase 1 supports rectangular/square pads with
+          a bottom rebar mat.
+        </p>
+        {issues.length > 0 ? (
+          <ul className="issue-list">
+            {issues.map((issue, index) => (
+              <li key={`${issue.code}-${index}`} className={`issue-${issue.severity}`}>
+                <b>{issue.fieldPath ?? issue.code}</b> — {issue.message}
+                {issue.clauseReference ? <small>{issue.clauseReference}</small> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="form-grid">
+          {FOOTING_FORM_FIELDS.map((field) => (
+            <label key={field.key} className="form-field">
+              <span>
+                {field.label}
+                {field.unit ? ` (${field.unit})` : ''}
+              </span>
+              {field.options ? (
+                <select
+                  value={values[field.key] ?? ''}
+                  onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
+                >
+                  {field.options.map((option) => (
+                    <option key={option} value={option}>
+                      {field.key.includes('barDiameterMm') ? `Ø${option}` : option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={values[field.key] ?? ''}
+                  onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+        <footer className="dialog-footer">
+          <span className="footer-fill" />
+          <button type="button" className="button-secondary" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="button-brand" onClick={() => void submit()} disabled={submitting}>
+            {submitting ? 'Validating…' : 'Create footing'}
+          </button>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+function ModelingPropertiesPanel({ workspace }: { workspace: ModelingWorkspace | null }) {
+  if (!workspace) {
+    return (
+      <div className="properties-empty">
+        <span>◇</span>
+        <b>No selection</b>
+        <small>Select an item in Project Explorer or Model Space to view its parameters.</small>
+      </div>
+    );
+  }
+  const { element } = workspace;
+  const input = element.authoritativeInput as Record<string, unknown>;
+  const reinforcement = (input['reinforcement'] ?? {}) as Record<string, unknown>;
+  const bottomMat = (reinforcement['bottomMat'] ?? {}) as Record<string, unknown>;
+  const alongLength = (bottomMat['alongLength'] ?? {}) as Record<string, unknown>;
+  const alongWidth = (bottomMat['alongWidth'] ?? {}) as Record<string, unknown>;
+  const rows: readonly (readonly [string, string])[] = [
+    ['Mark', element.humanMark],
+    ['Element type', 'Isolated footing (pad)'],
+    ['Plan length', `${String(input['planLengthMm'])} mm`],
+    ['Plan width', `${String(input['planWidthMm'])} mm`],
+    ['Thickness', `${String(input['thicknessMm'])} mm`],
+    ['Top / Bottom', `${String(input['topLevelMm'])} / ${String(input['bottomLevelMm'])} mm`],
+    ['Concrete', String(input['concreteGradeId'])],
+    ['Steel', String(input['steelGradeId'])],
+    ['Main bars', `Ø${String(alongLength['barDiameterMm'])} @ ${String(alongLength['spacingMm'])} mm`],
+    ['Dist. bars', `Ø${String(alongWidth['barDiameterMm'])} @ ${String(alongWidth['spacingMm'])} mm`],
+    ['Covers (b/t/s)', `${String(reinforcement['coverBottomMm'])} / ${String(reinforcement['coverTopMm'])} / ${String(reinforcement['coverSideMm'])} mm`],
+    ['Mandrel Ø', `${String(input['innerMandrelDiameterMm'])} mm`],
+    ['Input revision', String(element.authoritativeRevision)],
+    ['Input fingerprint', element.inputFingerprint.slice(0, 16)],
+    ['Review status', 'Draft for engineering review'],
+  ];
+  return (
+    <div className="properties-body">
+      <div className="properties-heading">
+        <b>{element.humanMark}</b>
+        <span>Isolated footing</span>
+      </div>
+      <dl className="properties-list">
+        {rows.map(([label, value]) => (
+          <div className="property-row" key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="properties-notice">{NON_CERTIFICATION_BANNER}</p>
     </div>
   );
 }

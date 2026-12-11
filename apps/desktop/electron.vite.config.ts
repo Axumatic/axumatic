@@ -12,10 +12,21 @@ export default defineConfig({
           '@axumatic/engineering-domain',
           '@axumatic/engineering-geometry',
           '@axumatic/engineering-units',
+          '@axumatic/module-isolated-footing',
+          '@axumatic/platform-application',
           '@axumatic/platform-contracts',
         ],
       }),
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          index: fileURLToPath(new URL('./src/main/index.ts', import.meta.url)),
+          // Background generation worker (TASK-001) — spawned by GenerationWorkerRunner.
+          'module-worker': fileURLToPath(new URL('./src/main/module-worker.ts', import.meta.url)),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@main': fileURLToPath(new URL('./src/main', import.meta.url)),
