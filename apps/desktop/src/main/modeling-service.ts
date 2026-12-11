@@ -239,6 +239,53 @@ export class DesktopModelingService {
   }
 
   /**
+   * Inline input editing (Properties inspector): validates exactly like
+   * creation, stores the edited authoritative input as a new input revision
+   * and marks generated artifact slots stale. Stored values are preserved
+   * unless the editor explicitly changes them (ENG-002).
+   */
+  updateElementInput(objectId: string, rawInput: unknown): ModelingElementSummary {
+    const existing = this.getElement(objectId);
+    if (!existing) {
+      throw new Error('Structural element was not found.');
+    }
+    const envelopeLike =
+      rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+    const humanMark = typeof envelopeLike['footingMark'] === 'string'
+      ? (envelopeLike['footingMark'] as string)
+      : '';
+    if (!humanMark.trim()) {
+      throw new ModelingValidationError([
+        Object.freeze({
+          code: 'FIELD_REQUIRED',
+          severity: 'error',
+          validationClass: 'input-field',
+          fieldPath: 'footingMark',
+          message: 'Footing mark is required (1..64 characters).',
+          clauseReference: null,
+        }),
+      ]);
+    }
+
+    const project = this.#repository.ensureProjectHydrated();
+    const module = this.#registry.require('isolated-footing');
+    const report: ValidationReport = module.validateInput(
+      envelopeLike,
+      project.pinnedRulePack,
+    );
+    const blocking = report.issues.filter((issue) => issue.severity === 'error');
+    if (report.status === 'invalid' || blocking.length > 0) {
+      throw new ModelingValidationError(report.issues.map(toIssueDto));
+    }
+
+    this.#repository.updateStructuralObjectInput({
+      objectId: objectId as StructuralObjectId,
+      authoritativeInput: envelopeLike,
+    });
+    return this.getElement(objectId)!;
+  }
+
+  /**
    * Live form preview (Form & Detailing Workflow §7): runs the REAL module
    * validation + artifact builders in-process with preview provenance and NO
    * persistence — the preview shows exactly what generation would produce.

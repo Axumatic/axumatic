@@ -26,6 +26,16 @@ import { buildFootingSheetViewModel, type Sheet2DView } from '@axumatic/viewer-2
 import { GL_CHIP, GL_MATERIALS, LAYER_GRAPHICS } from '@axumatic/graphic-language';
 import { useViewport2D, Viewport2DControls, ViewportToolContext, type ViewportTool } from './viewport-2d';
 import {
+  applyPropertiesDraft,
+  derivedBottomLevelMm,
+  readPropertiesDraft,
+  BAR_DIAMETER_OPTIONS,
+  CONCRETE_GRADE_OPTIONS,
+  MANDREL_OPTIONS,
+  STEEL_GRADE_OPTIONS,
+  type PropertiesDraft,
+} from './properties-edit';
+import {
   createFootingSceneViewport,
   type FootingSceneViewport,
 } from '@axumatic/viewer-3d';
@@ -1326,6 +1336,7 @@ export function App() {
                     <ModelingPropertiesPanel
                       workspace={workspace}
                       memberUnit={projectUnits?.memberDimensionUnit ?? 'mm'}
+                      onChanged={() => void refreshModeling()}
                     />
                   </aside>
                 )}
@@ -2288,9 +2299,6 @@ function ScheduleTable({
 interface FootingFormState {
   [key: string]: string;
 }
-
-const BAR_DIAMETER_OPTIONS = ['10', '12', '14', '16', '20', '25'] as const;
-const MANDREL_OPTIONS = ['48', '56', '64', '80', '112', '140', '175'] as const;
 
 /**
  * Form defaults = valid F1 example (spec §3). Numeric values stay strings in
@@ -3548,15 +3556,39 @@ function ExplorerSidebar({
   );
 }
 
-// --- Screen 04 properties inspector ------------------------------------------
+// --- Screen 04 properties inspector (editable) -------------------------------
 
 function InspectorSection({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
   return (
-    <section className="inspector-section">
+    <section className={`inspector-section${open ? '' : ' collapsed'}`}>
       <h3>
-        <span className="inspector-caret">▾</span> {title}
+        <button
+          type="button"
+          className="inspector-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <svg
+            className="inspector-toggle-chevron"
+            width="11"
+            height="11"
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+          >
+            <path
+              d="M2.5 4.5L6 8l3.5-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {title}
+        </button>
       </h3>
-      {children}
+      {open ? children : null}
     </section>
   );
 }
@@ -3570,13 +3602,60 @@ function InspectorRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+function InspectorEditRow({
+  label,
+  unit,
+  error,
+  children,
+}: {
+  label: string;
+  unit?: string;
+  error?: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`inspector-edit-row${error ? ' has-error' : ''}`}>
+      <span>{label}</span>
+      <span className="inspector-edit-control">
+        {children}
+        {unit ? <em>{unit}</em> : null}
+      </span>
+      {error ? <small className="inspector-edit-error">{error}</small> : null}
+    </div>
+  );
+}
+
 function ModelingPropertiesPanel({
   workspace,
   memberUnit,
+  onChanged,
 }: {
   workspace: ModelingWorkspace | null;
   memberUnit: 'mm' | 'cm' | 'm';
+  onChanged: () => void;
 }) {
+  const input = (workspace?.element.authoritativeInput ?? {}) as Record<string, unknown>;
+  const fingerprint = workspace?.element.inputFingerprint ?? '';
+  const [draft, setDraft] = useState<PropertiesDraft>(() => readPropertiesDraft(input, memberUnit));
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Re-initialise the draft whenever the stored input actually changes.
+  useEffect(() => {
+    setDraft(readPropertiesDraft(input, memberUnit));
+    setFieldErrors({});
+    setFormError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fingerprint, memberUnit]);
+
+  const set = (path: string, value: string) => setDraft((prev) => ({ ...prev, [path]: value }));
+  const dirty = useMemo(() => {
+    if (!workspace) return false;
+    return JSON.stringify(draft) !== JSON.stringify(readPropertiesDraft(input, memberUnit));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, fingerprint, memberUnit]);
+
   if (!workspace) {
     return (
       <div className="properties-empty">
@@ -3587,32 +3666,76 @@ function ModelingPropertiesPanel({
     );
   }
   const { element } = workspace;
-  const input = element.authoritativeInput as Record<string, unknown>;
-  const reinforcement = (input['reinforcement'] ?? {}) as Record<string, unknown>;
-  const bottomMat = (reinforcement['bottomMat'] ?? {}) as Record<string, unknown>;
-  const alongLength = (bottomMat['alongLength'] ?? {}) as Record<string, unknown>;
-  const alongWidth = (bottomMat['alongWidth'] ?? {}) as Record<string, unknown>;
-  const column = (input['column'] ?? {}) as Record<string, unknown>;
-  const dim = (valueMm: unknown): string => {
-    const mm = typeof valueMm === 'number' ? valueMm : 0;
-    const converted = memberUnit === 'm' ? mm / 1000 : memberUnit === 'cm' ? mm / 10 : mm;
+  const dim = (valueMm: number): string => {
+    const converted = memberUnit === 'm' ? valueMm / 1000 : memberUnit === 'cm' ? valueMm / 10 : valueMm;
     return converted.toFixed(memberUnit === 'm' ? 3 : memberUnit === 'cm' ? 1 : 0);
   };
   const anyStale = element.slots.some((slot) => slot.freshnessState === 'stale');
   const generated = element.slots.some((slot) => slot.currentRevisionId);
+  const bottomLevel = derivedBottomLevelMm(draft, memberUnit);
+
+  const apply = () => {
+    const built = applyPropertiesDraft(input, draft, memberUnit);
+    if (!built.ok) {
+      setFieldErrors({ [built.fieldPath]: built.message });
+      setFormError('Correct the highlighted value before applying.');
+      return;
+    }
+    setSaving(true);
+    setFieldErrors({});
+    setFormError(null);
+    void window.axumatic
+      .modelingUpdateElementInput(element.objectId, built.input)
+      .then((result) => {
+        if (!result.ok) {
+          const map: Record<string, string> = {};
+          for (const issue of result.issues) {
+            if (issue.fieldPath) map[issue.fieldPath] = issue.message || 'Invalid value.';
+          }
+          setFieldErrors(map);
+          setFormError(result.message ?? 'Inputs were rejected. No changes were stored.');
+          return;
+        }
+        onChanged();
+      })
+      .finally(() => setSaving(false));
+  };
+
+  const reset = () => {
+    setDraft(readPropertiesDraft(input, memberUnit));
+    setFieldErrors({});
+    setFormError(null);
+  };
 
   return (
     <div className="properties-body">
       <div className="inspector-card">
         <img src={iconSrc('tree-footing')} alt="" />
         <b>Footing — {element.humanMark}</b>
-        <span className="inspector-caret">⌄</span>
       </div>
 
       {element.migrationFlags.length > 0 ? (
         <section className="inspector-section migration-review">
           <h3>
-            <span className="inspector-caret">▾</span> Migration review
+            <button type="button" className="inspector-toggle" disabled>
+              <svg
+                className="inspector-toggle-chevron"
+                width="11"
+                height="11"
+                viewBox="0 0 12 12"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.5 4.5L6 8l3.5-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              Migration review
+            </button>
           </h3>
           <ul>
             {element.migrationFlags.map((flag) => (
@@ -3626,38 +3749,179 @@ function ModelingPropertiesPanel({
       ) : null}
 
       <InspectorSection title="Geometry & Materials">
-        <InspectorRow label="Type" value="Isolated" />
-        <InspectorRow label={`Length (${memberUnit})`} value={dim(input['planLengthMm'])} />
-        <InspectorRow label={`Width (${memberUnit})`} value={dim(input['planWidthMm'])} />
-        <InspectorRow label={`Depth (${memberUnit})`} value={dim(input['thicknessMm'])} />
-        <InspectorRow label="Concrete (MPa)" value={String(input['concreteGradeId'])} />
-        <InspectorRow label="Steel (MPa)" value={String(input['steelGradeId'])} />
+        <InspectorEditRow
+          label="Type"
+          error={null}
+        >
+          <span className="inspector-static">Isolated</span>
+        </InspectorEditRow>
+        <InspectorEditRow label={`Length (${memberUnit})`} error={fieldErrors['planLengthMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['planLengthMm'] ?? ''}
+            onChange={(e) => set('planLengthMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label={`Width (${memberUnit})`} error={fieldErrors['planWidthMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['planWidthMm'] ?? ''}
+            onChange={(e) => set('planWidthMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label={`Depth (${memberUnit})`} error={fieldErrors['thicknessMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['thicknessMm'] ?? ''}
+            onChange={(e) => set('thicknessMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label="Concrete (MPa)" error={fieldErrors['concreteGradeId'] ?? null}>
+          <select
+            value={draft['concreteGradeId'] ?? 'C25'}
+            onChange={(e) => set('concreteGradeId', e.target.value)}
+          >
+            {CONCRETE_GRADE_OPTIONS.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+        </InspectorEditRow>
+        <InspectorEditRow label="Steel (MPa)" error={fieldErrors['steelGradeId'] ?? null}>
+          <select
+            value={draft['steelGradeId'] ?? 'B500BWR'}
+            onChange={(e) => set('steelGradeId', e.target.value)}
+          >
+            {STEEL_GRADE_OPTIONS.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+        </InspectorEditRow>
       </InspectorSection>
 
       <InspectorSection title="Position & Levels">
-        <InspectorRow label={`Top level (${memberUnit})`} value={dim(input['topLevelMm'])} />
-        <InspectorRow label={`Bottom level (${memberUnit})`} value={dim(input['bottomLevelMm'])} />
+        <InspectorEditRow label={`Top level (${memberUnit})`} error={fieldErrors['topLevelMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['topLevelMm'] ?? ''}
+            onChange={(e) => set('topLevelMm', e.target.value)}
+          />
+        </InspectorEditRow>
         <InspectorRow
-          label={`Column size (${memberUnit})`}
-          value={`${dim(column['lengthMm'])} × ${dim(column['widthMm'])}`}
+          label={`Bottom level (${memberUnit}) · derived`}
+          value={bottomLevel === null ? '—' : dim(bottomLevel)}
         />
-        <InspectorRow label="Orientation (°)" value={String(input['orientationDeg'] ?? 0)} />
+        <InspectorEditRow
+          label={`Column length (${memberUnit})`}
+          error={fieldErrors['column.lengthMm'] ?? null}
+        >
+          <input
+            type="number"
+            value={draft['column.lengthMm'] ?? ''}
+            onChange={(e) => set('column.lengthMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow
+          label={`Column width (${memberUnit})`}
+          error={fieldErrors['column.widthMm'] ?? null}
+        >
+          <input
+            type="number"
+            value={draft['column.widthMm'] ?? ''}
+            onChange={(e) => set('column.widthMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label="Orientation (°)" error={fieldErrors['orientationDeg'] ?? null}>
+          <input
+            type="number"
+            value={draft['orientationDeg'] ?? ''}
+            onChange={(e) => set('orientationDeg', e.target.value)}
+          />
+        </InspectorEditRow>
       </InspectorSection>
 
       <InspectorSection title="Reinforcement">
-        <InspectorRow
-          label="Bottom mat (main)"
-          value={`Ø${String(alongLength['barDiameterMm'])} @ ${String(alongLength['spacingMm'])} mm`}
-        />
-        <InspectorRow
-          label="Bottom mat (dist.)"
-          value={`Ø${String(alongWidth['barDiameterMm'])} @ ${String(alongWidth['spacingMm'])} mm`}
-        />
-        <InspectorRow
-          label="Covers (b/t/s)"
-          value={`${String(reinforcement['coverBottomMm'])} / ${String(reinforcement['coverTopMm'])} / ${String(reinforcement['coverSideMm'])} mm`}
-        />
-        <InspectorRow label="Inner mandrel Ø" value={`${String(input['innerMandrelDiameterMm'])} mm`} />
+        <InspectorEditRow
+          label="Bottom bars X — Ø"
+          error={fieldErrors['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? null}
+        >
+          <select
+            value={draft['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '16'}
+            onChange={(e) => set('reinforcement.bottomMat.alongLength.barDiameterMm', e.target.value)}
+          >
+            {BAR_DIAMETER_OPTIONS.map((d) => (
+              <option key={d} value={d}>Ø{d}</option>
+            ))}
+          </select>
+        </InspectorEditRow>
+        <InspectorEditRow
+          label="Bottom bars X — spacing"
+          unit="mm"
+          error={fieldErrors['reinforcement.bottomMat.alongLength.spacingMm'] ?? null}
+        >
+          <input
+            type="number"
+            value={draft['reinforcement.bottomMat.alongLength.spacingMm'] ?? ''}
+            onChange={(e) => set('reinforcement.bottomMat.alongLength.spacingMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow
+          label="Bottom bars Y — Ø"
+          error={fieldErrors['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? null}
+        >
+          <select
+            value={draft['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? '12'}
+            onChange={(e) => set('reinforcement.bottomMat.alongWidth.barDiameterMm', e.target.value)}
+          >
+            {BAR_DIAMETER_OPTIONS.map((d) => (
+              <option key={d} value={d}>Ø{d}</option>
+            ))}
+          </select>
+        </InspectorEditRow>
+        <InspectorEditRow
+          label="Bottom bars Y — spacing"
+          unit="mm"
+          error={fieldErrors['reinforcement.bottomMat.alongWidth.spacingMm'] ?? null}
+        >
+          <input
+            type="number"
+            value={draft['reinforcement.bottomMat.alongWidth.spacingMm'] ?? ''}
+            onChange={(e) => set('reinforcement.bottomMat.alongWidth.spacingMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label="Cover — bottom" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['reinforcement.coverBottomMm'] ?? ''}
+            onChange={(e) => set('reinforcement.coverBottomMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label="Cover — top" unit="mm" error={fieldErrors['reinforcement.coverTopMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['reinforcement.coverTopMm'] ?? ''}
+            onChange={(e) => set('reinforcement.coverTopMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow label="Cover — side" unit="mm" error={fieldErrors['reinforcement.coverSideMm'] ?? null}>
+          <input
+            type="number"
+            value={draft['reinforcement.coverSideMm'] ?? ''}
+            onChange={(e) => set('reinforcement.coverSideMm', e.target.value)}
+          />
+        </InspectorEditRow>
+        <InspectorEditRow
+          label="Inner mandrel Ø"
+          error={fieldErrors['innerMandrelDiameterMm'] ?? null}
+        >
+          <select
+            value={draft['innerMandrelDiameterMm'] ?? '64'}
+            onChange={(e) => set('innerMandrelDiameterMm', e.target.value)}
+          >
+            {MANDREL_OPTIONS.map((d) => (
+              <option key={d} value={d}>{d} mm</option>
+            ))}
+          </select>
+        </InspectorEditRow>
       </InspectorSection>
 
       <InspectorSection title="Provenance">
@@ -3670,7 +3934,24 @@ function ModelingPropertiesPanel({
           <b>REVIEW STATUS</b>
           <span>{anyStale ? 'STALE' : generated ? 'CURRENT' : 'NOT GENERATED'}</span>
         </div>
-        <p>Draft for engineering review — Phase 1 does not establish structural adequacy or code compliance.</p>
+        <p>Draft for engineering review — Generated from engineer-approved inputs. Axumatic does not perform structural analysis or certify structural adequacy.</p>
+      </div>
+
+      <div className="inspector-actions">
+        {formError ? <small className="inspector-edit-error">{formError}</small> : null}
+        <div className="inspector-actions-row">
+          <button type="button" className="button-ghost" onClick={reset} disabled={!dirty || saving}>
+            Reset
+          </button>
+          <button
+            type="button"
+            className="button-brand"
+            onClick={apply}
+            disabled={!dirty || saving}
+          >
+            {saving ? 'Applying…' : 'Apply changes'}
+          </button>
+        </div>
       </div>
     </div>
   );

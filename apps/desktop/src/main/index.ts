@@ -365,6 +365,25 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('modeling:update-element-input', (event, objectId: unknown, rawInput: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof objectId !== 'string' || !objectId.trim()) {
+      throw new Error('Select a structural element before editing inputs.');
+    }
+    try {
+      return {
+        ok: true,
+        element: ensureSession(sessionController).modeling.updateElementInput(objectId, rawInput),
+        issues: [],
+      };
+    } catch (error) {
+      if (error instanceof ModelingValidationError) {
+        return { ok: false, element: null, issues: error.issues, message: error.message };
+      }
+      throw error;
+    }
+  });
+
   ipcMain.handle('modeling:preview-footing', async (event, rawInput: unknown) => {
     assertTrustedRenderer(event);
     // Live form preview (Form Workflow §7): real pipeline, no persistence.
