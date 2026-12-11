@@ -62,14 +62,16 @@ export function createTranslucentConcreteBoxMesh(
 export interface FootingScene3DPayloadV1 {
   readonly frame: string;
   readonly solids: readonly {
-    readonly role: 'footing' | 'column';
-    readonly concreteGradeId: string;
+    readonly role: 'footing' | 'column' | 'pedestal' | 'blinding';
+    readonly concreteGradeId: string | null;
     readonly cornersMm: readonly (readonly [number, number, number])[];
   }[];
   readonly rebarBars: readonly {
+    readonly role?: 'mat-bar' | 'starter-bar';
+    readonly mat?: 'bottom' | 'top' | 'none';
     readonly barMark: string;
-    readonly direction: 'alongLength' | 'alongWidth';
-    readonly layer: 'lower' | 'upper';
+    readonly direction: 'alongLength' | 'alongWidth' | 'vertical';
+    readonly layer: 'lower' | 'upper' | 'single' | 'none';
     readonly barDiameterMm: number;
     readonly shapeKey: string;
     readonly centerlineMm: readonly (readonly [number, number, number])[];
@@ -81,6 +83,8 @@ export interface FootingSceneColors {
   readonly columnColorHex: number;
   readonly mainBarColorHex: number;
   readonly distBarColorHex: number;
+  /** Optional: starter/dowel bars (falls back to `mainBarColorHex`). */
+  readonly starterBarColorHex?: number;
   readonly concreteOpacity: number;
 }
 
@@ -89,6 +93,7 @@ const DARK_SCENE_COLORS: FootingSceneColors = {
   columnColorHex: 0xa3988c,
   mainBarColorHex: 0xd0764a,
   distBarColorHex: 0x7fa8cf,
+  starterBarColorHex: 0xc9a227,
   concreteOpacity: 0.22,
 };
 
@@ -97,6 +102,7 @@ const LIGHT_SCENE_COLORS: FootingSceneColors = {
   columnColorHex: 0x7d7268,
   mainBarColorHex: 0xb0502a,
   distBarColorHex: 0x2f6497,
+  starterBarColorHex: 0x9a7b12,
   concreteOpacity: 0.3,
 };
 
@@ -121,7 +127,10 @@ export function createFootingSceneThreeGroup(
   for (const solid of scene.solids) {
     const boundsMm = boundsFromCorners(solid.cornersMm);
     const mesh = createTranslucentConcreteBoxMesh(boundsMm, {
-      colorHex: solid.role === 'column' ? colors.columnColorHex : colors.footingColorHex,
+      colorHex:
+        solid.role === 'column' || solid.role === 'pedestal'
+          ? colors.columnColorHex
+          : colors.footingColorHex,
       opacity: colors.concreteOpacity,
     });
     mesh.name = `concrete-${solid.role}`;
@@ -137,7 +146,12 @@ export function createFootingSceneThreeGroup(
     });
     const geometry = createThreeRebarBufferGeometry(tube);
     const material = new THREE.MeshStandardMaterial({
-      color: bar.direction === 'alongLength' ? colors.mainBarColorHex : colors.distBarColorHex,
+      color:
+        bar.role === 'starter-bar'
+          ? (colors.starterBarColorHex ?? colors.mainBarColorHex)
+          : bar.direction === 'alongLength'
+            ? colors.mainBarColorHex
+            : colors.distBarColorHex,
       metalness: 0.35,
       roughness: 0.55,
     });

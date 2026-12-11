@@ -328,12 +328,12 @@ describe('@axumatic/module-isolated-footing (OD-004 e2e: publication, provenance
     }
   });
 
-  it('blocks unsupported configurations with field-specific feedback and publishes nothing', async () => {
+  it('blocks incomplete optional configurations with field-specific feedback and publishes nothing', async () => {
     const harness = await createHarness();
     try {
-      const withTopMat = structuredClone(VALID_INPUT) as Record<string, any>;
-      withTopMat['reinforcement']['topMat'] = { alongLength: { barDiameterMm: 12, spacingMm: 200 } };
-      const objectId = createFootingObject(harness, withTopMat);
+      const withPartialTopMat = structuredClone(VALID_INPUT) as Record<string, any>;
+      withPartialTopMat['reinforcement']['topMat'] = { alongLength: { barDiameterMm: 12, spacingMm: 200 } };
+      const objectId = createFootingObject(harness, withPartialTopMat);
 
       const blocked = expectStatus(
         await harness.service.generateElementArtifacts({ objectId }),
@@ -341,7 +341,9 @@ describe('@axumatic/module-isolated-footing (OD-004 e2e: publication, provenance
       );
       assert.ok(
         blocked.validation.issues.some(
-          (i) => i.code === 'UNSUPPORTED_V1_CONFIGURATION' && i.fieldPath === 'reinforcement.topMat',
+          (i) =>
+            i.code === 'MISSING_REQUIRED_FIELD' &&
+            i.fieldPath === 'reinforcement.topMat.topMatLowerDirection',
         ),
       );
       assert.deepEqual(harness.repo.listArtifactSlotsForObject(objectId), []);

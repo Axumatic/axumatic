@@ -148,3 +148,113 @@ describe('@axumatic/desktop modeling workspace (PR-003/PR-004/ART-003/TASK-002 t
     }
   });
 });
+
+
+describe('@axumatic/desktop footing live preview + migration flags (spec §3/§7/§11)', () => {
+  it('previews the exact engine output without persisting anything', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const preview = await session.modeling.previewFooting(VALID_FOOTING_INPUT);
+      assert.equal(preview.status, 'valid');
+      for (const kind of EXPECTED_KINDS) {
+        assert.ok(preview.payloads[kind], `preview payload missing: ${kind}`);
+      }
+      assert.ok(preview.quantities, 'preview carries derived quantities');
+      assert.ok((preview.quantities as Record<string, number>)['padConcreteM3']! > 0);
+      assert.equal(session.modeling.listElements().length, 0, 'preview never persists elements');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports validation issues instead of a preview when the input is invalid', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const bad = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      bad['planLengthMm'] = 0;
+      const preview = await session.modeling.previewFooting(bad);
+      assert.equal(preview.status, 'invalid');
+      assert.ok(preview.issues.length > 0);
+      assert.ok(preview.issues.some((issue) => issue.fieldPath === 'planLengthMm'));
+      assert.equal(session.modeling.listElements().length, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('previews optional features (pedestal, top mat, starter bars, blinding) in every payload', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const full = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      full['pedestal'] = { lengthMm: 900, widthMm: 900, heightMm: 300 };
+      full['reinforcement']['coverTopMm'] = 50;
+      full['reinforcement']['topMat'] = {
+        topMatLowerDirection: 'alongLength',
+        alongLength: { barDiameterMm: 12, spacingMm: 150 },
+        alongWidth: { barDiameterMm: 12, spacingMm: 150 },
+      };
+      full['starterBars'] = {
+        barDiameterMm: 16,
+        quantity: 8,
+        arrangement: 'rectangular-ring',
+        offsetFromColumnFaceMm: 40,
+        projectionAboveSupportMm: 400,
+        embedmentIntoFootingMm: 300,
+        shape: 'straight',
+        connectionNote: 'Lap with column bars per engineer detail',
+      };
+      full['constructionDetails'] = {
+        groundLevelMm: -300,
+        blinding: { thicknessMm: 50, extensionMm: 100 },
+      };
+      const preview = await session.modeling.previewFooting(full);
+      assert.equal(preview.status, 'valid', JSON.stringify(preview.issues));
+      const drawing = preview.payloads['drawing-2d'] as any;
+      assert.ok(drawing.plan.starterBars, 'plan carries starter bar callout');
+      assert.equal(drawing.plan.starterBars.quantity, 8);
+      assert.ok(drawing.plan.blinding, 'plan carries blinding outline');
+      assert.ok(drawing.plan.pedestal, 'plan carries pedestal outline');
+      assert.equal(drawing.sections[0].dowels.length, 8, 'section carries every dowel');
+      assert.ok(drawing.sections[0].blindingProfileMm, 'section carries blinding profile');
+      assert.ok(drawing.sections[0].groundLevelZMm !== null, 'section carries ground level');
+      const scene = preview.payloads['scene-3d'] as any;
+      assert.equal(scene.solids.length, 4, 'scene: blinding + footing + pedestal + column');
+      assert.ok(scene.rebarBars.some((bar: any) => bar.role === 'starter-bar'));
+      assert.ok(scene.rebarBars.some((bar: any) => bar.mat === 'top'));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('flags legacy records: missing pedestal data and inconsistent BOF are computed, never auto-applied', async () => {
+    const { dir, session } = await createSession();
+    try {
+      // Legacy record (18-field schema): no pedestal block -> flag, no rewrite.
+      const created = session.modeling.createFooting(VALID_FOOTING_INPUT);
+      const flags = created.migrationFlags;
+      assert.ok(flags.some((flag) => flag.code === 'legacy-pedestal'));
+      assert.ok(!('pedestal' in created.authoritativeInput), 'flag is diagnostic only — input untouched');
+
+      // Inconsistent BOF as an old database row could hold it (bypasses service validation):
+      const repository = session.activeRepository!;
+      const buildingId = repository.getPrimaryBuilding()!.buildingId as any;
+      const legacyInput = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      legacyInput['bottomLevelMm'] = -999; // inconsistent with TOF − thickness
+      repository.createStructuralObject({
+        buildingId,
+        elementType: 'isolated-footing',
+        moduleId: 'isolated-footing',
+        moduleSchemaVersion: 1,
+        humanMark: 'F-OLD',
+        authoritativeInput: legacyInput,
+      });
+      const summaries = session.modeling.listElements();
+      const flagged = summaries.find((summary) => summary.humanMark === 'F-OLD');
+      assert.ok(flagged, 'legacy row visible in summaries');
+      assert.ok(flagged.migrationFlags.some((flag) => flag.code === 'bof-inconsistent'));
+      assert.equal(flagged.authoritativeInput['bottomLevelMm'], -999, 'stored value preserved verbatim');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

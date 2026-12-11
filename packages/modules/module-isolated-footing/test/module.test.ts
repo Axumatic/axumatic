@@ -154,15 +154,51 @@ describe('@axumatic/module-isolated-footing (OD-004 module model, validation & d
     assert.ok(badRangeResult.issues.some((i) => i.code === 'OUT_OF_RANGE' && i.fieldPath === 'planWidthMm'));
   });
 
-  it('rejects topMat with a field-specific unsupported-configuration error (PR-003)', () => {
+  it('accepts a complete topMat block and rejects partial topMat with field-specific feedback (Form Workflow §3D2)', () => {
     const withTopMat = structuredClone(VALID_INPUT) as Record<string, any>;
-    withTopMat['reinforcement']['topMat'] = { alongLength: { barDiameterMm: 12, spacingMm: 200 } };
+    withTopMat['reinforcement']['topMat'] = {
+      topMatLowerDirection: 'alongLength',
+      alongLength: { barDiameterMm: 12, spacingMm: 200 },
+      alongWidth: { barDiameterMm: 12, spacingMm: 200 },
+    };
     const result = ISOLATED_FOOTING_MODULE.validateInput(withTopMat, CES_RULE_PACK);
+    assert.equal(result.status, 'valid');
+    assert.ok(result.normalizedInput?.reinforcement.topMat);
+    assert.equal(result.normalizedInput?.reinforcement.topMat?.topMatLowerDirection, 'alongLength');
+
+    const partialTopMat = structuredClone(VALID_INPUT) as Record<string, any>;
+    partialTopMat['reinforcement']['topMat'] = { alongLength: { barDiameterMm: 12, spacingMm: 200 } };
+    const partial = ISOLATED_FOOTING_MODULE.validateInput(partialTopMat, CES_RULE_PACK);
+    assert.equal(partial.status, 'hold-incomplete', 'partial optional blocks are never silently dropped');
+    assert.ok(
+      partial.issues.some(
+        (i) => i.fieldPath === 'reinforcement.topMat.topMatLowerDirection' && i.code === 'MISSING_REQUIRED_FIELD',
+      ),
+    );
+    assert.ok(
+      partial.issues.some((i) => i.fieldPath === 'reinforcement.topMat.alongWidth' && i.code === 'MISSING_REQUIRED_FIELD'),
+    );
+  });
+
+  it('rejects top-mat stacks that collide with the bottom mat (spec §4: cover must be accommodated)', () => {
+    const colliding = structuredClone(VALID_INPUT) as Record<string, any>;
+    // 4 × Ø25 layers + 2 × 50 mm covers need 200 mm; the member provides 180 mm.
+    colliding['thicknessMm'] = 180;
+    colliding['topLevelMm'] = -150;
+    colliding['bottomLevelMm'] = -330;
+    colliding['reinforcement']['bottomMat']['alongLength'] = { barDiameterMm: 25, spacingMm: 150 };
+    colliding['reinforcement']['bottomMat']['alongWidth'] = { barDiameterMm: 25, spacingMm: 150 };
+    colliding['reinforcement']['topMat'] = {
+      topMatLowerDirection: 'alongLength',
+      alongLength: { barDiameterMm: 25, spacingMm: 150 },
+      alongWidth: { barDiameterMm: 25, spacingMm: 150 },
+    };
+    const result = ISOLATED_FOOTING_MODULE.validateInput(colliding, CES_RULE_PACK);
     assert.equal(result.status, 'invalid');
-    const issue = result.issues.find((i) => i.code === 'UNSUPPORTED_V1_CONFIGURATION');
-    assert.ok(issue);
-    assert.equal(issue!.fieldPath, 'reinforcement.topMat');
-    assert.match(issue!.message, /bottom mat only/);
+    const issue = result.issues.find((i) => i.code === 'MAT_STACK_INFEASIBLE');
+    assert.ok(issue, 'mat-to-mat collision must be reported');
+    assert.match(issue!.message, /cover cannot be accommodated|thickness is insufficient/i);
+    assert.equal(issue!.validationClass, 'geometric-consistency');
   });
 
   it('rejects bar diameters and steel grades outside the Ethiopian catalog / pinned RulePack', () => {
@@ -415,13 +451,13 @@ describe('@axumatic/module-isolated-footing (OD-004 module model, validation & d
     assert.deepEqual(bbs['rows'][0].bendAnglesDeg, [90, 90]);
   });
 
-  it('returns an invalid report with zero artifacts when generation receives an unsupported input', async () => {
-    const withTopMat = structuredClone(VALID_INPUT) as Record<string, any>;
-    withTopMat['reinforcement']['topMat'] = { alongLength: { barDiameterMm: 12, spacingMm: 200 } };
-    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(withTopMat as any, makeContext());
+  it('returns an invalid report with zero artifacts when generation receives an invalid input', async () => {
+    const columnOutside = structuredClone(VALID_INPUT) as Record<string, any>;
+    columnOutside['column']['positionXmm'] = 1200;
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(columnOutside as any, makeContext());
     assert.equal(generated.validation.status, 'invalid');
     assert.equal(generated.artifacts.length, 0);
-    assert.ok(generated.validation.issues.some((i) => i.code === 'UNSUPPORTED_V1_CONFIGURATION'));
+    assert.ok(generated.validation.issues.some((i) => i.code === 'COLUMN_OUTSIDE_PLAN'));
   });
 
   it('maintains strict package boundary purity (engineering core + platform contracts/application only)', async () => {
@@ -442,5 +478,215 @@ describe('@axumatic/module-isolated-footing (OD-004 module model, validation & d
         `module source must not reference adapter/persistence layer '${forbidden}'`,
       );
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Form & Detailing Workflow spec: optional top mat, starter bars, pedestal,
+// construction details and grid reference — engineer-approved inputs only.
+// ---------------------------------------------------------------------------
+describe('@axumatic/module-isolated-footing (Form Workflow: optional configurations)', () => {
+  function payloadOfKind(artifacts: readonly any[], kind: string): Record<string, any> {
+    const draft = artifacts.find((a) => a.kind === kind)!;
+    return JSON.parse(draft.payloadJson) as Record<string, any>;
+  }
+
+  it('generates top-mat bars with downturned hooks and X/Y direction integrity', async () => {
+    const raw = structuredClone(VALID_INPUT) as Record<string, any>;
+    raw['reinforcement']['topMat'] = {
+      topMatLowerDirection: 'alongWidth',
+      alongLength: { barDiameterMm: 16, spacingMm: 150, hookHeightMm: 100 },
+      alongWidth: { barDiameterMm: 12, spacingMm: 150 },
+    };
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(raw), makeContext());
+    assert.equal(generated.validation.status, 'valid');
+    assert.equal(generated.artifacts.length, 5);
+
+    const drawing = payloadOfKind(generated.artifacts, 'drawing-2d');
+    const layers = drawing['plan']['matLayers'] as Record<string, any>[];
+    assert.equal(layers.length, 4);
+    const topX = layers.find((l) => l['mat'] === 'top' && l['direction'] === 'alongLength')!;
+    const topY = layers.find((l) => l['mat'] === 'top' && l['direction'] === 'alongWidth')!;
+    assert.equal(topX['callout'], 'Ø16 @ 150 mm c/c');
+    assert.equal(topY['callout'], 'Ø12 @ 150 mm c/c');
+    // X-direction bars run parallel to X (span ±(L/2 − cover)) and distribute across Y.
+    assert.equal(topX['runStartMm'], -1150);
+    assert.equal(topX['runEndMm'], 1150);
+    assert.equal(topY['runStartMm'], -850);
+    assert.equal(topY['runEndMm'], 850);
+    // topMatLowerDirection 'alongWidth' => alongWidth bars occupy the LOWER (inner) top layer.
+    assert.equal(topY['layer'], 'lower');
+    assert.equal(topX['layer'], 'upper');
+
+    // Section A-A (cut ⊥ X): in-plane bars run along Y (= alongWidth); X bars pierce.
+    const sectionAA = (drawing['sections'] as Record<string, any>[]).find((s) => s['id'] === 'A-A')!;
+    assert.equal(sectionAA['inPlaneBars'][0]['direction'], 'alongWidth');
+    assert.equal(sectionAA['piercingBars'][0]['direction'], 'alongLength');
+
+    // Scene: top-mat hooks turn DOWN (toward the footing), bottom-mat hooks turn UP.
+    const scene = payloadOfKind(generated.artifacts, 'scene-3d');
+    const topHooked = (scene['rebarBars'] as Record<string, any>[]).find(
+      (b) => b['mat'] === 'top' && (b['centerlineMm'] as number[][]).length === 4,
+    )!;
+    assert.ok(topHooked['centerlineMm'][0][2] < topHooked['centerlineMm'][1][2], 'top hooks downturn');
+    const bottomHooked = (scene['rebarBars'] as Record<string, any>[]).find(
+      (b) => b['mat'] === 'bottom' && (b['centerlineMm'] as number[][]).length === 4,
+    );
+    if (bottomHooked) {
+      assert.ok(bottomHooked['centerlineMm'][0][2] > bottomHooked['centerlineMm'][1][2], 'bottom hooks upturn');
+    }
+  });
+
+  it('generates starter bars (rectangular-ring) with exact dowel geometry and BBS rows', async () => {
+    const raw = structuredClone(VALID_INPUT) as Record<string, any>;
+    raw['starterBars'] = {
+      barDiameterMm: 16,
+      quantity: 8,
+      arrangement: 'rectangular-ring',
+      offsetFromColumnFaceMm: 40,
+      projectionAboveSupportMm: 400,
+      embedmentIntoFootingMm: 300,
+      shape: 'straight',
+      connectionNote: 'Lap with column bars per engineer detail.',
+    };
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(raw), makeContext());
+    assert.equal(generated.validation.status, 'valid');
+
+    const drawing = payloadOfKind(generated.artifacts, 'drawing-2d');
+    const starter = drawing['plan']['starterBars'];
+    assert.equal(starter['quantity'], 8);
+    assert.equal(starter['callout'], '8 Ø16 starter bars');
+    assert.equal((starter['positionsMm'] as number[][]).length, 8);
+    assert.match(starter['arrangementConvention'], /rectangular-ring/);
+    assert.match(starter['connectionNote'], /Lap with column bars/);
+    // Offset rectangle through centrelines: 400/2 − 40 = 160 mm half-size around the column.
+    for (const [x, y] of starter['positionsMm'] as number[][]) {
+      assert.ok(Math.abs(x) <= 160 + 1e-6 && Math.abs(y) <= 160 + 1e-6, `dowel (${x}, ${y}) on offset rectangle`);
+    }
+
+    const sectionAA = (drawing['sections'] as Record<string, any>[]).find((s) => s['id'] === 'A-A')!;
+    assert.equal((sectionAA['dowels'] as unknown[]).length, 8);
+    assert.equal(sectionAA['dowels'][0]['zFromMm'], 100); // 400 − 300 embedment
+    assert.equal(sectionAA['dowels'][0]['zToMm'], 800); // 400 + 400 projection
+
+    const scene = payloadOfKind(generated.artifacts, 'scene-3d');
+    const dowels = (scene['rebarBars'] as Record<string, any>[]).filter((b) => b['role'] === 'starter-bar');
+    assert.equal(dowels.length, 8);
+    assert.ok(dowels.every((d) => (d['centerlineMm'] as number[][]).length === 2));
+
+    // BBS row: straight dowel cut length = embedment + projection = 700 mm exactly.
+    const bbs = payloadOfKind(generated.artifacts, 'bar-bending-schedule');
+    const dowelRow = (bbs['rows'] as Record<string, any>[]).find((r) =>
+      String(r['shapeDescription']).includes('dowel'),
+    )!;
+    assert.equal(dowelRow['quantity'], 8);
+    assert.equal(dowelRow['cutLengthMm'], 700);
+  });
+
+  it('represents the optional pedestal in plan, sections and the 3D scene only when specified', async () => {
+    const raw = structuredClone(VALID_INPUT) as Record<string, any>;
+    raw['pedestal'] = { lengthMm: 900, widthMm: 900, heightMm: 300 };
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(raw), makeContext());
+    assert.equal(generated.validation.status, 'valid');
+
+    const drawing = payloadOfKind(generated.artifacts, 'drawing-2d');
+    assert.equal(drawing['plan']['pedestal']['heightMm'], 300);
+    assert.deepEqual(drawing['plan']['pedestal']['outlineMm'][0], [-450, -450]);
+    const sectionAA = (drawing['sections'] as Record<string, any>[]).find((s) => s['id'] === 'A-A')!;
+    assert.equal(sectionAA['pedestalProfileMm']['widthMm'], 900);
+    assert.equal(sectionAA['pedestalProfileMm']['heightMm'], 300);
+
+    const scene = payloadOfKind(generated.artifacts, 'scene-3d');
+    const roles = (scene['solids'] as Record<string, any>[]).map((s) => s['role']);
+    assert.ok(roles.includes('pedestal'));
+    const columnSolid = (scene['solids'] as Record<string, any>[]).find((s) => s['role'] === 'column')!;
+    assert.equal(columnSolid['cornersMm'][0][2], 700, 'column stub rises above the pedestal (400 + 300)');
+  });
+
+  it('validates pedestal geometry against the footing and column (spec §8 messages)', () => {
+    const oversized = structuredClone(VALID_INPUT) as Record<string, any>;
+    oversized['pedestal'] = { lengthMm: 900, widthMm: 2000, heightMm: 300 };
+    const outside = ISOLATED_FOOTING_MODULE.validateInput(oversized, CES_RULE_PACK);
+    assert.equal(outside.status, 'invalid');
+    const outsideIssue = outside.issues.find((i) => i.code === 'PEDESTAL_OUTSIDE_PLAN')!;
+    assert.match(outsideIssue.message, /Pedestal dimensions exceed the available footing geometry/);
+
+    const tooSmall = structuredClone(VALID_INPUT) as Record<string, any>;
+    tooSmall['pedestal'] = { lengthMm: 300, widthMm: 300, heightMm: 300 };
+    const columnIssue = ISOLATED_FOOTING_MODULE.validateInput(tooSmall, CES_RULE_PACK);
+    assert.equal(columnIssue.status, 'invalid');
+    const boundary = columnIssue.issues.find((i) => i.code === 'COLUMN_OUTSIDE_PEDESTAL')!;
+    assert.match(boundary.message, /Column extends beyond the pedestal boundary/);
+  });
+
+  it('represents blinding and ground level only when specified (§5)', async () => {
+    const raw = structuredClone(VALID_INPUT) as Record<string, any>;
+    raw['constructionDetails'] = {
+      groundLevelMm: -300,
+      blinding: { thicknessMm: 50, extensionMm: 100 },
+    };
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(raw), makeContext());
+    assert.equal(generated.validation.status, 'valid');
+
+    const drawing = payloadOfKind(generated.artifacts, 'drawing-2d');
+    assert.deepEqual(drawing['plan']['blinding']['outlineMm'][0], [-1300, -1000]);
+    assert.equal(drawing['plan']['groundLevelMm'], -300);
+    const sectionAA = (drawing['sections'] as Record<string, any>[]).find((s) => s['id'] === 'A-A')!;
+    assert.equal(sectionAA['groundLevelZMm'], 250); // −300 − (−550) above the footing bottom face
+    assert.equal(sectionAA['blindingProfileMm'][0][1], -50);
+    assert.ok(String(drawing['plan']['notes'].join(' ')).includes('Blinding (plain concrete)'));
+    assert.ok(String(drawing['plan']['notes'].join(' ')).includes('no material grade assumed'));
+
+    const scene = payloadOfKind(generated.artifacts, 'scene-3d');
+    assert.ok((scene['solids'] as Record<string, any>[]).some((s) => s['role'] === 'blinding'));
+
+    // Absent features must not appear.
+    const plain = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(VALID_INPUT), makeContext());
+    const plainDrawing = payloadOfKind(plain.artifacts, 'drawing-2d');
+    assert.equal(plainDrawing['plan']['blinding'], undefined);
+    assert.equal(plainDrawing['plan']['groundLevelMm'], undefined);
+    assert.equal((plainDrawing['sections'] as Record<string, any>[])[0]['dowels'], undefined);
+  });
+
+  it('labels the plan with the grid reference and validates starter bars against cover and bounds (§8)', async () => {
+    const raw = structuredClone(VALID_INPUT) as Record<string, any>;
+    raw['gridReference'] = 'A/1';
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(raw), makeContext());
+    const drawing = payloadOfKind(generated.artifacts, 'drawing-2d');
+    assert.equal(drawing['plan']['gridReference'], 'A/1');
+
+    const deepEmbedment = structuredClone(VALID_INPUT) as Record<string, any>;
+    deepEmbedment['starterBars'] = {
+      barDiameterMm: 16,
+      quantity: 4,
+      arrangement: 'explicit-positions',
+      positions: [
+        [-200, -200],
+        [200, -200],
+        [200, 200],
+        [-200, 200],
+      ],
+      projectionAboveSupportMm: 400,
+      embedmentIntoFootingMm: 380,
+      shape: 'straight',
+    };
+    const result = ISOLATED_FOOTING_MODULE.validateInput(deepEmbedment, CES_RULE_PACK);
+    assert.equal(result.status, 'invalid');
+    const issue = result.issues.find((i) => i.code === 'STARTER_BARS_NOT_ACCOMMODATED')!;
+    assert.match(issue.message, /cover cannot be accommodated/);
+
+    const outside = structuredClone(VALID_INPUT) as Record<string, any>;
+    outside['starterBars'] = {
+      barDiameterMm: 16,
+      quantity: 1,
+      arrangement: 'explicit-positions',
+      positions: [[1500, 0]],
+      projectionAboveSupportMm: 400,
+      embedmentIntoFootingMm: 300,
+      shape: 'straight',
+    };
+    const outsideResult = ISOLATED_FOOTING_MODULE.validateInput(outside, CES_RULE_PACK);
+    assert.equal(outsideResult.status, 'invalid');
+    assert.ok(outsideResult.issues.some((i) => i.code === 'STARTER_BARS_OUTSIDE_PLAN'));
   });
 });

@@ -14,6 +14,7 @@ import {
 } from '@axumatic/engineering-units';
 import type {
   ModelingCreateResult,
+  ModelingPreviewResult,
   ModelingElementSummary,
   ModelingIssueDto,
   ModelingSlotSummary,
@@ -2110,66 +2111,59 @@ interface FootingFormState {
   [key: string]: string;
 }
 
-const FOOTING_FORM_FIELDS: readonly {
-  key: string;
-  label: string;
-  unit?: string;
-  options?: readonly string[];
-}[] = [
-  { key: 'footingMark', label: 'Footing mark' },
-  { key: 'description', label: 'Description' },
-  { key: 'planLengthMm', label: 'Plan length', unit: 'mm' },
-  { key: 'planWidthMm', label: 'Plan width', unit: 'mm' },
-  { key: 'thicknessMm', label: 'Thickness', unit: 'mm' },
-  { key: 'topLevelMm', label: 'Top level', unit: 'mm' },
-  { key: 'bottomLevelMm', label: 'Bottom level', unit: 'mm' },
-  { key: 'column.lengthMm', label: 'Column length', unit: 'mm' },
-  { key: 'column.widthMm', label: 'Column width', unit: 'mm' },
-  { key: 'column.pedestalHeightMm', label: 'Pedestal height', unit: 'mm' },
-  { key: 'reinforcement.coverBottomMm', label: 'Cover bottom', unit: 'mm' },
-  { key: 'reinforcement.coverTopMm', label: 'Cover top', unit: 'mm' },
-  { key: 'reinforcement.coverSideMm', label: 'Cover side', unit: 'mm' },
-  {
-    key: 'reinforcement.bottomMat.alongLength.barDiameterMm',
-    label: 'Main bars Ø (along length)',
-    unit: 'mm',
-    options: ['10', '12', '14', '16', '20', '25'],
-  },
-  { key: 'reinforcement.bottomMat.alongLength.spacingMm', label: 'Main bars spacing', unit: 'mm' },
-  {
-    key: 'reinforcement.bottomMat.alongWidth.barDiameterMm',
-    label: 'Distribution bars Ø',
-    unit: 'mm',
-    options: ['10', '12', '14', '16', '20', '25'],
-  },
-  { key: 'reinforcement.bottomMat.alongWidth.spacingMm', label: 'Distribution spacing', unit: 'mm' },
-  {
-    key: 'innerMandrelDiameterMm',
-    label: 'Inner mandrel Ø',
-    unit: 'mm',
-    options: ['48', '56', '64', '80', '112', '140', '175'],
-  },
-];
+const BAR_DIAMETER_OPTIONS = ['10', '12', '14', '16', '20', '25'] as const;
+const MANDREL_OPTIONS = ['48', '56', '64', '80', '112', '140', '175'] as const;
 
+/**
+ * Form defaults = valid F1 example (spec §3). Numeric values stay strings in
+ * form state; the payload builder derives BOF = TOF − thickness (§3B) and never
+ * mutates the engineer's entries (ENG-002).
+ */
 const FOOTING_FORM_DEFAULTS: FootingFormState = {
   footingMark: 'F1',
   description: 'Isolated pad footing under grid A/1',
+  gridReference: 'A/1',
   planLengthMm: '2400',
   planWidthMm: '1800',
   thicknessMm: '400',
   topLevelMm: '-150',
-  bottomLevelMm: '-550',
   'column.lengthMm': '400',
   'column.widthMm': '400',
+  'column.positionXmm': '0',
+  'column.positionYmm': '0',
   'column.pedestalHeightMm': '300',
+  'pedestal.lengthMm': '900',
+  'pedestal.widthMm': '900',
+  'pedestal.heightMm': '300',
   'reinforcement.coverBottomMm': '50',
-  'reinforcement.coverTopMm': '50',
   'reinforcement.coverSideMm': '50',
+  'reinforcement.coverTopMm': '50',
+  'reinforcement.bottomMatLowerDirection': 'alongLength',
   'reinforcement.bottomMat.alongLength.barDiameterMm': '16',
   'reinforcement.bottomMat.alongLength.spacingMm': '150',
   'reinforcement.bottomMat.alongWidth.barDiameterMm': '12',
   'reinforcement.bottomMat.alongWidth.spacingMm': '150',
+  'reinforcement.topMat.topMatLowerDirection': 'alongLength',
+  'reinforcement.topMat.alongLength.barDiameterMm': '12',
+  'reinforcement.topMat.alongLength.spacingMm': '150',
+  'reinforcement.topMat.alongWidth.barDiameterMm': '12',
+  'reinforcement.topMat.alongWidth.spacingMm': '150',
+  'starterBars.barDiameterMm': '16',
+  'starterBars.quantity': '8',
+  'starterBars.arrangement': 'rectangular-ring',
+  'starterBars.offsetFromColumnFaceMm': '40',
+  'starterBars.positionsText': '-200,-200\n200,-200\n200,200\n-200,200',
+  'starterBars.projectionAboveSupportMm': '400',
+  'starterBars.embedmentIntoFootingMm': '300',
+  'starterBars.shape': 'straight',
+  'starterBars.bottomHookLengthMm': '200',
+  'starterBars.connectionNote': '',
+  'constructionDetails.groundLevelMm': '-300',
+  'constructionDetails.blinding.thicknessMm': '50',
+  'constructionDetails.blinding.extensionMm': '100',
   innerMandrelDiameterMm: '64',
+  concreteGradeId: 'C25',
+  steelGradeId: 'B500BWR',
 };
 
 function setFormValue(target: Record<string, unknown>, path: string, value: unknown): void {
@@ -2182,6 +2176,134 @@ function setFormValue(target: Record<string, unknown>, path: string, value: unkn
   cursor[segments[segments.length - 1]!] = value;
 }
 
+function parseStarterPositions(text: string): { positions: [number, number][]; error: string | null } {
+  const positions: [number, number][] = [];
+  for (const [lineIndex, line] of text.split('\n').entries()) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/[,\s]+/).filter(Boolean);
+    if (parts.length !== 2 || parts.some((p) => !Number.isFinite(Number(p)))) {
+      return { positions, error: `Line ${lineIndex + 1}: expected "x,y" in mm (e.g. -200,-200).` };
+    }
+    positions.push([Number(parts[0]), Number(parts[1])]);
+  }
+  return { positions, error: null };
+}
+
+/**
+ * Builds the raw module input from form state. BOF is DERIVED (spec §3B):
+ * bottomLevelMm = topLevelMm − thicknessMm, sent for provenance but never an
+ * editable field. Optional blocks appear only when their switch is enabled —
+ * never partially, never silently approximated.
+ */
+function buildFootingInput(
+  values: FootingFormState,
+  toggles: {
+    readonly includePedestal: boolean;
+    readonly includeTopMat: boolean;
+    readonly includeStarterBars: boolean;
+    readonly includeBlinding: boolean;
+    readonly includeGroundLevel: boolean;
+  },
+): Record<string, unknown> {
+  const num = (key: string): number => Number(values[key] ?? 0);
+  const tof = num('topLevelMm');
+  const thickness = num('thicknessMm');
+  const input: Record<string, unknown> = {
+    footingMark: (values['footingMark'] ?? '').trim(),
+    description: values['description'] ?? '',
+    gridReference: values['gridReference'] ?? '',
+    planLengthMm: num('planLengthMm'),
+    planWidthMm: num('planWidthMm'),
+    thicknessMm: thickness,
+    topLevelMm: tof,
+    bottomLevelMm: tof - thickness,
+    orientationDeg: 0,
+    column: {
+      lengthMm: num('column.lengthMm'),
+      widthMm: num('column.widthMm'),
+      positionXmm: num('column.positionXmm'),
+      positionYmm: num('column.positionYmm'),
+      pedestalHeightMm: num('column.pedestalHeightMm'),
+    },
+    concreteGradeId: values['concreteGradeId'] ?? '',
+    steelGradeId: values['steelGradeId'] ?? '',
+    reinforcement: {
+      coverBottomMm: num('reinforcement.coverBottomMm'),
+      coverTopMm: num('reinforcement.coverTopMm'),
+      coverSideMm: num('reinforcement.coverSideMm'),
+      bottomMatLowerDirection: values['reinforcement.bottomMatLowerDirection'] || 'alongLength',
+      bottomMat: {
+        alongLength: {
+          barDiameterMm: num('reinforcement.bottomMat.alongLength.barDiameterMm'),
+          spacingMm: num('reinforcement.bottomMat.alongLength.spacingMm'),
+        },
+        alongWidth: {
+          barDiameterMm: num('reinforcement.bottomMat.alongWidth.barDiameterMm'),
+          spacingMm: num('reinforcement.bottomMat.alongWidth.spacingMm'),
+        },
+      },
+    },
+    innerMandrelDiameterMm: num('innerMandrelDiameterMm'),
+  };
+  if (toggles.includePedestal) {
+    input['pedestal'] = {
+      lengthMm: num('pedestal.lengthMm'),
+      widthMm: num('pedestal.widthMm'),
+      heightMm: num('pedestal.heightMm'),
+    };
+  }
+  if (toggles.includeTopMat) {
+    (input['reinforcement'] as Record<string, unknown>)['topMat'] = {
+      topMatLowerDirection: values['reinforcement.topMat.topMatLowerDirection'] || 'alongLength',
+      alongLength: {
+        barDiameterMm: num('reinforcement.topMat.alongLength.barDiameterMm'),
+        spacingMm: num('reinforcement.topMat.alongLength.spacingMm'),
+      },
+      alongWidth: {
+        barDiameterMm: num('reinforcement.topMat.alongWidth.barDiameterMm'),
+        spacingMm: num('reinforcement.topMat.alongWidth.spacingMm'),
+      },
+    };
+  }
+  if (toggles.includeStarterBars) {
+    const parsed = parseStarterPositions(values['starterBars.positionsText'] ?? '');
+    const arrangement = values['starterBars.arrangement'] === 'explicit-positions' ? 'explicit-positions' : 'rectangular-ring';
+    const shape = values['starterBars.shape'] === 'bent-90-bottom' ? 'bent-90-bottom' : 'straight';
+    input['starterBars'] = {
+      barDiameterMm: num('starterBars.barDiameterMm'),
+      quantity: num('starterBars.quantity'),
+      arrangement,
+      ...(arrangement === 'rectangular-ring'
+        ? { offsetFromColumnFaceMm: num('starterBars.offsetFromColumnFaceMm') }
+        : { positions: parsed.positions }),
+      projectionAboveSupportMm: num('starterBars.projectionAboveSupportMm'),
+      embedmentIntoFootingMm: num('starterBars.embedmentIntoFootingMm'),
+      shape,
+      ...(shape === 'bent-90-bottom' ? { bottomHookLengthMm: num('starterBars.bottomHookLengthMm') } : {}),
+      connectionNote: values['starterBars.connectionNote'] ?? '',
+    };
+  }
+  const construction: Record<string, unknown> = {};
+  if (toggles.includeGroundLevel) {
+    construction['groundLevelMm'] = num('constructionDetails.groundLevelMm');
+  }
+  if (toggles.includeBlinding) {
+    construction['blinding'] = {
+      thicknessMm: num('constructionDetails.blinding.thicknessMm'),
+      extensionMm: num('constructionDetails.blinding.extensionMm'),
+    };
+  }
+  if (Object.keys(construction).length > 0) {
+    input['constructionDetails'] = construction;
+  }
+  return input;
+}
+
+function formatBarCallout(diameter: number, spacing: number): string {
+  return `Ø${diameter} @ ${spacing} mm c/c`;
+}
+
 function FootingFormModal({
   onCancel,
   onCreated,
@@ -2192,25 +2314,64 @@ function FootingFormModal({
   const [values, setValues] = useState<FootingFormState>({ ...FOOTING_FORM_DEFAULTS });
   const [issues, setIssues] = useState<readonly ModelingIssueDto[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [livePreview, setLivePreview] = useState(true);
+  const [previewTab, setPreviewTab] = useState<'plan' | 'section-aa' | 'section-bb' | '3d'>('plan');
+  const [includePedestal, setIncludePedestal] = useState(false);
+  const [includeTopMat, setIncludeTopMat] = useState(false);
+  const [includeStarterBars, setIncludeStarterBars] = useState(false);
+  const [includeBlinding, setIncludeBlinding] = useState(false);
+  const [includeGroundLevel, setIncludeGroundLevel] = useState(false);
+  const [constructionOpen, setConstructionOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [preview, setPreview] = useState<ModelingPreviewResult | null>(null);
+  const previewTokenRef = useRef(0);
+
+  const toggles = { includePedestal, includeTopMat, includeStarterBars, includeBlinding, includeGroundLevel };
+  const setValue = (key: string, value: string) =>
+    setValues((prev) => ({ ...prev, [key]: value }));
+
+  const derivedBof = Number(values['topLevelMm'] ?? 0) - Number(values['thicknessMm'] ?? 0);
+  const starterPositionsCheck =
+    includeStarterBars && values['starterBars.arrangement'] === 'explicit-positions'
+      ? parseStarterPositions(values['starterBars.positionsText'] ?? '')
+      : null;
+
+  // Live preview (spec §7 + user requirement): debounced run of the REAL module
+  // pipeline (validate + geometry + payloads) — what generation would produce.
+  useEffect(() => {
+    if (!livePreview) return undefined;
+    const token = (previewTokenRef.current += 1);
+    const handle = window.setTimeout(() => {
+      void window.axumatic.modelingPreviewFooting(buildFootingInput(values, toggles)).then((result) => {
+        if (previewTokenRef.current === token) setPreview(result);
+      });
+    }, 350);
+    return () => window.clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, livePreview, includePedestal, includeTopMat, includeStarterBars, includeBlinding, includeGroundLevel]);
+
+  const issueByField = new Map<string, ModelingIssueDto>();
+  for (const issue of issues.length > 0 ? issues : (preview?.issues ?? [])) {
+    if (issue.fieldPath && !issueByField.has(issue.fieldPath)) issueByField.set(issue.fieldPath, issue);
+  }
+  const fieldClass = (path: string) => (issueByField.has(path) ? 'form-field field-invalid' : 'form-field');
+
+  const drawing = preview?.payloads['drawing-2d'] as never;
+  const sheetModel = useMemo(
+    () => (drawing ? buildFootingSheetViewModel(drawing, values['footingMark'] || 'F1') : null),
+    [drawing, values['footingMark']],
+  );
+
+  const previewIssues = (issues.length > 0 ? issues : (preview?.issues ?? [])).filter(
+    (issue) => issue.severity !== 'advisory',
+  );
+  const previewValid = preview?.status === 'valid' && previewIssues.length === 0;
 
   const submit = async () => {
     setSubmitting(true);
     setIssues([]);
     try {
-      const input: Record<string, unknown> = {
-        orientationDeg: 0,
-        column: { positionXmm: 0, positionYmm: 0 },
-        concreteGradeId: 'C25',
-        steelGradeId: 'B500BWR',
-        reinforcement: { bottomMatLowerDirection: 'alongLength' },
-      };
-      for (const field of FOOTING_FORM_FIELDS) {
-        const raw = values[field.key] ?? '';
-        const value = field.options || field.key === 'footingMark' || field.key === 'description'
-          ? raw
-          : Number(raw);
-        setFormValue(input, field.key, value);
-      }
+      const input = buildFootingInput(values, toggles);
       const result: ModelingCreateResult = await window.axumatic.modelingCreateFooting(input);
       if (result.ok && result.element) {
         onCreated(result.element);
@@ -2233,15 +2394,770 @@ function FootingFormModal({
       <section className="dialog footing-dialog" role="dialog" aria-modal="true" aria-labelledby="footing-form-title">
         <header className="dialog-title">
           <h2 id="footing-form-title">New Isolated Footing</h2>
+          <span className="dialog-subtitle">Reinforced concrete pad · Foundation module</span>
           <button type="button" className="dialog-close" onClick={onCancel} aria-label="Close">
             ×
           </button>
         </header>
         <p className="dialog-note">
-          Engineer-approved input only — derived values and artifacts are generated separately and
-          never overwrite these parameters (ENG-002). Phase 1 supports rectangular/square pads with
-          a bottom rebar mat.
+          ENGINEER-APPROVED INPUTS · Derived results never overwrite these parameters (ENG-002).
+          Axumatic generates geometry and drawings from your approved values — it does not perform
+          structural design or certify adequacy.
         </p>
+        <div className="footing-form-body">
+          <div className="footing-form-scroll">
+            <fieldset className="form-section">
+              <legend>01 · IDENTIFICATION</legend>
+              <div className="form-grid">
+                <label className={fieldClass('footingMark')}>
+                  <span>Footing mark *</span>
+                  <input
+                    type="text"
+                    value={values['footingMark'] ?? ''}
+                    onChange={(e) => setValue('footingMark', e.target.value)}
+                    placeholder="e.g. F1"
+                  />
+                </label>
+                <label className={fieldClass('gridReference')}>
+                  <span>Grid reference <em>(optional)</em></span>
+                  <input
+                    type="text"
+                    value={values['gridReference'] ?? ''}
+                    onChange={(e) => setValue('gridReference', e.target.value)}
+                    placeholder="e.g. A/1"
+                  />
+                </label>
+                <label className={`${fieldClass('description')} span-2`}>
+                  <span>Description <em>(optional)</em></span>
+                  <input
+                    type="text"
+                    value={values['description'] ?? ''}
+                    onChange={(e) => setValue('description', e.target.value)}
+                    placeholder="e.g. Isolated pad footing under grid A/1"
+                  />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>02 · FOOTING GEOMETRY</legend>
+              <div className="form-grid">
+                <label className={fieldClass('planLengthMm')}>
+                  <span>Footing dimension X *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['planLengthMm'] ?? ''}
+                      onChange={(e) => setValue('planLengthMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('planWidthMm')}>
+                  <span>Footing dimension Y *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['planWidthMm'] ?? ''}
+                      onChange={(e) => setValue('planWidthMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('thicknessMm')}>
+                  <span>Footing thickness *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['thicknessMm'] ?? ''}
+                      onChange={(e) => setValue('thicknessMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('topLevelMm')}>
+                  <span>Top of footing elevation (TOF) *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['topLevelMm'] ?? ''}
+                      onChange={(e) => setValue('topLevelMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <div className="form-field derived-field">
+                  <span>Bottom of footing elevation (BOF) <em>derived</em></span>
+                  <span className="unit-input">
+                    <input type="number" value={derivedBof} readOnly tabIndex={-1} aria-readonly="true" />
+                    <em>mm</em>
+                  </span>
+                  <small>BOF = TOF − thickness = {values['topLevelMm']} − {values['thicknessMm']}</small>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>03 · COLUMN / SUPPORT</legend>
+              <div className="form-grid">
+                <label className={fieldClass('column.lengthMm')}>
+                  <span>Column dimension X *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['column.lengthMm'] ?? ''}
+                      onChange={(e) => setValue('column.lengthMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('column.widthMm')}>
+                  <span>Column dimension Y *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['column.widthMm'] ?? ''}
+                      onChange={(e) => setValue('column.widthMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('column.positionXmm')}>
+                  <span>Column offset X <em>(0 = centred)</em></span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['column.positionXmm'] ?? ''}
+                      onChange={(e) => setValue('column.positionXmm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('column.positionYmm')}>
+                  <span>Column offset Y <em>(0 = centred)</em></span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['column.positionYmm'] ?? ''}
+                      onChange={(e) => setValue('column.positionYmm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('column.pedestalHeightMm')}>
+                  <span>Column stub height above support</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['column.pedestalHeightMm'] ?? ''}
+                      onChange={(e) => setValue('column.pedestalHeightMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+              </div>
+              <label className="switch-row">
+                <input
+                  type="checkbox"
+                  checked={includePedestal}
+                  onChange={(e) => setIncludePedestal(e.target.checked)}
+                />
+                <span>Include pedestal</span>
+              </label>
+              {includePedestal ? (
+                <div className="form-grid">
+                  <label className={fieldClass('pedestal.lengthMm')}>
+                    <span>Pedestal dimension X *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['pedestal.lengthMm'] ?? ''}
+                        onChange={(e) => setValue('pedestal.lengthMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                  <label className={fieldClass('pedestal.widthMm')}>
+                    <span>Pedestal dimension Y *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['pedestal.widthMm'] ?? ''}
+                        onChange={(e) => setValue('pedestal.widthMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                  <label className={fieldClass('pedestal.heightMm')}>
+                    <span>Pedestal height *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['pedestal.heightMm'] ?? ''}
+                        onChange={(e) => setValue('pedestal.heightMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                </div>
+              ) : null}
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>04 · BOTTOM REINFORCEMENT</legend>
+              <div className="form-grid">
+                <label className={fieldClass('reinforcement.bottomMat.alongLength.barDiameterMm')}>
+                  <span>Bottom bars X — diameter *</span>
+                  <select
+                    value={values['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '16'}
+                    onChange={(e) => setValue('reinforcement.bottomMat.alongLength.barDiameterMm', e.target.value)}
+                  >
+                    {BAR_DIAMETER_OPTIONS.map((d) => (
+                      <option key={d} value={d}>Ø{d}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongLength.spacingMm')}>
+                  <span>Bottom bars X — spacing *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['reinforcement.bottomMat.alongLength.spacingMm'] ?? ''}
+                      onChange={(e) => setValue('reinforcement.bottomMat.alongLength.spacingMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                  <small className="notation-chip">
+                    {formatBarCallout(
+                      Number(values['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? 0),
+                      Number(values['reinforcement.bottomMat.alongLength.spacingMm'] ?? 0),
+                    )}
+                  </small>
+                </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongWidth.barDiameterMm')}>
+                  <span>Bottom bars Y — diameter *</span>
+                  <select
+                    value={values['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? '12'}
+                    onChange={(e) => setValue('reinforcement.bottomMat.alongWidth.barDiameterMm', e.target.value)}
+                  >
+                    {BAR_DIAMETER_OPTIONS.map((d) => (
+                      <option key={d} value={d}>Ø{d}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongWidth.spacingMm')}>
+                  <span>Bottom bars Y — spacing *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['reinforcement.bottomMat.alongWidth.spacingMm'] ?? ''}
+                      onChange={(e) => setValue('reinforcement.bottomMat.alongWidth.spacingMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                  <small className="notation-chip">
+                    {formatBarCallout(
+                      Number(values['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? 0),
+                      Number(values['reinforcement.bottomMat.alongWidth.spacingMm'] ?? 0),
+                    )}
+                  </small>
+                </label>
+              </div>
+              <p className="form-hint">
+                X-direction bars run parallel to the X axis and are distributed across the Y dimension;
+                Y-direction bars are distributed across X. The preview shows the exact axes.
+              </p>
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>05 · TOP REINFORCEMENT <em>(optional)</em></legend>
+              <label className="switch-row">
+                <input type="checkbox" checked={includeTopMat} onChange={(e) => setIncludeTopMat(e.target.checked)} />
+                <span>Include top reinforcement</span>
+              </label>
+              {includeTopMat ? (
+                <div className="form-grid">
+                  <label className={fieldClass('reinforcement.topMat.alongLength.barDiameterMm')}>
+                    <span>Top bars X — diameter *</span>
+                    <select
+                      value={values['reinforcement.topMat.alongLength.barDiameterMm'] ?? '12'}
+                      onChange={(e) => setValue('reinforcement.topMat.alongLength.barDiameterMm', e.target.value)}
+                    >
+                      {BAR_DIAMETER_OPTIONS.map((d) => (
+                        <option key={d} value={d}>Ø{d}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={fieldClass('reinforcement.topMat.alongLength.spacingMm')}>
+                    <span>Top bars X — spacing *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.topMat.alongLength.spacingMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.topMat.alongLength.spacingMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                  <label className={fieldClass('reinforcement.topMat.alongWidth.barDiameterMm')}>
+                    <span>Top bars Y — diameter *</span>
+                    <select
+                      value={values['reinforcement.topMat.alongWidth.barDiameterMm'] ?? '12'}
+                      onChange={(e) => setValue('reinforcement.topMat.alongWidth.barDiameterMm', e.target.value)}
+                    >
+                      {BAR_DIAMETER_OPTIONS.map((d) => (
+                        <option key={d} value={d}>Ø{d}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={fieldClass('reinforcement.topMat.alongWidth.spacingMm')}>
+                    <span>Top bars Y — spacing *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.topMat.alongWidth.spacingMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.topMat.alongWidth.spacingMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                  <label className={fieldClass('reinforcement.coverTopMm')}>
+                    <span>Top reinforcement cover *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.coverTopMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.coverTopMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                </div>
+              ) : null}
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>06 · COLUMN STARTER BARS / DOWELS <em>(optional)</em></legend>
+              <label className="switch-row">
+                <input
+                  type="checkbox"
+                  checked={includeStarterBars}
+                  onChange={(e) => setIncludeStarterBars(e.target.checked)}
+                />
+                <span>Include starter bars (column dowels)</span>
+              </label>
+              {includeStarterBars ? (
+                <>
+                  <div className="form-grid">
+                    <label className={fieldClass('starterBars.barDiameterMm')}>
+                      <span>Bar diameter *</span>
+                      <select
+                        value={values['starterBars.barDiameterMm'] ?? '16'}
+                        onChange={(e) => setValue('starterBars.barDiameterMm', e.target.value)}
+                      >
+                        {BAR_DIAMETER_OPTIONS.map((d) => (
+                          <option key={d} value={d}>Ø{d}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className={fieldClass('starterBars.quantity')}>
+                      <span>Bar quantity *</span>
+                      <input
+                        type="number"
+                        value={values['starterBars.quantity'] ?? ''}
+                        onChange={(e) => setValue('starterBars.quantity', e.target.value)}
+                      />
+                    </label>
+                    <label className={fieldClass('starterBars.arrangement')}>
+                      <span>Arrangement *</span>
+                      <select
+                        value={values['starterBars.arrangement'] ?? 'rectangular-ring'}
+                        onChange={(e) => setValue('starterBars.arrangement', e.target.value)}
+                      >
+                        <option value="rectangular-ring">Rectangular ring around the column</option>
+                        <option value="explicit-positions">Individual bar positions</option>
+                      </select>
+                    </label>
+                    {values['starterBars.arrangement'] === 'rectangular-ring' ? (
+                      <label className={fieldClass('starterBars.offsetFromColumnFaceMm')}>
+                        <span>Offset from column face *</span>
+                        <span className="unit-input">
+                          <input
+                            type="number"
+                            value={values['starterBars.offsetFromColumnFaceMm'] ?? ''}
+                            onChange={(e) => setValue('starterBars.offsetFromColumnFaceMm', e.target.value)}
+                          />
+                          <em>mm</em>
+                        </span>
+                        <small>Distance from each column face inward to the bar centreline.</small>
+                      </label>
+                    ) : (
+                      <label className={`${fieldClass('starterBars.positions')} span-2`}>
+                        <span>Bar positions (x,y from footing centre, one per line) *</span>
+                        <textarea
+                          rows={3}
+                          value={values['starterBars.positionsText'] ?? ''}
+                          onChange={(e) => setValue('starterBars.positionsText', e.target.value)}
+                          placeholder="-200,-200"
+                        />
+                        {starterPositionsCheck?.error ? (
+                          <small className="field-error-text">{starterPositionsCheck.error}</small>
+                        ) : null}
+                      </label>
+                    )}
+                    <label className={fieldClass('starterBars.projectionAboveSupportMm')}>
+                      <span>Projection above footing *</span>
+                      <span className="unit-input">
+                        <input
+                          type="number"
+                          value={values['starterBars.projectionAboveSupportMm'] ?? ''}
+                          onChange={(e) => setValue('starterBars.projectionAboveSupportMm', e.target.value)}
+                        />
+                        <em>mm</em>
+                      </span>
+                    </label>
+                    <label className={fieldClass('starterBars.embedmentIntoFootingMm')}>
+                      <span>Embedment into footing *</span>
+                      <span className="unit-input">
+                        <input
+                          type="number"
+                          value={values['starterBars.embedmentIntoFootingMm'] ?? ''}
+                          onChange={(e) => setValue('starterBars.embedmentIntoFootingMm', e.target.value)}
+                        />
+                        <em>mm</em>
+                      </span>
+                    </label>
+                    <label className={fieldClass('starterBars.shape')}>
+                      <span>Bar shape / anchorage *</span>
+                      <select
+                        value={values['starterBars.shape'] ?? 'straight'}
+                        onChange={(e) => setValue('starterBars.shape', e.target.value)}
+                      >
+                        <option value="straight">Straight</option>
+                        <option value="bent-90-bottom">Bent 90° at bottom</option>
+                      </select>
+                    </label>
+                    {values['starterBars.shape'] === 'bent-90-bottom' ? (
+                      <label className={fieldClass('starterBars.bottomHookLengthMm')}>
+                        <span>Bottom hook leg length * <em>(engineer-supplied)</em></span>
+                        <span className="unit-input">
+                          <input
+                            type="number"
+                            value={values['starterBars.bottomHookLengthMm'] ?? ''}
+                            onChange={(e) => setValue('starterBars.bottomHookLengthMm', e.target.value)}
+                          />
+                          <em>mm</em>
+                        </span>
+                      </label>
+                    ) : null}
+                    <label className={`${fieldClass('starterBars.connectionNote')} span-2`}>
+                      <span>Connection / embedment note into the column <em>(optional)</em></span>
+                      <input
+                        type="text"
+                        value={values['starterBars.connectionNote'] ?? ''}
+                        onChange={(e) => setValue('starterBars.connectionNote', e.target.value)}
+                        placeholder="e.g. Lap with column bars per engineer detail"
+                      />
+                    </label>
+                  </div>
+                  <p className="form-hint">
+                    All anchorage dimensions are engineer-supplied. Axumatic never derives development
+                    lengths, lap lengths or anchorage adequacy.
+                  </p>
+                </>
+              ) : null}
+            </fieldset>
+
+            <fieldset className="form-section">
+              <legend>07 · CONCRETE COVER &amp; MATERIALS</legend>
+              <div className="form-grid">
+                <label className={fieldClass('reinforcement.coverBottomMm')}>
+                  <span>Bottom cover *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['reinforcement.coverBottomMm'] ?? ''}
+                      onChange={(e) => setValue('reinforcement.coverBottomMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                  <small>Clear distance from the concrete surface to the nearest bar surface.</small>
+                </label>
+                <label className={fieldClass('reinforcement.coverSideMm')}>
+                  <span>Side / edge cover *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['reinforcement.coverSideMm'] ?? ''}
+                      onChange={(e) => setValue('reinforcement.coverSideMm', e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                </label>
+                <label className={fieldClass('concreteGradeId')}>
+                  <span>Concrete grade <em>(member override)</em></span>
+                  <select
+                    value={values['concreteGradeId'] ?? 'C25'}
+                    onChange={(e) => setValue('concreteGradeId', e.target.value)}
+                  >
+                    {['C20', 'C25', 'C30', 'C35', 'C40'].map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                  <small>Recorded on deliverables; no mix design is performed.</small>
+                </label>
+                <label className={fieldClass('steelGradeId')}>
+                  <span>Reinforcement grade <em>(member override)</em></span>
+                  <select
+                    value={values['steelGradeId'] ?? 'B500BWR'}
+                    onChange={(e) => setValue('steelGradeId', e.target.value)}
+                  >
+                    {['B500BWR', 'B500B', 'B400B'].map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="form-section collapsible">
+              <legend>
+                <button
+                  type="button"
+                  className="legend-toggle"
+                  onClick={() => setConstructionOpen((open) => !open)}
+                  aria-expanded={constructionOpen}
+                >
+                  {constructionOpen ? '▾' : '▸'} 08 · CONSTRUCTION DETAILS <em>(optional)</em>
+                </button>
+              </legend>
+              {constructionOpen ? (
+                <>
+                  <label className="switch-row">
+                    <input
+                      type="checkbox"
+                      checked={includeGroundLevel}
+                      onChange={(e) => setIncludeGroundLevel(e.target.checked)}
+                    />
+                    <span>Specify ground level</span>
+                  </label>
+                  {includeGroundLevel ? (
+                    <div className="form-grid">
+                      <label className={fieldClass('constructionDetails.groundLevelMm')}>
+                        <span>Ground level elevation</span>
+                        <span className="unit-input">
+                          <input
+                            type="number"
+                            value={values['constructionDetails.groundLevelMm'] ?? ''}
+                            onChange={(e) => setValue('constructionDetails.groundLevelMm', e.target.value)}
+                          />
+                          <em>mm</em>
+                        </span>
+                      </label>
+                    </div>
+                  ) : null}
+                  <label className="switch-row">
+                    <input
+                      type="checkbox"
+                      checked={includeBlinding}
+                      onChange={(e) => setIncludeBlinding(e.target.checked)}
+                    />
+                    <span>Include blinding (plain concrete)</span>
+                  </label>
+                  {includeBlinding ? (
+                    <div className="form-grid">
+                      <label className={fieldClass('constructionDetails.blinding.thicknessMm')}>
+                        <span>Blinding thickness *</span>
+                        <span className="unit-input">
+                          <input
+                            type="number"
+                            value={values['constructionDetails.blinding.thicknessMm'] ?? ''}
+                            onChange={(e) => setValue('constructionDetails.blinding.thicknessMm', e.target.value)}
+                          />
+                          <em>mm</em>
+                        </span>
+                      </label>
+                      <label className={fieldClass('constructionDetails.blinding.extensionMm')}>
+                        <span>Blinding extension beyond faces *</span>
+                        <span className="unit-input">
+                          <input
+                            type="number"
+                            value={values['constructionDetails.blinding.extensionMm'] ?? ''}
+                            onChange={(e) => setValue('constructionDetails.blinding.extensionMm', e.target.value)}
+                          />
+                          <em>mm</em>
+                        </span>
+                      </label>
+                    </div>
+                  ) : null}
+                  <p className="form-hint">Blinding is drawn and quantified as plain concrete — no material grade is assumed.</p>
+                </>
+              ) : null}
+            </fieldset>
+
+            <fieldset className="form-section collapsible">
+              <legend>
+                <button
+                  type="button"
+                  className="legend-toggle"
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                  aria-expanded={advancedOpen}
+                >
+                  {advancedOpen ? '▾' : '▸'} 09 · ADVANCED REINFORCEMENT DETAILING
+                </button>
+              </legend>
+              {advancedOpen ? (
+                <div className="form-grid">
+                  <label className={fieldClass('innerMandrelDiameterMm')}>
+                    <span>Inner mandrel diameter *</span>
+                    <select
+                      value={values['innerMandrelDiameterMm'] ?? '64'}
+                      onChange={(e) => setValue('innerMandrelDiameterMm', e.target.value)}
+                    >
+                      {MANDREL_OPTIONS.map((d) => (
+                        <option key={d} value={d}>Ø{d}</option>
+                      ))}
+                    </select>
+                    <small>Stated on schedules per ES ISO 3766:2003 Clause 6.2.</small>
+                  </label>
+                  <label className={fieldClass('reinforcement.bottomMatLowerDirection')}>
+                    <span>Bottom mat lower layer direction *</span>
+                    <select
+                      value={values['reinforcement.bottomMatLowerDirection'] ?? 'alongLength'}
+                      onChange={(e) => setValue('reinforcement.bottomMatLowerDirection', e.target.value)}
+                    >
+                      <option value="alongLength">X bars in the lower layer</option>
+                      <option value="alongWidth">Y bars in the lower layer</option>
+                    </select>
+                    <small>Layer order of the two perpendicular bottom layers.</small>
+                  </label>
+                  {includeTopMat ? (
+                    <label className={fieldClass('reinforcement.topMat.topMatLowerDirection')}>
+                      <span>Top mat lower layer direction *</span>
+                      <select
+                        value={values['reinforcement.topMat.topMatLowerDirection'] ?? 'alongLength'}
+                        onChange={(e) => setValue('reinforcement.topMat.topMatLowerDirection', e.target.value)}
+                      >
+                        <option value="alongLength">X bars in the lower top layer</option>
+                        <option value="alongWidth">Y bars in the lower top layer</option>
+                      </select>
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+            </fieldset>
+          </div>
+
+          <aside className="preview-panel">
+            <div className="preview-head">
+              <b>LIVE STRUCTURAL PREVIEW</b>
+              <label className="switch-row preview-toggle">
+                <input type="checkbox" checked={livePreview} onChange={(e) => setLivePreview(e.target.checked)} />
+                <span>Live preview</span>
+              </label>
+            </div>
+            {livePreview ? (
+              <>
+                <div className="preview-tabs">
+                  {(
+                    [
+                      ['plan', 'Plan'],
+                      ['section-aa', 'Section A-A'],
+                      ['section-bb', 'Section B-B'],
+                      ['3d', '3D'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`viewport-tab${previewTab === id ? ' active' : ''}`}
+                      onClick={() => setPreviewTab(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="preview-stage">
+                  {!preview ? (
+                    <div className="preview-placeholder">Computing preview…</div>
+                  ) : preview.status !== 'valid' ? (
+                    <div className="preview-placeholder">Resolve the input issues to see the preview.</div>
+                  ) : previewTab === '3d' ? (
+                    <Footing3DView scene={preview.payloads['scene-3d']} theme={document.documentElement.dataset['theme'] ?? 'dark'} />
+                  ) : sheetModel ? (
+                    (() => {
+                      const wanted =
+                        previewTab === 'plan' ? 'PLAN' : previewTab === 'section-aa' ? 'SECTION A-A' : 'SECTION B-B';
+                      const view = sheetModel.views.find((v) => v.id === wanted);
+                      return view ? <SheetSvgView view={view} /> : <div className="preview-placeholder">View not available.</div>;
+                    })()
+                  ) : (
+                    <div className="preview-placeholder">View not available.</div>
+                  )}
+                </div>
+                <div className="preview-summary-line">
+                  {values['planLengthMm']} × {values['planWidthMm']} × {values['thicknessMm']} mm
+                </div>
+                <div className="derived-quantities">
+                  <div className="derived-head">
+                    <b>DERIVED QUANTITIES</b>
+                    <span>READ ONLY</span>
+                  </div>
+                  <div className="derived-grid">
+                    <div>
+                      <span>Pad concrete</span>
+                      <b>{preview?.quantities ? `${(preview.quantities['padConcreteM3'] ?? 0).toFixed(2)} m³` : '—'}</b>
+                    </div>
+                    <div>
+                      <span>Plan area</span>
+                      <b>{preview?.quantities ? `${((preview.quantities['planAreaMm2'] ?? 0) / 1_000_000).toFixed(2)} m²` : '—'}</b>
+                    </div>
+                    {(() => {
+                      const layers = (drawing as { plan?: { matLayers?: Record<string, unknown>[] } } | undefined)?.plan
+                        ?.matLayers;
+                      const bottomX = layers?.find((l) => l['mat'] !== 'top' && l['direction'] === 'alongLength');
+                      const bottomY = layers?.find((l) => l['mat'] !== 'top' && l['direction'] === 'alongWidth');
+                      return (
+                        <>
+                          <div>
+                            <span>Main bars (X)</span>
+                            <b>{bottomX ? `${bottomX['count']} × Ø${bottomX['barDiameterMm']}` : '—'}</b>
+                          </div>
+                          <div>
+                            <span>Distribution (Y)</span>
+                            <b>{bottomY ? `${bottomY['count']} × Ø${bottomY['barDiameterMm']}` : '—'}</b>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+                <div className={`preview-checks ${previewValid ? 'ok' : preview ? 'review' : 'pending'}`}>
+                  <b>
+                    {previewValid
+                      ? 'INPUT CHECKS PASSED'
+                      : preview
+                        ? `REVIEW REQUIRED · ${previewIssues.length} ISSUE${previewIssues.length === 1 ? '' : 'S'}`
+                        : 'CHECKING INPUTS…'}
+                  </b>
+                  {previewIssues.length > 0 ? (
+                    <ul>
+                      {previewIssues.slice(0, 4).map((issue, index) => (
+                        <li key={`${issue.code}-${index}`}>
+                          <b>{issue.fieldPath ?? issue.code}</b> — {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : previewValid ? (
+                    <p>Levels consistent · geometry and reinforcement fit the concrete envelope.</p>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <div className="preview-placeholder">Preview paused — enable “Live preview” to recompute.</div>
+            )}
+          </aside>
+        </div>
         {issues.length > 0 ? (
           <ul className="issue-list">
             {issues.map((issue, index) => (
@@ -2252,41 +3168,16 @@ function FootingFormModal({
             ))}
           </ul>
         ) : null}
-        <div className="form-grid">
-          {FOOTING_FORM_FIELDS.map((field) => (
-            <label key={field.key} className="form-field">
-              <span>
-                {field.label}
-                {field.unit ? ` (${field.unit})` : ''}
-              </span>
-              {field.options ? (
-                <select
-                  value={values[field.key] ?? ''}
-                  onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
-                >
-                  {field.options.map((option) => (
-                    <option key={option} value={option}>
-                      {field.key.includes('barDiameterMm') ? `Ø${option}` : option}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={values[field.key] ?? ''}
-                  onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
-                />
-              )}
-            </label>
-          ))}
-        </div>
         <footer className="dialog-footer">
+          <span className={`footer-status ${previewValid ? 'ok' : ''}`}>
+            {previewValid ? '● All inputs valid' : previewIssues.length > 0 ? `● ${previewIssues.length} issue(s) to resolve` : '● Checking inputs…'}
+          </span>
           <span className="footer-fill" />
           <button type="button" className="button-secondary" onClick={onCancel}>
             Cancel
           </button>
           <button type="button" className="button-brand" onClick={() => void submit()} disabled={submitting}>
-            {submitting ? 'Validating…' : 'Create footing'}
+            {submitting ? 'Creating…' : 'Create footing'}
           </button>
         </footer>
       </section>
@@ -2539,6 +3430,22 @@ function ModelingPropertiesPanel({
         <b>Footing — {element.humanMark}</b>
         <span className="inspector-caret">⌄</span>
       </div>
+
+      {element.migrationFlags.length > 0 ? (
+        <section className="inspector-section migration-review">
+          <h3>
+            <span className="inspector-caret">▾</span> Migration review
+          </h3>
+          <ul>
+            {element.migrationFlags.map((flag) => (
+              <li key={flag.code}>
+                <b>{flag.code}</b> — {flag.message}
+              </li>
+            ))}
+          </ul>
+          <small>Stored values are preserved exactly (ENG-002). Nothing is auto-corrected.</small>
+        </section>
+      ) : null}
 
       <InspectorSection title="Geometry & Materials">
         <InspectorRow label="Type" value="Isolated" />

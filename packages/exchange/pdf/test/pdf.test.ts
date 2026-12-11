@@ -270,3 +270,159 @@ describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedule
     assert.equal(defaultDeliverablePdfFileName(provenance), 'F1-plan-rev2.pdf');
   });
 });
+
+
+describe('@axumatic/exchange-pdf optional feature coverage (spec §13: only enabled features are drawn)', () => {
+  it('renders grid reference, pedestal, blinding, ground level, starter dowels and top mat', async () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 1,
+      inputFingerprint: 'b'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-11T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const pdfBytes = await generateFootingDeliverablePdfBytes({
+      provenance,
+      preferences: createUnitAndDraftingPreferences(),
+      drawing: {
+        plan: {
+          outlineMm: [
+            [-1200, -900],
+            [1200, -900],
+            [1200, 900],
+            [-1200, 900],
+          ],
+          orientationDeg: 0,
+          thicknessMm: 400,
+          topLevelMm: -150,
+          bottomLevelMm: -550,
+          concreteGradeId: 'C25',
+          gridReference: 'A/1',
+          column: {
+            outlineMm: [
+              [-200, -200],
+              [200, -200],
+              [200, 200],
+              [-200, 200],
+            ],
+            pedestalHeightMm: 300,
+          },
+          pedestal: {
+            heightMm: 300,
+            centerMm: [0, 0],
+            outlineMm: [
+              [-450, -450],
+              [450, -450],
+              [450, 450],
+              [-450, 450],
+            ],
+          },
+          blinding: {
+            thicknessMm: 50,
+            extensionMm: 100,
+            outlineMm: [
+              [-1300, -1000],
+              [1300, -1000],
+              [1300, 1000],
+              [-1300, 1000],
+            ],
+          },
+          groundLevelMm: -300,
+          starterBars: {
+            barMark: 'S1',
+            barDiameterMm: 16,
+            quantity: 8,
+            shape: 'straight',
+            positionsMm: [
+              [-240, -240],
+              [0, -240],
+              [240, -240],
+              [240, 0],
+              [240, 240],
+              [0, 240],
+              [-240, 240],
+              [-240, 0],
+            ],
+            arrangementConvention: 'Starter ring convention (module constant STARTER_RING_CONVENTION).',
+            callout: '8× Ø16 Straight',
+          },
+          covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+          matLayers: [
+            {
+              direction: 'alongLength',
+              layer: 'lower',
+              mat: 'bottom',
+              barMark: '01',
+              barDiameterMm: 16,
+              hookHeightMm: 0,
+              count: 4,
+              positionsMm: [56, 600, 1200, 1744],
+              runStartMm: -1150,
+              runEndMm: 1150,
+            },
+            {
+              direction: 'alongLength',
+              layer: 'upper',
+              mat: 'top',
+              barMark: 'T1',
+              barDiameterMm: 12,
+              hookHeightMm: 0,
+              count: 4,
+              positionsMm: [56, 600, 1200, 1744],
+              runStartMm: -1150,
+              runEndMm: 1150,
+            },
+          ],
+          dimensions: [
+            { id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] },
+          ],
+          notes: ['Optional feature coverage fixture.'],
+        },
+        sections: [
+          {
+            id: 'A-A',
+            uAxis: 'y',
+            profileOutlineMm: [
+              [-900, 0],
+              [900, 0],
+              [900, 400],
+              [-900, 400],
+            ],
+            columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+            pedestalProfileMm: { centerUMm: 0, widthMm: 900, heightMm: 300 },
+            blindingProfileMm: [
+              [-1000, -50],
+              [1000, -50],
+              [1000, 0],
+              [-1000, 0],
+            ],
+            groundLevelZMm: 250,
+            groundLevelMm: -300,
+            inPlaneBars: [],
+            piercingBars: [
+              { barMark: '01', direction: 'alongLength', layer: 'lower', mat: 'bottom', barDiameterMm: 16, zCenterMm: 58, uPositionMm: -400 },
+            ],
+            dowels: [
+              { barMark: 'S1', barDiameterMm: 16, uPositionMm: -240, zFromMm: 300, zToMm: 700, hookUMm: 0 },
+              { barMark: 'S1', barDiameterMm: 16, uPositionMm: 240, zFromMm: 300, zToMm: 700, hookUMm: 0 },
+            ],
+            levels: { topLevelMm: -150, bottomLevelMm: -550 },
+          },
+        ],
+      },
+      bbsMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
+      scheduleRows: [],
+      bbsRows: [],
+      roundingNotes: [],
+    });
+    const textLayer = extractPdfTextLayer(pdfBytes);
+    assert.match(textLayer, /GRIDA\/1/);
+    assert.match(textLayer, /S1/);
+    assert.match(textLayer, /GL/);
+    assert.match(textLayer, /TOPT1|T1.*TOP|TOP/);
+    assert.match(textLayer, /SECTIONA-A/);
+  });
+});

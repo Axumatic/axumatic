@@ -365,6 +365,12 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('modeling:preview-footing', async (event, rawInput: unknown) => {
+    assertTrustedRenderer(event);
+    // Live form preview (Form Workflow §7): real pipeline, no persistence.
+    return ensureSession(sessionController).modeling.previewFooting(rawInput);
+  });
+
   ipcMain.handle('modeling:generate', async (event, objectId: unknown) => {
     assertTrustedRenderer(event);
     if (typeof objectId !== 'string' || !objectId.trim()) {

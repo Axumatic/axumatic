@@ -2,12 +2,17 @@
  * `@axumatic/module-isolated-footing` — Axumatic structural detailing module for isolated
  * (pad) footings (`OD-004`, Roadmap Phase 1 Step 4).
  *
- * V1 approved configuration (PR-003 supported cases):
+ * Approved configuration (V1 core + the Isolated-Footing Form & Detailing Workflow spec):
  * - Rectangular or square rigid pad footing on soil, engineer-entered plan/thickness/levels.
- * - Bottom reinforcement mat only, two orthogonal groups (`alongLength`, `alongWidth`),
- *   each straight or with 90° upturned end hooks; explicit inner mandrel diameter on input.
- * - Column above the footing is geometry only (no column design, no starter/dowel bars).
- * - `reinforcement.topMat` is rejected with a field-specific unsupported-configuration error.
+ * - Bottom reinforcement mat: two orthogonal groups (`alongLength` = X-direction bars running
+ *   parallel to the plan X axis and distributed across Y; `alongWidth` = Y-direction bars),
+ *   each straight or with 90° end hooks; explicit inner mandrel diameter on input.
+ * - Optional top mat (`reinforcement.topMat`) with its own lower-layer direction convention.
+ * - Optional starter bars / column dowels (`starterBars`) — engineer-supplied quantities and
+ *   anchorage dimensions only; no development/lap/anchorage design is ever performed.
+ * - Optional separate pedestal prism (`pedestal`), optional ground level and blinding
+ *   (`constructionDetails`, drawing/quantity representation only), optional `gridReference`.
+ * - Column above the support is geometry only (no column design).
  *
  * What this module computes (pure, deterministic, `ADR-0004` / `ADR-0005`):
  * - Bar positions across each group's distribution axis (uniform; central-band/outer-band
@@ -37,6 +42,7 @@ import {
   computeBarCutLengthMm,
   computeBottomMatLayerElevationsMm,
   computeCanonicalBarShapeKey,
+  computeTopMatLayerElevationsMm,
   distributeBarsUniformly,
   distributeRectangularFootingBands,
   point3,
@@ -93,8 +99,66 @@ export interface IsolatedFootingBarGroupInput {
   readonly count?: number;
   /** Additional clear offset at the distribution start edge beyond `coverSideMm` (`mm`, default `0`). */
   readonly startOffsetMm?: number;
-  /** Outer vertical leg height of 90° upturned end hooks (`mm`, `0` = straight bars). */
+  /** Outer vertical leg height of 90° end hooks (`mm`, `0` = straight bars). */
   readonly hookHeightMm?: number;
+}
+
+/**
+ * Optional pedestal prism between footing and column (Form & Detailing Workflow §3C).
+ * Position is the prism centre offset from the FOOTING centre; when omitted the pedestal
+ * aligns with the column centre. Dimensions are always engineer-supplied — never derived.
+ */
+export interface IsolatedFootingPedestalInput {
+  readonly lengthMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly positionXmm?: number;
+  readonly positionYmm?: number;
+}
+
+/**
+ * Optional starter bars / column dowels (§3D3). All anchorage dimensions are
+ * engineer-supplied; this module performs NO development-length, lap-length or
+ * anchorage-adequacy design (§12).
+ */
+export interface IsolatedFootingStarterBarsInput {
+  readonly barDiameterMm: number;
+  /** Total number of dowel bars (`>= 1`). */
+  readonly quantity: number;
+  readonly arrangement: 'rectangular-ring' | 'explicit-positions';
+  /** Rectangular-ring: clear offset from each column face to the bar centreline (`mm`, `>= 0`). */
+  readonly offsetFromColumnFaceMm?: number;
+  /** Explicit-positions: bar centreline offsets from the footing centre (`mm`). */
+  readonly positions?: readonly (readonly [number, number])[];
+  /** Vertical projection above the footing/support top face (`mm`, `> 0`). */
+  readonly projectionAboveSupportMm: number;
+  /** Vertical embedment into the footing (`mm`, `> 0`, must fit above bottom cover). */
+  readonly embedmentIntoFootingMm: number;
+  readonly shape: 'straight' | 'bent-90-bottom';
+  /** Bent-90-bottom: horizontal bottom leg length (`mm`, engineer-supplied). */
+  readonly bottomHookLengthMm?: number;
+  /** Free-text connection/embedment information into the supported column (presentation). */
+  readonly connectionNote?: string;
+}
+
+/** Optional construction-interface representation (§5) — drawing/quantity data only. */
+export interface IsolatedFootingConstructionDetailsInput {
+  /** Existing ground level elevation on the project datum (`mm`). */
+  readonly groundLevelMm?: number;
+  /** Plain blinding concrete under the footing — no material grade is assumed. */
+  readonly blinding?: {
+    readonly thicknessMm: number;
+    /** Blinding extends this far beyond every footing face (`mm`, `>= 0`). */
+    readonly extensionMm: number;
+  };
+}
+
+/** Top mat (§3D2): mirrored stacking convention with its own lower-layer direction. */
+export interface IsolatedFootingTopMatInput {
+  /** Which direction occupies the LOWER top-mat layer (the other stacks above it). */
+  readonly topMatLowerDirection: 'alongLength' | 'alongWidth';
+  readonly alongLength: IsolatedFootingBarGroupInput;
+  readonly alongWidth: IsolatedFootingBarGroupInput;
 }
 
 export interface NormalizedIsolatedFootingBarGroupInput {
@@ -105,17 +169,34 @@ export interface NormalizedIsolatedFootingBarGroupInput {
   readonly hookHeightMm: number;
 }
 
+export interface NormalizedIsolatedFootingStarterBarsInput {
+  readonly barDiameterMm: number;
+  readonly quantity: number;
+  readonly arrangement: 'rectangular-ring' | 'explicit-positions';
+  readonly offsetFromColumnFaceMm: number;
+  /** Explicit positions (explicit-positions mode only; omitted otherwise so normalized input round-trips). */
+  readonly positions?: readonly (readonly [number, number])[];
+  readonly projectionAboveSupportMm: number;
+  readonly embedmentIntoFootingMm: number;
+  readonly shape: 'straight' | 'bent-90-bottom';
+  /** Bottom hook leg length (bent-90-bottom only; omitted otherwise). */
+  readonly bottomHookLengthMm?: number;
+  readonly connectionNote: string;
+}
+
 export interface NormalizedIsolatedFootingInput {
   readonly footingMark: string;
   readonly description: string;
+  /** Optional structural grid reference (e.g. `A/1`) — identification/presentation (§3A). */
+  readonly gridReference: string;
   /** Plan dimension along the local X axis (`mm`). */
   readonly planLengthMm: number;
   /** Plan dimension along the local Y axis (`mm`). */
   readonly planWidthMm: number;
   readonly thicknessMm: number;
-  /** Top of footing elevation, project datum (`mm`). Must equal `bottomLevelMm + thicknessMm`. */
+  /** Top of footing elevation (TOF), project datum (`mm`). Must equal `bottomLevelMm + thicknessMm`. */
   readonly topLevelMm: number;
-  /** Bottom of footing elevation, project datum (`mm`). */
+  /** Bottom of footing elevation (BOF), project datum (`mm`). Derived as `topLevelMm - thicknessMm`; stored explicitly for provenance. */
   readonly bottomLevelMm: number;
   /** Rotation of the plan X axis about vertical (`deg`, `0..360`). */
   readonly orientationDeg: number;
@@ -126,9 +207,11 @@ export interface NormalizedIsolatedFootingInput {
     readonly positionXmm: number;
     /** Column center offset from plan center along local Y (`mm`). */
     readonly positionYmm: number;
-    /** Column/pedestal height above the footing top face (`mm`, `>= 0`). */
+    /** Column stub height above its support face (`mm`, `>= 0`). With a pedestal present the stub rises above the pedestal top. */
     readonly pedestalHeightMm: number;
   };
+  /** Optional pedestal prism on the footing (§3C). Absent = no pedestal (legacy behavior). */
+  readonly pedestal?: IsolatedFootingPedestalInput;
   /** Concrete grade identifier (recorded on deliverables; no mix design is performed). */
   readonly concreteGradeId: string;
   /** Reinforcing steel grade identifier (`CES 101` / `ISO 6935-2` catalog). */
@@ -137,12 +220,25 @@ export interface NormalizedIsolatedFootingInput {
     readonly coverBottomMm: number;
     readonly coverTopMm: number;
     readonly coverSideMm: number;
-    /** Which direction occupies the LOWER mat layer (the other is stacked above it). */
+    /** Which direction occupies the LOWER bottom-mat layer (the other is stacked above it). */
     readonly bottomMatLowerDirection: 'alongLength' | 'alongWidth';
     readonly bottomMat: {
       readonly alongLength: NormalizedIsolatedFootingBarGroupInput;
       readonly alongWidth: NormalizedIsolatedFootingBarGroupInput;
     };
+    /** Optional top mat (§3D2) — validated and generated only when present. */
+    readonly topMat?: {
+      readonly topMatLowerDirection: 'alongLength' | 'alongWidth';
+      readonly alongLength: NormalizedIsolatedFootingBarGroupInput;
+      readonly alongWidth: NormalizedIsolatedFootingBarGroupInput;
+    };
+  };
+  /** Optional starter bars / column dowels (§3D3) — engineer-supplied anchorage data only. */
+  readonly starterBars?: NormalizedIsolatedFootingStarterBarsInput;
+  /** Optional construction-interface details (§5) — drawing/quantity representation only. */
+  readonly constructionDetails?: {
+    readonly groundLevelMm?: number;
+    readonly blinding?: { readonly thicknessMm: number; readonly extensionMm: number };
   };
   /** Inner mandrel diameter used for bends (`mm`). Required — stated on schedules per ES ISO 3766:2003 Clause 6.2. */
   readonly innerMandrelDiameterMm: number;
@@ -163,6 +259,7 @@ const MAX_GRADE_ID_LENGTH = 64;
 const TOP_LEVEL_KEYS = Object.freeze([
   'footingMark',
   'description',
+  'gridReference',
   'planLengthMm',
   'planWidthMm',
   'thicknessMm',
@@ -170,9 +267,12 @@ const TOP_LEVEL_KEYS = Object.freeze([
   'bottomLevelMm',
   'orientationDeg',
   'column',
+  'pedestal',
   'concreteGradeId',
   'steelGradeId',
   'reinforcement',
+  'starterBars',
+  'constructionDetails',
   'innerMandrelDiameterMm',
 ]);
 const COLUMN_KEYS = Object.freeze([
@@ -182,6 +282,13 @@ const COLUMN_KEYS = Object.freeze([
   'positionYmm',
   'pedestalHeightMm',
 ]);
+const PEDESTAL_KEYS = Object.freeze([
+  'lengthMm',
+  'widthMm',
+  'heightMm',
+  'positionXmm',
+  'positionYmm',
+]);
 const REINFORCEMENT_KEYS = Object.freeze([
   'coverBottomMm',
   'coverTopMm',
@@ -190,6 +297,7 @@ const REINFORCEMENT_KEYS = Object.freeze([
   'bottomMat',
   'topMat',
 ]);
+const TOP_MAT_KEYS = Object.freeze(['topMatLowerDirection', 'alongLength', 'alongWidth']);
 const BOTTOM_MAT_KEYS = Object.freeze(['alongLength', 'alongWidth']);
 const BAR_GROUP_KEYS = Object.freeze([
   'barDiameterMm',
@@ -198,6 +306,22 @@ const BAR_GROUP_KEYS = Object.freeze([
   'startOffsetMm',
   'hookHeightMm',
 ]);
+const STARTER_BARS_KEYS = Object.freeze([
+  'barDiameterMm',
+  'quantity',
+  'arrangement',
+  'offsetFromColumnFaceMm',
+  'positions',
+  'projectionAboveSupportMm',
+  'embedmentIntoFootingMm',
+  'shape',
+  'bottomHookLengthMm',
+  'connectionNote',
+]);
+const CONSTRUCTION_DETAILS_KEYS = Object.freeze(['groundLevelMm', 'blinding']);
+const BLINDING_KEYS = Object.freeze(['thicknessMm', 'extensionMm']);
+const MAX_GRID_REFERENCE_LENGTH = 50;
+const MAX_CONNECTION_NOTE_LENGTH = 200;
 
 class IssueCollector {
   readonly issues: ValidationIssue[] = [];
@@ -434,6 +558,7 @@ function readRequiredString(
 // ============================================================================
 
 interface BarGroupPlan {
+  readonly mat: 'bottom' | 'top';
   readonly direction: Direction;
   /** Local plan axis the bars RUN along. */
   readonly runAxis: 'x' | 'y';
@@ -459,7 +584,7 @@ interface BarGroupPlan {
   };
   readonly shapeKey: string;
   readonly shapeDescription: string;
-  /** Outer-to-outer polyline in the bar's local frame (x = run direction, z up). */
+  /** Outer-to-outer polyline in the bar's local frame (x = run direction, z up from the bar centerline). */
   readonly outerPolylineMm: readonly Point3D[];
   readonly outerLegLengthsMm: readonly number[];
   readonly bendAnglesDeg: readonly number[];
@@ -498,6 +623,7 @@ function uniformDistribution(params: {
 }
 
 function planBarGroup(params: {
+  readonly mat: 'bottom' | 'top';
   readonly direction: Direction;
   readonly input: NormalizedIsolatedFootingInput;
   readonly method: BbsCutLengthMethod;
@@ -505,7 +631,10 @@ function planBarGroup(params: {
   readonly layerCenterZMm: number;
 }): BarGroupPlan {
   const { direction, input } = params;
-  const group = input.reinforcement.bottomMat[direction];
+  const group =
+    params.mat === 'top'
+      ? input.reinforcement.topMat![direction]
+      : input.reinforcement.bottomMat[direction];
   const coverSide = input.reinforcement.coverSideMm;
   const planLength = input.planLengthMm;
   const planWidth = input.planWidthMm;
@@ -580,13 +709,16 @@ function planBarGroup(params: {
     actualPitchMm = uniform.actualPitchMm;
   }
 
+  // Bottom-mat hooks turn upward (toward the top face); top-mat hooks turn downward
+  // (toward the footing) — mirrored outer polylines give distinct canonical shape keys.
+  const hookSign = params.mat === 'top' ? -1 : 1;
   const outerPolylineMm: readonly Point3D[] =
     group.hookHeightMm > 0
       ? [
-          point3(0, 0, group.hookHeightMm),
+          point3(0, 0, hookSign * group.hookHeightMm),
           point3(0, 0, 0),
           point3(barLengthOuterMm, 0, 0),
-          point3(barLengthOuterMm, 0, group.hookHeightMm),
+          point3(barLengthOuterMm, 0, hookSign * group.hookHeightMm),
         ]
       : [point3(0, 0, 0), point3(barLengthOuterMm, 0, 0)];
 
@@ -611,6 +743,7 @@ function planBarGroup(params: {
   });
 
   return {
+    mat: params.mat,
     direction,
     runAxis,
     distributionAxis,
@@ -627,7 +760,162 @@ function planBarGroup(params: {
     zoning,
     ...(zoningSummary !== undefined ? { zoningSummary } : {}),
     shapeKey,
-    shapeDescription: group.hookHeightMm > 0 ? 'U-bar with 90 degree upturned end hooks' : 'Straight bar',
+    shapeDescription:
+      group.hookHeightMm > 0
+        ? params.mat === 'top'
+          ? 'U-bar with 90 degree downturned end hooks'
+          : 'U-bar with 90 degree upturned end hooks'
+        : 'Straight bar',
+    outerPolylineMm,
+    outerLegLengthsMm,
+    bendAnglesDeg,
+    cut,
+    barMark: '', // assigned below
+  };
+}
+
+interface StarterBarPlan {
+  readonly barDiameterMm: number;
+  readonly quantity: number;
+  /** Plan positions of the dowel centrelines (footing-centre frame, `mm`). */
+  readonly positionsMm: readonly (readonly [number, number])[];
+  /** Z of the dowel bottom end (footing-local, `0` = bottom face). */
+  readonly zFromMm: number;
+  /** Z of the dowel top end (footing-local). */
+  readonly zToMm: number;
+  readonly shape: 'straight' | 'bent-90-bottom';
+  readonly bottomHookLengthMm: number;
+  readonly arrangement: 'rectangular-ring' | 'explicit-positions';
+  readonly arrangementConvention: string;
+  readonly connectionNote: string;
+  readonly shapeKey: string;
+  readonly shapeDescription: string;
+  /** Canonical outer polyline (local frame: x = hook leg toward the column centre, z up). */
+  readonly outerPolylineMm: readonly Point3D[];
+  readonly outerLegLengthsMm: readonly number[];
+  readonly bendAnglesDeg: readonly number[];
+  readonly cut: BbsCutLengthBreakdown;
+  readonly barMark: string;
+}
+
+/**
+ * Rectangular-ring dowel placement convention (documented for review, spec §3D3):
+ * bar centrelines lie on the rectangle obtained by offsetting each column face INWARD
+ * by `offsetFromColumnFaceMm`; bars are placed at equal arc-length spacing along that
+ * closed rectangle starting at the +X/+Y corner going clockwise in plan view, at
+ * `s_k = (k + 0.5) · P / N` so no bar sits exactly on a corner. Exact resulting
+ * positions are recorded in every output; the stored engineer inputs are never modified.
+ */
+const STARTER_RING_CONVENTION =
+  'rectangular-ring: bar centrelines offset inward from each column face by offsetFromColumnFaceMm; equal arc-length spacing along the offset rectangle from the +X/+Y corner clockwise, s_k = (k + 0.5)·P/N. Exact positions recorded in outputs.';
+const STARTER_EXPLICIT_CONVENTION = 'explicit-positions: engineer-supplied [xMm, yMm] offsets from the footing centre.';
+
+function planStarterBars(input: NormalizedIsolatedFootingInput, method: BbsCutLengthMethod): StarterBarPlan {
+  const starter = input.starterBars!;
+  const col = input.column;
+
+  let positions: (readonly [number, number])[];
+  if (starter.arrangement === 'explicit-positions') {
+    positions = (starter.positions ?? []).map(([x, y]) => [x, y] as const);
+  } else {
+    // Rectangular-ring: offset rectangle through the bar centrelines.
+    const halfX = col.lengthMm / 2 - starter.offsetFromColumnFaceMm;
+    const halfY = col.widthMm / 2 - starter.offsetFromColumnFaceMm;
+    const perimeter = 2 * (2 * halfX + 2 * halfY);
+    positions = [];
+    for (let k = 0; k < starter.quantity; k += 1) {
+      const s = ((k + 0.5) * perimeter) / starter.quantity;
+      // Walk clockwise from the +X/+Y corner: +X edge (right→left along +Y side... clockwise in plan
+      // with +X right / +Y up means: start corner (+halfX, +halfY), first travel along -X on the +Y edge).
+      let remaining = s;
+      const edges: readonly (readonly [readonly [number, number], readonly [number, number]])[] = [
+        [
+          [col.positionXmm + halfX, col.positionYmm + halfY],
+          [col.positionXmm - halfX, col.positionYmm + halfY],
+        ],
+        [
+          [col.positionXmm - halfX, col.positionYmm + halfY],
+          [col.positionXmm - halfX, col.positionYmm - halfY],
+        ],
+        [
+          [col.positionXmm - halfX, col.positionYmm - halfY],
+          [col.positionXmm + halfX, col.positionYmm - halfY],
+        ],
+        [
+          [col.positionXmm + halfX, col.positionYmm - halfY],
+          [col.positionXmm + halfX, col.positionYmm + halfY],
+        ],
+      ];
+      let placed = false;
+      for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
+        const [from, to] = edges[edgeIndex]!;
+        const edgeLength = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        const isLastEdge = edgeIndex === edges.length - 1;
+        if (remaining <= edgeLength || isLastEdge) {
+          const t = edgeLength === 0 ? 0 : Math.min(Math.max(remaining / edgeLength, 0), 1);
+          positions.push([
+            round6(from[0] + (to[0] - from[0]) * t),
+            round6(from[1] + (to[1] - from[1]) * t),
+          ] as const);
+          placed = true;
+          break;
+        }
+        remaining -= edgeLength;
+      }
+      if (!placed) {
+        positions.push([round6(col.positionXmm + halfX), round6(col.positionYmm + halfY)] as const);
+      }
+    }
+  }
+
+  const zFromMm = input.thicknessMm - starter.embedmentIntoFootingMm;
+  const zToMm = input.thicknessMm + starter.projectionAboveSupportMm;
+  const verticalOuterMm = zToMm - zFromMm;
+  const hookLegMm = starter.bottomHookLengthMm ?? 0;
+
+  // Canonical local frame: hook leg runs +x (toward the column centre at generation time).
+  const outerPolylineMm: readonly Point3D[] =
+    starter.shape === 'bent-90-bottom'
+      ? [
+          point3(0, 0, 0),
+          point3(hookLegMm, 0, 0),
+          point3(hookLegMm, 0, verticalOuterMm),
+        ]
+      : [point3(0, 0, 0), point3(0, 0, verticalOuterMm)];
+  const outerLegLengthsMm: readonly number[] =
+    starter.shape === 'bent-90-bottom' ? [hookLegMm, verticalOuterMm] : [verticalOuterMm];
+  const bendAnglesDeg: readonly number[] = starter.shape === 'bent-90-bottom' ? [90] : [];
+
+  const shapeKey = computeCanonicalBarShapeKey({
+    outerCornerVerticesMm: outerPolylineMm,
+    barDiameterMm: starter.barDiameterMm,
+    innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
+  });
+  const cut = computeBarCutLengthMm({
+    outerLegLengthsMm,
+    bendAnglesRad: bendAnglesDeg.map((deg) => (deg * Math.PI) / 180),
+    barDiameterMm: starter.barDiameterMm,
+    innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
+    method,
+  });
+
+  return {
+    barDiameterMm: starter.barDiameterMm,
+    quantity: starter.quantity,
+    positionsMm: positions,
+    zFromMm,
+    zToMm,
+    shape: starter.shape,
+    bottomHookLengthMm: hookLegMm,
+    arrangement: starter.arrangement,
+    arrangementConvention:
+      starter.arrangement === 'explicit-positions' ? STARTER_EXPLICIT_CONVENTION : STARTER_RING_CONVENTION,
+    connectionNote: starter.connectionNote,
+    shapeKey,
+    shapeDescription:
+      starter.shape === 'bent-90-bottom'
+        ? 'Dowel bar with 90 degree bottom hook toward the column centre'
+        : 'Straight dowel bar',
     outerPolylineMm,
     outerLegLengthsMm,
     bendAnglesDeg,
@@ -637,10 +925,20 @@ function planBarGroup(params: {
 }
 
 interface FootingModel {
+  /** Bottom-mat groups followed by top-mat groups (when enabled). */
   readonly groups: readonly BarGroupPlan[];
+  readonly starterBars?: StarterBarPlan;
   readonly lowerLayerCenterZMm: number;
   readonly upperLayerCenterZMm: number;
+  readonly outerTopLayerCenterZMm?: number;
+  readonly innerTopLayerCenterZMm?: number;
   readonly barShapeCandidates: readonly PersistentBarShapeCandidate[];
+  readonly quantities: {
+    readonly planAreaMm2: number;
+    readonly padConcreteMm3: number;
+    readonly pedestalConcreteMm3: number;
+    readonly blindingVolumeMm3: number;
+  };
 }
 
 function buildFootingModel(
@@ -660,6 +958,7 @@ function buildFootingModel(
   });
 
   const lowerPlan = planBarGroup({
+    mat: 'bottom',
     direction: lowerDirection,
     input,
     method,
@@ -667,6 +966,7 @@ function buildFootingModel(
     layerCenterZMm: layers.lowerLayerCenterZMm,
   });
   const upperPlan = planBarGroup({
+    mat: 'bottom',
     direction: upperDirection,
     input,
     method,
@@ -674,9 +974,46 @@ function buildFootingModel(
     layerCenterZMm: layers.upperLayerCenterZMm,
   });
 
+  // Optional top mat (§3D2): mirrored stacking under the top face.
+  let outerTopPlan: BarGroupPlan | undefined;
+  let innerTopPlan: BarGroupPlan | undefined;
+  let outerTopLayerCenterZMm: number | undefined;
+  let innerTopLayerCenterZMm: number | undefined;
+  const topMat = input.reinforcement.topMat;
+  if (topMat) {
+    const topLowerDirection = topMat.topMatLowerDirection;
+    const topUpperDirection: Direction = topLowerDirection === 'alongLength' ? 'alongWidth' : 'alongLength';
+    const topLayers = computeTopMatLayerElevationsMm({
+      memberThicknessMm: input.thicknessMm,
+      topClearCoverMm: input.reinforcement.coverTopMm,
+      outerTopLayerBarDiameterMm: topMat[topUpperDirection].barDiameterMm,
+      innerTopLayerBarDiameterMm: topMat[topLowerDirection].barDiameterMm,
+    });
+    outerTopLayerCenterZMm = topLayers.outerTopLayerCenterZMm;
+    innerTopLayerCenterZMm = topLayers.innerTopLayerCenterZMm;
+    innerTopPlan = planBarGroup({
+      mat: 'top',
+      direction: topLowerDirection,
+      input,
+      method,
+      layer: 'lower',
+      layerCenterZMm: topLayers.innerTopLayerCenterZMm,
+    });
+    outerTopPlan = planBarGroup({
+      mat: 'top',
+      direction: topUpperDirection,
+      input,
+      method,
+      layer: 'upper',
+      layerCenterZMm: topLayers.outerTopLayerCenterZMm,
+    });
+  }
+
+  const starterBarsPlan = input.starterBars ? planStarterBars(input, method) : undefined;
+
   // Persistent bar marks from canonical shape identity (ADR-0005): identical shapes
   // share one mark; fixed candidate order keeps marks deterministic (01, 02, ...).
-  const candidates: readonly RebarGroupCandidate<Direction>[] = [
+  const candidates: RebarGroupCandidate<string>[] = [
     {
       id: 'alongLength',
       outerCornerVerticesMm: (lowerPlan.direction === 'alongLength' ? lowerPlan : upperPlan).outerPolylineMm,
@@ -690,6 +1027,39 @@ function buildFootingModel(
       innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
     },
   ];
+  const planCandidateIds = new Map<BarGroupPlan, string>([
+    [lowerPlan, lowerPlan.direction === 'alongLength' ? 'alongLength' : 'alongWidth'],
+    [upperPlan, upperPlan.direction === 'alongLength' ? 'alongLength' : 'alongWidth'],
+  ]);
+  if (innerTopPlan && outerTopPlan) {
+    candidates.push(
+      {
+        id: 'top-alongLength',
+        outerCornerVerticesMm: (innerTopPlan.direction === 'alongLength' ? innerTopPlan : outerTopPlan)
+          .outerPolylineMm,
+        barDiameterMm: (innerTopPlan.direction === 'alongLength' ? innerTopPlan : outerTopPlan).barDiameterMm,
+        innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
+      },
+      {
+        id: 'top-alongWidth',
+        outerCornerVerticesMm: (innerTopPlan.direction === 'alongWidth' ? innerTopPlan : outerTopPlan)
+          .outerPolylineMm,
+        barDiameterMm: (innerTopPlan.direction === 'alongWidth' ? innerTopPlan : outerTopPlan).barDiameterMm,
+        innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
+      },
+    );
+    planCandidateIds.set(innerTopPlan, innerTopPlan.direction === 'alongLength' ? 'top-alongLength' : 'top-alongWidth');
+    planCandidateIds.set(outerTopPlan, outerTopPlan.direction === 'alongLength' ? 'top-alongLength' : 'top-alongWidth');
+  }
+  if (starterBarsPlan) {
+    candidates.push({
+      id: 'starter-bars',
+      outerCornerVerticesMm: starterBarsPlan.outerPolylineMm,
+      barDiameterMm: starterBarsPlan.barDiameterMm,
+      innerMandrelRadiusMm: input.innerMandrelDiameterMm / 2,
+    });
+  }
+
   // Persistent bar marks (ADR-0005 §3): when the application hands us the project
   // ledger state, marks are allocated edit-stably against it; the service reconciles
   // and persists the returned candidates after successful generation. Without ledger
@@ -706,29 +1076,60 @@ function buildFootingModel(
         prefix: markState.markPrefix ?? '',
       }).groups
     : assignDeterministicBarMarks(candidates);
-  const markByDirection = new Map<Direction, string>();
+  const markByCandidateId = new Map<string, string>();
   for (const markGroup of markGroups) {
     for (const memberId of markGroup.memberIds) {
-      markByDirection.set(memberId, markGroup.barMark);
+      markByCandidateId.set(memberId, markGroup.barMark);
     }
   }
 
-  const groups: BarGroupPlan[] = [lowerPlan, upperPlan]
-    .map((plan) => ({ ...plan, barMark: markByDirection.get(plan.direction)! }))
+  const bottomGroups: BarGroupPlan[] = [lowerPlan, upperPlan]
+    .map((plan) => ({ ...plan, barMark: markByCandidateId.get(planCandidateIds.get(plan)!)! }))
     .sort((a, b) => (a.direction === 'alongLength' ? -1 : 1));
+  const topGroups: BarGroupPlan[] =
+    innerTopPlan && outerTopPlan
+      ? [innerTopPlan, outerTopPlan]
+          .map((plan) => ({ ...plan, barMark: markByCandidateId.get(planCandidateIds.get(plan)!)! }))
+          .sort((a, b) => (a.direction === 'alongLength' ? -1 : 1))
+      : [];
+
+  const starterBarsResolved = starterBarsPlan
+    ? { ...starterBarsPlan, barMark: markByCandidateId.get('starter-bars')! }
+    : undefined;
+
+  // Derived quantities (category B data — never overwrites engineer inputs).
+  const planAreaMm2 = input.planLengthMm * input.planWidthMm;
+  const padConcreteMm3 = planAreaMm2 * input.thicknessMm;
+  const pedestal = input.pedestal;
+  const pedestalConcreteMm3 = pedestal ? pedestal.lengthMm * pedestal.widthMm * pedestal.heightMm : 0;
+  const blinding = input.constructionDetails?.blinding;
+  const blindingVolumeMm3 = blinding
+    ? (input.planLengthMm + 2 * blinding.extensionMm) *
+      (input.planWidthMm + 2 * blinding.extensionMm) *
+      blinding.thicknessMm
+    : 0;
 
   return {
-    groups,
+    groups: [...bottomGroups, ...topGroups],
+    ...(starterBarsResolved !== undefined ? { starterBars: starterBarsResolved } : {}),
     lowerLayerCenterZMm: layers.lowerLayerCenterZMm,
     upperLayerCenterZMm: layers.upperLayerCenterZMm,
+    ...(outerTopLayerCenterZMm !== undefined ? { outerTopLayerCenterZMm } : {}),
+    ...(innerTopLayerCenterZMm !== undefined ? { innerTopLayerCenterZMm } : {}),
     barShapeCandidates: candidates.map((candidate) => ({
       id: candidate.id,
       outerCornerVerticesMm: candidate.outerCornerVerticesMm.map((p) => ({ x: p.x, y: p.y, z: p.z })),
       barDiameterMm: candidate.barDiameterMm,
       innerMandrelRadiusMm: candidate.innerMandrelRadiusMm,
-      barGroupRole: 'footing-flexural-mat',
+      barGroupRole: candidate.id === 'starter-bars' ? 'column-starter-bar' : 'footing-flexural-mat',
       steelGradeId: input.steelGradeId,
     })),
+    quantities: {
+      planAreaMm2,
+      padConcreteMm3,
+      pedestalConcreteMm3,
+      blindingVolumeMm3,
+    },
   };
 }
 
@@ -787,6 +1188,24 @@ function validateBarGroupInput(
   }
 }
 
+function normalizeBarGroupInput(
+  source: Record<string, unknown>,
+): NormalizedIsolatedFootingBarGroupInput | undefined {
+  const d = source['barDiameterMm'];
+  const s = source['spacingMm'];
+  const c = source['count'];
+  const o = source['startOffsetMm'];
+  const h = source['hookHeightMm'];
+  if (typeof d !== 'number' || !Number.isFinite(d)) return undefined;
+  return {
+    barDiameterMm: d,
+    ...(typeof s === 'number' && Number.isFinite(s) ? { spacingMm: s } : {}),
+    ...(typeof c === 'number' && Number.isFinite(c) ? { count: c } : {}),
+    startOffsetMm: typeof o === 'number' && Number.isFinite(o) ? o : 0,
+    hookHeightMm: typeof h === 'number' && Number.isFinite(h) ? h : 0,
+  };
+}
+
 function validateInputInternal(
   rawInput: unknown,
   rulePackBinding: RulePackBinding,
@@ -809,18 +1228,11 @@ function validateInputInternal(
   const raw = rawInput;
   rejectUnknownKeys(raw, TOP_LEVEL_KEYS, '', collector);
 
-  // topMat is explicitly rejected with field-specific feedback (PR-003): V1 covers the
-  // approved bottom-mat-only configuration; top-mat cases are unsupported, not guessed at.
+  // topMat (§3D2) is validated as an optional configuration block in the reinforcement
+  // section below — when present it must be complete and geometrically feasible; when
+  // absent no top mat is generated (never silently approximated).
   if (raw['reinforcement'] !== undefined && isPlainObject(raw['reinforcement'])) {
-    const reinforcement = raw['reinforcement'];
-    if (reinforcement['topMat'] !== undefined) {
-      collector.error(
-        'UNSUPPORTED_V1_CONFIGURATION',
-        'reinforcement.topMat',
-        'Top reinforcement mats are not part of the approved V1 isolated-footing configuration (rectangular/square pad, bottom mat only). Remove reinforcement.topMat — top-mat cases will be handled by a future approved configuration, never by silent approximation.',
-      );
-    }
-    rejectUnknownKeys(reinforcement, REINFORCEMENT_KEYS, 'reinforcement', collector);
+    rejectUnknownKeys(raw['reinforcement'], REINFORCEMENT_KEYS, 'reinforcement', collector);
   }
 
   const footingMark = readRequiredString(raw, 'footingMark', collector, MAX_FOOTING_MARK_LENGTH);
@@ -836,6 +1248,23 @@ function validateInputInternal(
       );
     } else {
       description = raw['description'];
+    }
+  }
+
+  // Optional structural grid reference (§3A) — identification/presentation only.
+  let gridReference = '';
+  if (raw['gridReference'] !== undefined && raw['gridReference'] !== null && raw['gridReference'] !== '') {
+    const value = raw['gridReference'];
+    if (typeof value !== 'string') {
+      collector.error('NOT_A_STRING', 'gridReference', "'gridReference' must be a string.");
+    } else if (value.length > MAX_GRID_REFERENCE_LENGTH) {
+      collector.error(
+        'OUT_OF_RANGE',
+        'gridReference',
+        `'gridReference' must be at most ${MAX_GRID_REFERENCE_LENGTH} characters; received ${value.length}.`,
+      );
+    } else {
+      gridReference = value;
     }
   }
 
@@ -902,6 +1331,46 @@ function validateInputInternal(
           positionYmm,
           pedestalHeightMm,
         };
+      }
+    }
+  }
+
+  // Optional pedestal prism (§3C) — dims always engineer-supplied, never derived.
+  let pedestal: NormalizedIsolatedFootingInput['pedestal'] | undefined;
+  {
+    const pedestalRaw = raw['pedestal'];
+    if (pedestalRaw !== undefined && pedestalRaw !== null) {
+      if (!isPlainObject(pedestalRaw)) {
+        collector.error('NOT_AN_OBJECT', 'pedestal', "'pedestal' must be an object.");
+      } else {
+        rejectUnknownKeys(pedestalRaw, PEDESTAL_KEYS, 'pedestal', collector);
+        const pedestalLengthMm = readNestedNumber(pedestalRaw, 'pedestal', 'lengthMm', collector, {
+          required: true,
+          minExclusive: 0,
+        });
+        const pedestalWidthMm = readNestedNumber(pedestalRaw, 'pedestal', 'widthMm', collector, {
+          required: true,
+          minExclusive: 0,
+        });
+        const pedestalHeightMm = readNestedNumber(pedestalRaw, 'pedestal', 'heightMm', collector, {
+          required: true,
+          minExclusive: 0,
+        });
+        const pedestalPositionXmm = readNestedNumber(pedestalRaw, 'pedestal', 'positionXmm', collector, {});
+        const pedestalPositionYmm = readNestedNumber(pedestalRaw, 'pedestal', 'positionYmm', collector, {});
+        if (
+          pedestalLengthMm !== undefined &&
+          pedestalWidthMm !== undefined &&
+          pedestalHeightMm !== undefined
+        ) {
+          pedestal = {
+            lengthMm: pedestalLengthMm,
+            widthMm: pedestalWidthMm,
+            heightMm: pedestalHeightMm,
+            ...(pedestalPositionXmm !== undefined ? { positionXmm: pedestalPositionXmm } : {}),
+            ...(pedestalPositionYmm !== undefined ? { positionYmm: pedestalPositionYmm } : {}),
+          };
+        }
       }
     }
   }
@@ -1007,6 +1476,67 @@ function validateInputInternal(
         }
       }
 
+      // Optional top mat (§3D2): complete block or absent — never partial.
+      let topMat:
+        | {
+            readonly topMatLowerDirection: 'alongLength' | 'alongWidth';
+            readonly alongLength: NormalizedIsolatedFootingBarGroupInput;
+            readonly alongWidth: NormalizedIsolatedFootingBarGroupInput;
+          }
+        | undefined;
+      const topMatRaw = reinforcementRaw['topMat'];
+      if (topMatRaw !== undefined && topMatRaw !== null) {
+        if (!isPlainObject(topMatRaw)) {
+          collector.error('NOT_AN_OBJECT', 'reinforcement.topMat', "'reinforcement.topMat' must be an object.");
+        } else {
+          rejectUnknownKeys(topMatRaw, TOP_MAT_KEYS, 'reinforcement.topMat', collector);
+          let topMatLowerDirection: 'alongLength' | 'alongWidth' | undefined;
+          const topLowerRaw = topMatRaw['topMatLowerDirection'];
+          if (topLowerRaw === undefined || topLowerRaw === null) {
+            collector.hold(
+              'MISSING_REQUIRED_FIELD',
+              'reinforcement.topMat.topMatLowerDirection',
+              "Required input 'reinforcement.topMat.topMatLowerDirection' is missing — state which direction occupies the lower top-mat layer ('alongLength' or 'alongWidth').",
+            );
+          } else if (topLowerRaw !== 'alongLength' && topLowerRaw !== 'alongWidth') {
+            collector.error(
+              'INVALID_ENUM',
+              'reinforcement.topMat.topMatLowerDirection',
+              `'reinforcement.topMat.topMatLowerDirection' must be 'alongLength' or 'alongWidth'; received ${JSON.stringify(topLowerRaw)}.`,
+            );
+          } else {
+            topMatLowerDirection = topLowerRaw;
+          }
+          for (const direction of ['alongLength', 'alongWidth'] as const) {
+            const groupRaw = topMatRaw[direction];
+            if (groupRaw === undefined || groupRaw === null) {
+              collector.hold(
+                'MISSING_REQUIRED_FIELD',
+                `reinforcement.topMat.${direction}`,
+                `Required input 'reinforcement.topMat.${direction}' is missing.`,
+              );
+            } else if (!isPlainObject(groupRaw)) {
+              collector.error('NOT_AN_OBJECT', `reinforcement.topMat.${direction}`, `'reinforcement.topMat.${direction}' must be an object.`);
+            } else {
+              validateBarGroupInput(groupRaw, `reinforcement.topMat.${direction}`, collector);
+            }
+          }
+          const topAlongLength = isPlainObject(topMatRaw['alongLength'])
+            ? normalizeBarGroupInput(topMatRaw['alongLength'])
+            : undefined;
+          const topAlongWidth = isPlainObject(topMatRaw['alongWidth'])
+            ? normalizeBarGroupInput(topMatRaw['alongWidth'])
+            : undefined;
+          if (topMatLowerDirection !== undefined && topAlongLength && topAlongWidth) {
+            topMat = {
+              topMatLowerDirection,
+              alongLength: topAlongLength,
+              alongWidth: topAlongWidth,
+            };
+          }
+        }
+      }
+
       if (
         coverBottomMm !== undefined &&
         coverTopMm !== undefined &&
@@ -1020,7 +1550,229 @@ function validateInputInternal(
           coverSideMm,
           bottomMatLowerDirection,
           bottomMat,
+          ...(topMat !== undefined ? { topMat } : {}),
         };
+      }
+    }
+  }
+
+  // Optional starter bars / column dowels (§3D3) — engineer-supplied data only.
+  let starterBars: NormalizedIsolatedFootingStarterBarsInput | undefined;
+  {
+    const starterRaw = raw['starterBars'];
+    if (starterRaw !== undefined && starterRaw !== null) {
+      if (!isPlainObject(starterRaw)) {
+        collector.error('NOT_AN_OBJECT', 'starterBars', "'starterBars' must be an object.");
+      } else {
+        rejectUnknownKeys(starterRaw, STARTER_BARS_KEYS, 'starterBars', collector);
+        const barDiameterMm = readNestedNumber(starterRaw, 'starterBars', 'barDiameterMm', collector, {
+          required: true,
+          minExclusive: 0,
+        });
+        const quantity = readNestedNumber(starterRaw, 'starterBars', 'quantity', collector, {
+          required: true,
+          min: 1,
+          integer: true,
+        });
+        const projectionAboveSupportMm = readNestedNumber(
+          starterRaw,
+          'starterBars',
+          'projectionAboveSupportMm',
+          collector,
+          { required: true, minExclusive: 0 },
+        );
+        const embedmentIntoFootingMm = readNestedNumber(
+          starterRaw,
+          'starterBars',
+          'embedmentIntoFootingMm',
+          collector,
+          { required: true, minExclusive: 0 },
+        );
+        const offsetFromColumnFaceMm = readNestedNumber(
+          starterRaw,
+          'starterBars',
+          'offsetFromColumnFaceMm',
+          collector,
+          { defaultValue: 0, min: 0 },
+        );
+
+        let arrangement: 'rectangular-ring' | 'explicit-positions' | undefined;
+        const arrangementRaw = starterRaw['arrangement'];
+        if (arrangementRaw !== 'rectangular-ring' && arrangementRaw !== 'explicit-positions') {
+          collector.error(
+            'INVALID_ENUM',
+            'starterBars.arrangement',
+            `'starterBars.arrangement' must be 'rectangular-ring' or 'explicit-positions'; received ${JSON.stringify(arrangementRaw)}.`,
+          );
+        } else {
+          arrangement = arrangementRaw;
+        }
+
+        let shape: 'straight' | 'bent-90-bottom' | undefined;
+        const shapeRaw = starterRaw['shape'];
+        if (shapeRaw !== 'straight' && shapeRaw !== 'bent-90-bottom') {
+          collector.error(
+            'INVALID_ENUM',
+            'starterBars.shape',
+            `'starterBars.shape' must be 'straight' or 'bent-90-bottom'; received ${JSON.stringify(shapeRaw)}.`,
+          );
+        } else {
+          shape = shapeRaw;
+        }
+
+        let bottomHookLengthMm = 0;
+        const hookRaw = starterRaw['bottomHookLengthMm'];
+        if (shape === 'bent-90-bottom') {
+          bottomHookLengthMm =
+            readNestedNumber(starterRaw, 'starterBars', 'bottomHookLengthMm', collector, {
+              required: true,
+              minExclusive: 0,
+            }) ?? 0;
+        } else if (hookRaw !== undefined && hookRaw !== null) {
+          collector.error(
+            'UNEXPECTED_FIELD',
+            'starterBars.bottomHookLengthMm',
+            "'starterBars.bottomHookLengthMm' only applies when shape is 'bent-90-bottom'.",
+          );
+        }
+
+        // Positions: required for explicit-positions; forbidden for rectangular-ring.
+        let positions: readonly (readonly [number, number])[] = [];
+        const positionsRaw = starterRaw['positions'];
+        if (arrangement === 'explicit-positions') {
+          if (!Array.isArray(positionsRaw) || positionsRaw.length === 0) {
+            collector.hold(
+              'MISSING_REQUIRED_FIELD',
+              'starterBars.positions',
+              "Required input 'starterBars.positions' is missing — provide each dowel position as [xMm, yMm] offsets from the footing centre.",
+            );
+          } else {
+            const parsed: (readonly [number, number])[] = [];
+            let positionsOk = true;
+            positionsRaw.forEach((entry, index) => {
+              if (
+                !Array.isArray(entry) ||
+                entry.length !== 2 ||
+                typeof entry[0] !== 'number' ||
+                typeof entry[1] !== 'number' ||
+                !Number.isFinite(entry[0]) ||
+                !Number.isFinite(entry[1])
+              ) {
+                collector.error(
+                  'NOT_A_POSITION',
+                  `starterBars.positions[${index}]`,
+                  `'starterBars.positions[${index}]' must be [xMm, yMm] finite numbers.`,
+                );
+                positionsOk = false;
+              } else {
+                parsed.push([entry[0], entry[1]] as const);
+              }
+            });
+            if (positionsOk) {
+              if (parsed.length !== quantity) {
+                collector.error(
+                  'STARTER_BAR_COUNT_MISMATCH',
+                  'starterBars.positions',
+                  `starterBars.quantity (${quantity}) must match the number of explicit positions (${parsed.length}).`,
+                );
+              }
+              positions = parsed;
+            }
+          }
+        } else if (positionsRaw !== undefined && positionsRaw !== null) {
+          collector.error(
+            'UNEXPECTED_FIELD',
+            'starterBars.positions',
+            "'starterBars.positions' only applies when arrangement is 'explicit-positions'.",
+          );
+        }
+
+        let connectionNote = '';
+        const noteRaw = starterRaw['connectionNote'];
+        if (noteRaw !== undefined && noteRaw !== null) {
+          if (typeof noteRaw !== 'string') {
+            collector.error('NOT_A_STRING', 'starterBars.connectionNote', "'starterBars.connectionNote' must be a string.");
+          } else if (noteRaw.length > MAX_CONNECTION_NOTE_LENGTH) {
+            collector.error(
+              'OUT_OF_RANGE',
+              'starterBars.connectionNote',
+              `'starterBars.connectionNote' must be at most ${MAX_CONNECTION_NOTE_LENGTH} characters; received ${noteRaw.length}.`,
+            );
+          } else {
+            connectionNote = noteRaw;
+          }
+        }
+
+        if (
+          barDiameterMm !== undefined &&
+          quantity !== undefined &&
+          projectionAboveSupportMm !== undefined &&
+          embedmentIntoFootingMm !== undefined &&
+          offsetFromColumnFaceMm !== undefined &&
+          arrangement !== undefined &&
+          shape !== undefined
+        ) {
+          if (!isEthiopianRebarDiameterMm(barDiameterMm)) {
+            collector.error(
+              'BAR_DIAMETER_NOT_IN_CATALOG',
+              'starterBars.barDiameterMm',
+              `Bar diameter Ø${barDiameterMm} mm is not in the Ethiopian nominal rebar catalog (6, 8, 10, 12, 14, 16, 20, 24, 25, 28, 32, 40 mm).`,
+            );
+          } else {
+            starterBars = {
+              barDiameterMm,
+              quantity,
+              arrangement,
+              offsetFromColumnFaceMm,
+              ...(arrangement === 'explicit-positions' ? { positions } : {}),
+              projectionAboveSupportMm,
+              embedmentIntoFootingMm,
+              shape,
+              ...(shape === 'bent-90-bottom' ? { bottomHookLengthMm } : {}),
+              connectionNote,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // Optional construction details (§5) — drawing/quantity representation only.
+  let constructionDetails: NormalizedIsolatedFootingInput['constructionDetails'] | undefined;
+  {
+    const constructionRaw = raw['constructionDetails'];
+    if (constructionRaw !== undefined && constructionRaw !== null) {
+      if (!isPlainObject(constructionRaw)) {
+        collector.error('NOT_AN_OBJECT', 'constructionDetails', "'constructionDetails' must be an object.");
+      } else {
+        rejectUnknownKeys(constructionRaw, CONSTRUCTION_DETAILS_KEYS, 'constructionDetails', collector);
+        const groundLevelMm = readNestedNumber(constructionRaw, 'constructionDetails', 'groundLevelMm', collector, {});
+        let blinding: { readonly thicknessMm: number; readonly extensionMm: number } | undefined;
+        const blindingRaw = constructionRaw['blinding'];
+        if (blindingRaw !== undefined && blindingRaw !== null) {
+          if (!isPlainObject(blindingRaw)) {
+            collector.error('NOT_AN_OBJECT', 'constructionDetails.blinding', "'constructionDetails.blinding' must be an object.");
+          } else {
+            rejectUnknownKeys(blindingRaw, BLINDING_KEYS, 'constructionDetails.blinding', collector);
+            const thicknessMm = readNestedNumber(blindingRaw, 'constructionDetails.blinding', 'thicknessMm', collector, {
+              required: true,
+              minExclusive: 0,
+            });
+            const extensionMm = readNestedNumber(blindingRaw, 'constructionDetails.blinding', 'extensionMm', collector, {
+              required: true,
+              min: 0,
+            });
+            if (thicknessMm !== undefined && extensionMm !== undefined) {
+              blinding = { thicknessMm, extensionMm };
+            }
+          }
+        }
+        if (groundLevelMm !== undefined || blinding !== undefined) {
+          constructionDetails = {
+            ...(groundLevelMm !== undefined ? { groundLevelMm } : {}),
+            ...(blinding !== undefined ? { blinding } : {}),
+          };
+        }
       }
     }
   }
@@ -1087,9 +1839,63 @@ function validateInputInternal(
       );
     }
 
+    // Pedestal (§3C): must fit on the footing at its position; column must sit on it.
+    if (pedestal) {
+      const pedCenterX = pedestal.positionXmm ?? column.positionXmm;
+      const pedCenterY = pedestal.positionYmm ?? column.positionYmm;
+      if (
+        Math.abs(pedCenterX) + pedestal.lengthMm / 2 > planLength / 2 + FIT_TOLERANCE_MM ||
+        Math.abs(pedCenterY) + pedestal.widthMm / 2 > planWidth / 2 + FIT_TOLERANCE_MM
+      ) {
+        collector.geometricError(
+          'PEDESTAL_OUTSIDE_PLAN',
+          'pedestal',
+          `Pedestal dimensions exceed the available footing geometry (${pedestal.lengthMm} × ${pedestal.widthMm} mm at ${round6(pedCenterX)}, ${round6(pedCenterY)} mm on a ${planLength} × ${planWidth} mm plan).`,
+        );
+      }
+      if (
+        column.lengthMm + FIT_TOLERANCE_MM > pedestal.lengthMm ||
+        column.widthMm + FIT_TOLERANCE_MM > pedestal.widthMm ||
+        Math.abs(column.positionXmm - pedCenterX) + column.lengthMm / 2 > pedestal.lengthMm / 2 + FIT_TOLERANCE_MM ||
+        Math.abs(column.positionYmm - pedCenterY) + column.widthMm / 2 > pedestal.widthMm / 2 + FIT_TOLERANCE_MM
+      ) {
+        collector.geometricError(
+          'COLUMN_OUTSIDE_PEDESTAL',
+          'pedestal',
+          `Column extends beyond the pedestal boundary (${column.lengthMm} × ${column.widthMm} mm at ${column.positionXmm}, ${column.positionYmm} mm on pedestal ${pedestal.lengthMm} × ${pedestal.widthMm} mm).`,
+        );
+      }
+    }
+
+    // Starter bars (§3D3): fit checks against the concrete — never silently adjusted.
+    if (starterBars) {
+      if (starterBars.embedmentIntoFootingMm > thickness - reinforcement.coverBottomMm + FIT_TOLERANCE_MM) {
+        collector.geometricError(
+          'STARTER_BARS_NOT_ACCOMMODATED',
+          'starterBars.embedmentIntoFootingMm',
+          `The selected cover cannot be accommodated by this geometry: starter bar embedment ${starterBars.embedmentIntoFootingMm} mm reaches below ${round6(thickness - reinforcement.coverBottomMm)} mm (thickness ${thickness} mm − bottom cover ${reinforcement.coverBottomMm} mm).`,
+        );
+      }
+      const explicitPositions = starterBars.positions ?? [];
+      for (let index = 0; index < explicitPositions.length; index += 1) {
+        const [x, y] = explicitPositions[index]!;
+        if (
+          Math.abs(x) + starterBars.barDiameterMm / 2 > planLength / 2 + FIT_TOLERANCE_MM ||
+          Math.abs(y) + starterBars.barDiameterMm / 2 > planWidth / 2 + FIT_TOLERANCE_MM
+        ) {
+          collector.geometricError(
+            'STARTER_BARS_OUTSIDE_PLAN',
+            `starterBars.positions[${index}]`,
+            `Starter bar at (${x}, ${y}) mm lies outside the footing plan (${planLength} × ${planWidth} mm).`,
+          );
+        }
+      }
+    }
+
     const normalized: NormalizedIsolatedFootingInput = {
       footingMark: footingMark!,
       description,
+      gridReference,
       planLengthMm: planLength,
       planWidthMm: planWidth,
       thicknessMm: thickness,
@@ -1097,9 +1903,12 @@ function validateInputInternal(
       bottomLevelMm: bottomLevelMm!,
       orientationDeg: orientationDeg!,
       column,
+      ...(pedestal !== undefined ? { pedestal } : {}),
       concreteGradeId: concreteGradeId!,
       steelGradeId: steelGradeId!,
       reinforcement,
+      ...(starterBars !== undefined ? { starterBars } : {}),
+      ...(constructionDetails !== undefined ? { constructionDetails } : {}),
       innerMandrelDiameterMm: innerMandrelDiameterMm!,
     };
 
@@ -1183,6 +1992,7 @@ function validateInputInternal(
         // Distribution dry-run (uniform or central-band/outer-band zoning).
         try {
           planBarGroup({
+            mat: 'bottom',
             direction,
             input: normalized,
             method: 'mandrel-centerline-arc',
@@ -1199,22 +2009,170 @@ function validateInputInternal(
       }
     }
 
+    // Optional top mat (§3D2): mirrored stack feasibility, mat-to-mat collision,
+    // envelope fit and distribution dry-run — errors, never silent adjustments.
+    const topMat = normalized.reinforcement.topMat;
+    if (topMat && collector.errorCount === 0) {
+      const topLowerDirection = topMat.topMatLowerDirection;
+      const topUpperDirection: Direction = topLowerDirection === 'alongLength' ? 'alongWidth' : 'alongLength';
+      const topLowerGroup = topMat[topLowerDirection];
+      const topUpperGroup = topMat[topUpperDirection];
+      let topLayers: ReturnType<typeof computeTopMatLayerElevationsMm> | undefined;
+      try {
+        topLayers = computeTopMatLayerElevationsMm({
+          memberThicknessMm: thickness,
+          topClearCoverMm: normalized.reinforcement.coverTopMm,
+          outerTopLayerBarDiameterMm: topUpperGroup.barDiameterMm,
+          innerTopLayerBarDiameterMm: topLowerGroup.barDiameterMm,
+        });
+      } catch (error) {
+        collector.geometricError(
+          'MAT_STACK_INFEASIBLE',
+          'reinforcement.topMat',
+          `The selected cover cannot be accommodated by this geometry: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (topLayers !== undefined && layers !== undefined) {
+        // Bottom-mat upper layer surface vs top-mat inner layer surface must not collide.
+        const bottomMatTopSurfaceMm = layers.upperLayerCenterZMm + upperGroup.barDiameterMm / 2;
+        const topMatBottomSurfaceMm = topLayers.innerTopLayerCenterZMm - topLowerGroup.barDiameterMm / 2;
+        if (bottomMatTopSurfaceMm > topMatBottomSurfaceMm + FIT_TOLERANCE_MM) {
+          collector.geometricError(
+            'MAT_STACK_INFEASIBLE',
+            'reinforcement.topMat',
+            `The selected cover cannot be accommodated by this geometry: the bottom mat top surface (${round6(bottomMatTopSurfaceMm)} mm) collides with the top mat lower layer (${round6(topMatBottomSurfaceMm)} mm above the footing bottom face).`,
+          );
+        }
+        for (const direction of ['alongLength', 'alongWidth'] as const) {
+          const groupPath = `reinforcement.topMat.${direction}`;
+          const group = topMat[direction];
+          const isInner = direction === topLowerDirection;
+          const runSpanMm = direction === 'alongLength' ? planLength : planWidth;
+          try {
+            const fit = verifyBentBarEnvelopeFit({
+              memberSpanMm: runSpanMm,
+              memberThicknessMm: thickness,
+              startClearCoverMm: normalized.reinforcement.coverSideMm,
+              endClearCoverMm: normalized.reinforcement.coverSideMm,
+              // Mirrored Z about the member: the top face acts as the "bottom" for top bars.
+              bottomClearCoverMm: normalized.reinforcement.coverTopMm,
+              topClearCoverMm: normalized.reinforcement.coverBottomMm,
+              layerBottomOffsetMm: isInner ? topUpperGroup.barDiameterMm : 0,
+              barDiameterMm: group.barDiameterMm,
+              innerMandrelRadiusMm: normalized.innerMandrelDiameterMm / 2,
+              hookOuterHeightMm: group.hookHeightMm,
+            });
+            if (!fit.fitsAll) {
+              collector.geometricError(
+                'BAR_ENVELOPE_FIT_FAILED',
+                groupPath,
+                `Top bars '${direction}' (Ø${group.barDiameterMm}${group.hookHeightMm > 0 ? `, hooks ${group.hookHeightMm} mm` : ''}) do not fit the concrete envelope: ${fit.issues.join(' ')}`,
+              );
+            }
+          } catch (error) {
+            collector.geometricError(
+              'BAR_ENVELOPE_FIT_FAILED',
+              groupPath,
+              error instanceof Error ? error.message : String(error),
+            );
+          }
+          try {
+            planBarGroup({
+              mat: 'top',
+              direction,
+              input: normalized,
+              method: 'mandrel-centerline-arc',
+              layer: isInner ? 'lower' : 'upper',
+              layerCenterZMm: isInner ? topLayers.innerTopLayerCenterZMm : topLayers.outerTopLayerCenterZMm,
+            });
+          } catch (error) {
+            collector.geometricError(
+              'BAR_DISTRIBUTION_INFEASIBLE',
+              groupPath,
+              error instanceof Error ? error.message : String(error),
+            );
+          }
+        }
+      }
+    }
+
+    // Optional starter bars (§3D3): planned-position dry-run (rectangular-ring or explicit).
+    if (starterBars && collector.errorCount === 0) {
+      if (
+        starterBars.arrangement === 'rectangular-ring' &&
+        starterBars.offsetFromColumnFaceMm + starterBars.barDiameterMm / 2 >
+          Math.min(column.lengthMm, column.widthMm) / 2 + FIT_TOLERANCE_MM
+      ) {
+        collector.geometricError(
+          'STARTER_BARS_NOT_ACCOMMODATED',
+          'starterBars.offsetFromColumnFaceMm',
+          `Starter bar offset (${starterBars.offsetFromColumnFaceMm} mm) plus half bar diameter exceeds the available column geometry (${column.lengthMm} × ${column.widthMm} mm).`,
+        );
+      }
+      try {
+        const planned = planStarterBars(normalized, 'mandrel-centerline-arc');
+        for (let index = 0; index < planned.positionsMm.length; index += 1) {
+          const [x, y] = planned.positionsMm[index]!;
+          if (
+            Math.abs(x) + starterBars.barDiameterMm / 2 > planLength / 2 + FIT_TOLERANCE_MM ||
+            Math.abs(y) + starterBars.barDiameterMm / 2 > planWidth / 2 + FIT_TOLERANCE_MM
+          ) {
+            collector.geometricError(
+              'STARTER_BARS_OUTSIDE_PLAN',
+              `starterBars.positions[${index}]`,
+              `Starter bar at (${x}, ${y}) mm lies outside the footing plan (${planLength} × ${planWidth} mm).`,
+            );
+          }
+        }
+      } catch (error) {
+        collector.geometricError(
+          'STARTER_BARS_NOT_ACCOMMODATED',
+          'starterBars',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+
     // Mandrel advisory against ES EN 1992-1-1:2015 Table 8.1N minima for bent bars
     // (non-blocking: the engineer owns input acceptance; Axumatic never certifies).
     if (steelGrade) {
+      const bentGroups: { readonly label: string; readonly barDiameterMm: number; readonly bendMm: number }[] = [];
       for (const direction of ['alongLength', 'alongWidth'] as const) {
-        const group = normalized.reinforcement.bottomMat[direction];
-        if (group.hookHeightMm <= 0) continue;
+        const bottomGroup = normalized.reinforcement.bottomMat[direction];
+        if (bottomGroup.hookHeightMm > 0) {
+          bentGroups.push({
+            label: `bottom '${direction}' hooks ${bottomGroup.hookHeightMm} mm`,
+            barDiameterMm: bottomGroup.barDiameterMm,
+            bendMm: bottomGroup.hookHeightMm,
+          });
+        }
+        const topGroup = normalized.reinforcement.topMat?.[direction];
+        if (topGroup && topGroup.hookHeightMm > 0) {
+          bentGroups.push({
+            label: `top '${direction}' hooks ${topGroup.hookHeightMm} mm`,
+            barDiameterMm: topGroup.barDiameterMm,
+            bendMm: topGroup.hookHeightMm,
+          });
+        }
+      }
+      if (normalized.starterBars && normalized.starterBars.shape === 'bent-90-bottom') {
+        bentGroups.push({
+          label: `starter bar bottom hooks ${normalized.starterBars.bottomHookLengthMm ?? 0} mm`,
+          barDiameterMm: normalized.starterBars.barDiameterMm,
+          bendMm: normalized.starterBars.bottomHookLengthMm ?? 0,
+        });
+      }
+      for (const bent of bentGroups) {
         try {
           const mandrel = resolveEc2Table8_1NMandrel({
-            barDiameterMm: group.barDiameterMm,
+            barDiameterMm: bent.barDiameterMm,
             steelGrade,
           });
           if (normalized.innerMandrelDiameterMm < mandrel.minimumMandrelDiameterMm) {
             collector.advisory(
               'MANDREL_BELOW_EC2_MINIMUM',
               'innerMandrelDiameterMm',
-              `innerMandrelDiameterMm (${normalized.innerMandrelDiameterMm} mm) is below the ${mandrel.multiplier}Ø minimum (${mandrel.minimumMandrelDiameterMm} mm) for bent Ø${group.barDiameterMm} mm bars ('${direction}' hooks ${group.hookHeightMm} mm). Bending below this mandrel risks bar damage.`,
+              `innerMandrelDiameterMm (${normalized.innerMandrelDiameterMm} mm) is below the ${mandrel.multiplier}Ø minimum (${mandrel.minimumMandrelDiameterMm} mm) for bent Ø${bent.barDiameterMm} mm bars (${bent.label}). Bending below this mandrel risks bar damage.`,
               mandrel.clauseReference,
             );
           }
@@ -1279,6 +2237,8 @@ function barCenterlinesWorld(plan: BarGroupPlan, input: NormalizedIsolatedFootin
   const z = plan.layerCenterZMm;
   const d = plan.barDiameterMm;
   const h = plan.hookHeightMm;
+  // Bottom-mat hooks rise (+z); top-mat hooks turn down toward the footing (−z).
+  const hookEndZ = plan.mat === 'top' ? z - h + d : z + h - d;
 
   return plan.positionsMm.map((position) => {
     const lateral = position - halfDist;
@@ -1287,10 +2247,10 @@ function barCenterlinesWorld(plan: BarGroupPlan, input: NormalizedIsolatedFootin
         const x0 = runStart + d / 2;
         const x1 = runEnd - d / 2;
         return [
-          point3(x0, lateral, z + h - d),
+          point3(x0, lateral, hookEndZ),
           point3(x0, lateral, z),
           point3(x1, lateral, z),
-          point3(x1, lateral, z + h - d),
+          point3(x1, lateral, hookEndZ),
         ];
       }
       return [point3(runStart, lateral, z), point3(runEnd, lateral, z)];
@@ -1299,14 +2259,46 @@ function barCenterlinesWorld(plan: BarGroupPlan, input: NormalizedIsolatedFootin
       const y0 = runStart + d / 2;
       const y1 = runEnd - d / 2;
       return [
-        point3(lateral, y0, z + h - d),
+        point3(lateral, y0, hookEndZ),
         point3(lateral, y0, z),
         point3(lateral, y1, z),
-        point3(lateral, y1, z + h - d),
+        point3(lateral, y1, hookEndZ),
       ];
     }
     return [point3(lateral, runStart, z), point3(lateral, runEnd, z)];
   });
+}
+
+/** Starter-bar world centerlines: verticals with an optional bottom hook toward the column centre. */
+function starterBarCenterlinesWorld(
+  starter: StarterBarPlan,
+  input: NormalizedIsolatedFootingInput,
+): readonly (readonly Point3D[])[] {
+  const col = input.column;
+  return starter.positionsMm.map(([x, y]) => {
+    if (starter.shape === 'bent-90-bottom') {
+      // Hook leg aims at the column centre (documented convention); degenerate offset falls back to +X.
+      const dx = col.positionXmm - x;
+      const dy = col.positionYmm - y;
+      const length = Math.hypot(dx, dy);
+      const dirX = length > FIT_TOLERANCE_MM ? dx / length : 1;
+      const dirY = length > FIT_TOLERANCE_MM ? dy / length : 0;
+      return [
+        point3(x + dirX * starter.bottomHookLengthMm, y + dirY * starter.bottomHookLengthMm, starter.zFromMm),
+        point3(x, y, starter.zFromMm),
+        point3(x, y, starter.zToMm),
+      ];
+    }
+    return [point3(x, y, starter.zFromMm), point3(x, y, starter.zToMm)];
+  });
+}
+
+/** Presentation callout (§10 category C): `Ø16 @ 150 mm c/c` or `12 Ø16` for count mode. */
+function formatBarCallout(group: NormalizedIsolatedFootingBarGroupInput): string {
+  if (group.spacingMm !== undefined) {
+    return `Ø${group.barDiameterMm} @ ${group.spacingMm} mm c/c`;
+  }
+  return `${group.count ?? 0} Ø${group.barDiameterMm}`;
 }
 
 function buildDrawing2DPayload(
@@ -1322,13 +2314,19 @@ function buildDrawing2DPayload(
   // Mat layer bar lines run in the local plan frame (origin at plan center).
   const matLayers = model.groups.map((plan) => {
     const halfRun = plan.runSpanMm / 2;
+    const groupInput =
+      plan.mat === 'top'
+        ? input.reinforcement.topMat![plan.direction]
+        : input.reinforcement.bottomMat[plan.direction];
     return {
+      mat: plan.mat,
       direction: plan.direction,
       layer: plan.layer,
       barMark: plan.barMark,
       barDiameterMm: plan.barDiameterMm,
       hookHeightMm: plan.hookHeightMm,
       count: plan.count,
+      callout: formatBarCallout(groupInput),
       positionsMm: plan.positionsMm.map(round6),
       runStartMm: round6(-halfRun + input.reinforcement.coverSideMm),
       runEndMm: round6(halfRun - input.reinforcement.coverSideMm),
@@ -1336,6 +2334,30 @@ function buildDrawing2DPayload(
       ...(plan.zoningSummary !== undefined ? { zoningSummary: plan.zoningSummary } : {}),
     };
   });
+
+  const notes = [
+    'Dimension text is stored as label data only (ENG-003).',
+    `Concrete grade ${input.concreteGradeId} is recorded from engineer input; no mix design is performed.`,
+    `Inner mandrel Ø${input.innerMandrelDiameterMm} mm stated per ES ISO 3766:2003 Clause 6.2.`,
+  ];
+  if (input.reinforcement.topMat) {
+    notes.push(
+      `Top mat: ${formatBarCallout(input.reinforcement.topMat.alongLength)} (X) / ${formatBarCallout(input.reinforcement.topMat.alongWidth)} (Y); lower top-mat layer direction '${input.reinforcement.topMat.topMatLowerDirection}'.`,
+    );
+  }
+  if (model.starterBars) {
+    notes.push(
+      `Starter bars ${model.starterBars.barMark}: ${model.starterBars.quantity} Ø${model.starterBars.barDiameterMm}; ${model.starterBars.arrangementConvention}`,
+    );
+    if (model.starterBars.connectionNote) {
+      notes.push(`Starter bar connection note: ${model.starterBars.connectionNote}`);
+    }
+  }
+  if (input.constructionDetails?.blinding) {
+    notes.push(
+      `Blinding (plain concrete): ${input.constructionDetails.blinding.thicknessMm} mm thick, ${input.constructionDetails.blinding.extensionMm} mm beyond all faces; no material grade assumed.`,
+    );
+  }
 
   return {
     schema: 'axumatic.isolated-footing.drawing-2d/v1',
@@ -1355,6 +2377,7 @@ function buildDrawing2DPayload(
       topLevelMm: input.topLevelMm,
       bottomLevelMm: input.bottomLevelMm,
       concreteGradeId: input.concreteGradeId,
+      gridReference: input.gridReference,
       column: {
         outlineMm: [
           [round6(col.positionXmm - col.lengthMm / 2), round6(col.positionYmm - col.widthMm / 2)],
@@ -1364,6 +2387,66 @@ function buildDrawing2DPayload(
         ],
         pedestalHeightMm: col.pedestalHeightMm,
       },
+      ...(input.pedestal
+        ? {
+            pedestal: {
+              heightMm: input.pedestal.heightMm,
+              centerMm: [
+                round6(input.pedestal.positionXmm ?? col.positionXmm),
+                round6(input.pedestal.positionYmm ?? col.positionYmm),
+              ] as const,
+              outlineMm: [
+                [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) - input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) - input.pedestal.widthMm / 2),
+                ],
+                [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) + input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) - input.pedestal.widthMm / 2),
+                ],
+                [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) + input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) + input.pedestal.widthMm / 2),
+                ],
+                [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) - input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) + input.pedestal.widthMm / 2),
+                ],
+              ],
+            },
+          }
+        : {}),
+      ...(input.constructionDetails?.blinding
+        ? {
+            blinding: {
+              thicknessMm: input.constructionDetails.blinding.thicknessMm,
+              extensionMm: input.constructionDetails.blinding.extensionMm,
+              outlineMm: [
+                [-halfL - input.constructionDetails.blinding.extensionMm, -halfW - input.constructionDetails.blinding.extensionMm],
+                [halfL + input.constructionDetails.blinding.extensionMm, -halfW - input.constructionDetails.blinding.extensionMm],
+                [halfL + input.constructionDetails.blinding.extensionMm, halfW + input.constructionDetails.blinding.extensionMm],
+                [-halfL - input.constructionDetails.blinding.extensionMm, halfW + input.constructionDetails.blinding.extensionMm],
+              ],
+            },
+          }
+        : {}),
+      ...(input.constructionDetails?.groundLevelMm !== undefined
+        ? { groundLevelMm: input.constructionDetails.groundLevelMm }
+        : {}),
+      ...(model.starterBars
+        ? {
+            starterBars: {
+              barMark: model.starterBars.barMark,
+              barDiameterMm: model.starterBars.barDiameterMm,
+              quantity: model.starterBars.quantity,
+              shape: model.starterBars.shape,
+              positionsMm: model.starterBars.positionsMm.map(([x, y]) => [round6(x), round6(y)] as const),
+              arrangementConvention: model.starterBars.arrangementConvention,
+              connectionNote: model.starterBars.connectionNote,
+              callout: `${model.starterBars.quantity} Ø${model.starterBars.barDiameterMm} starter bars`,
+            },
+          }
+        : {}),
       covers: {
         coverBottomMm: input.reinforcement.coverBottomMm,
         coverTopMm: input.reinforcement.coverTopMm,
@@ -1371,6 +2454,12 @@ function buildDrawing2DPayload(
       },
       lowerLayerCenterZMm: round6(model.lowerLayerCenterZMm),
       upperLayerCenterZMm: round6(model.upperLayerCenterZMm),
+      ...(model.outerTopLayerCenterZMm !== undefined
+        ? { outerTopLayerCenterZMm: round6(model.outerTopLayerCenterZMm) }
+        : {}),
+      ...(model.innerTopLayerCenterZMm !== undefined
+        ? { innerTopLayerCenterZMm: round6(model.innerTopLayerCenterZMm) }
+        : {}),
       matLayers,
       dimensions: [
         {
@@ -1397,12 +2486,36 @@ function buildDrawing2DPayload(
           fromMm: [round6(col.positionXmm - col.lengthMm / 2), round6(col.positionYmm - col.widthMm / 2)],
           toMm: [round6(col.positionXmm - col.lengthMm / 2), round6(col.positionYmm + col.widthMm / 2)],
         },
+        ...(input.pedestal
+          ? [
+              {
+                id: 'pedestal-length',
+                label: `${input.pedestal.lengthMm}`,
+                fromMm: [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) - input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) - input.pedestal.widthMm / 2),
+                ] as readonly [number, number],
+                toMm: [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) + input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) - input.pedestal.widthMm / 2),
+                ] as readonly [number, number],
+              },
+              {
+                id: 'pedestal-width',
+                label: `${input.pedestal.widthMm}`,
+                fromMm: [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) - input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) - input.pedestal.widthMm / 2),
+                ] as readonly [number, number],
+                toMm: [
+                  round6((input.pedestal.positionXmm ?? col.positionXmm) - input.pedestal.lengthMm / 2),
+                  round6((input.pedestal.positionYmm ?? col.positionYmm) + input.pedestal.widthMm / 2),
+                ] as readonly [number, number],
+              },
+            ]
+          : []),
       ],
-      notes: [
-        'Dimension text is stored as label data only (ENG-003).',
-        `Concrete grade ${input.concreteGradeId} is recorded from engineer input; no mix design is performed.`,
-        `Inner mandrel Ø${input.innerMandrelDiameterMm} mm stated per ES ISO 3766:2003 Clause 6.2.`,
-      ],
+      notes,
     },
     sections: buildSections(input, model),
   };
@@ -1419,24 +2532,91 @@ function buildSections(
     // Cut plane perpendicular to `cutAxis`, at its center. `u` runs along the other axis.
     // Vertical datum: z = 0 at the footing bottom face (matches scene-3d and layer elevations).
     const uHalf = cutAxis === 'x' ? halfW : halfL;
-    const inPlanePlan = model.groups.find((g) => g.distributionAxis === cutAxis)!;
-    const piercingPlan = model.groups.find((g) => g.distributionAxis !== cutAxis)!;
-
-    // Representative in-plane bar: the one nearest the cut centerline (ties -> first).
-    let representativeIndex = 0;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    inPlanePlan.positionsMm.forEach((position, index) => {
-      const distance = Math.abs(position - inPlanePlan.distributionSpanMm / 2);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        representativeIndex = index;
+    const matPairs: { readonly mat: 'bottom' | 'top'; readonly inPlane: BarGroupPlan; readonly piercing: BarGroupPlan }[] = [];
+    for (const mat of ['bottom', 'top'] as const) {
+      const matGroups = model.groups.filter((g) => g.mat === mat);
+      if (matGroups.length === 2) {
+        matPairs.push({
+          mat,
+          inPlane: matGroups.find((g) => g.distributionAxis === cutAxis)!,
+          piercing: matGroups.find((g) => g.distributionAxis !== cutAxis)!,
+        });
       }
-    });
+    }
+
+    const inPlaneBars: Record<string, unknown>[] = [];
+    const piercingBars: Record<string, unknown>[] = [];
+    for (const pair of matPairs) {
+      // Representative in-plane bar: the one nearest the cut centerline (ties -> first).
+      let representativeIndex = 0;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      pair.inPlane.positionsMm.forEach((position, index) => {
+        const distance = Math.abs(position - pair.inPlane.distributionSpanMm / 2);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          representativeIndex = index;
+        }
+      });
+      inPlaneBars.push({
+        mat: pair.mat,
+        barMark: pair.inPlane.barMark,
+        direction: pair.inPlane.direction,
+        layer: pair.inPlane.layer,
+        barDiameterMm: pair.inPlane.barDiameterMm,
+        hookHeightMm: pair.inPlane.hookHeightMm,
+        zCenterMm: round6(pair.inPlane.layerCenterZMm),
+        uFromMm: round6(-pair.inPlane.runSpanMm / 2 + input.reinforcement.coverSideMm),
+        uToMm: round6(pair.inPlane.runSpanMm / 2 - input.reinforcement.coverSideMm),
+        representativePositionMm: round6(
+          pair.inPlane.positionsMm[representativeIndex]! - pair.inPlane.distributionSpanMm / 2,
+        ),
+        representative: true,
+      });
+      for (const position of pair.piercing.positionsMm) {
+        piercingBars.push({
+          mat: pair.mat,
+          barMark: pair.piercing.barMark,
+          direction: pair.piercing.direction,
+          layer: pair.piercing.layer,
+          barDiameterMm: pair.piercing.barDiameterMm,
+          zCenterMm: round6(pair.piercing.layerCenterZMm),
+          uPositionMm: round6(position - pair.piercing.distributionSpanMm / 2),
+        });
+      }
+    }
+
+    // Starter bars (vertical) projected at their exact u positions; the hook leg
+    // aims at the column centre and is reported as its u-component.
+    const dowels: Record<string, unknown>[] = [];
+    if (model.starterBars) {
+      const colCenterU = cutAxis === 'x' ? input.column.positionYmm : input.column.positionXmm;
+      const colCenterPerp = cutAxis === 'x' ? input.column.positionXmm : input.column.positionYmm;
+      for (const [x, y] of model.starterBars.positionsMm) {
+        const u = cutAxis === 'x' ? y : x;
+        const perp = cutAxis === 'x' ? x : y;
+        let hookUMm = 0;
+        if (model.starterBars.shape === 'bent-90-bottom') {
+          const dPerp = colCenterPerp - perp;
+          const dU = colCenterU - u;
+          const length = Math.hypot(dPerp, dU);
+          const dirU = length > FIT_TOLERANCE_MM ? dU / length : 0;
+          hookUMm = round6(dirU * model.starterBars.bottomHookLengthMm);
+        }
+        dowels.push({
+          barMark: model.starterBars.barMark,
+          barDiameterMm: model.starterBars.barDiameterMm,
+          uPositionMm: round6(u),
+          zFromMm: round6(model.starterBars.zFromMm),
+          zToMm: round6(model.starterBars.zToMm),
+          hookUMm,
+        });
+      }
+    }
 
     return {
       id,
       convention:
-        'One representative bar of each in-plane layer in elevation; all perpendicular bars shown as dots at their exact cut positions.',
+        'One representative bar of each in-plane layer in elevation; all perpendicular bars and dowels shown at their exact cut positions.',
       uAxis: cutAxis === 'x' ? 'y' : 'x',
       profileOutlineMm: [
         [-uHalf, 0],
@@ -1445,35 +2625,43 @@ function buildSections(
         [-uHalf, input.thicknessMm],
       ],
       levels: { topLevelMm: input.topLevelMm, bottomLevelMm: input.bottomLevelMm },
+      ...(input.constructionDetails?.groundLevelMm !== undefined
+        ? {
+            groundLevelZMm: round6(input.constructionDetails.groundLevelMm - input.bottomLevelMm),
+            groundLevelMm: input.constructionDetails.groundLevelMm,
+          }
+        : {}),
+      ...(input.constructionDetails?.blinding
+        ? {
+            blindingProfileMm: [
+              [-uHalf - input.constructionDetails.blinding.extensionMm, -input.constructionDetails.blinding.thicknessMm],
+              [uHalf + input.constructionDetails.blinding.extensionMm, -input.constructionDetails.blinding.thicknessMm],
+              [uHalf + input.constructionDetails.blinding.extensionMm, 0],
+              [-uHalf - input.constructionDetails.blinding.extensionMm, 0],
+            ],
+          }
+        : {}),
       columnProfileMm: {
         centerUMm: round6(cutAxis === 'x' ? input.column.positionYmm : input.column.positionXmm),
         widthMm: cutAxis === 'x' ? input.column.widthMm : input.column.lengthMm,
         pedestalHeightMm: input.column.pedestalHeightMm,
       },
-      inPlaneBars: [
-        {
-          barMark: inPlanePlan.barMark,
-          direction: inPlanePlan.direction,
-          layer: inPlanePlan.layer,
-          barDiameterMm: inPlanePlan.barDiameterMm,
-          hookHeightMm: inPlanePlan.hookHeightMm,
-          zCenterMm: round6(inPlanePlan.layerCenterZMm),
-          uFromMm: round6(-inPlanePlan.runSpanMm / 2 + input.reinforcement.coverSideMm),
-          uToMm: round6(inPlanePlan.runSpanMm / 2 - input.reinforcement.coverSideMm),
-          representativePositionMm: round6(
-            inPlanePlan.positionsMm[representativeIndex]! - inPlanePlan.distributionSpanMm / 2,
-          ),
-          representative: true,
-        },
-      ],
-      piercingBars: piercingPlan.positionsMm.map((position) => ({
-        barMark: piercingPlan.barMark,
-        direction: piercingPlan.direction,
-        layer: piercingPlan.layer,
-        barDiameterMm: piercingPlan.barDiameterMm,
-        zCenterMm: round6(piercingPlan.layerCenterZMm),
-        uPositionMm: round6(position - piercingPlan.distributionSpanMm / 2),
-      })),
+      ...(input.pedestal
+        ? {
+            pedestalProfileMm: {
+              centerUMm: round6(
+                cutAxis === 'x'
+                  ? input.pedestal.positionYmm ?? input.column.positionYmm
+                  : input.pedestal.positionXmm ?? input.column.positionXmm,
+              ),
+              widthMm: cutAxis === 'x' ? input.pedestal.widthMm : input.pedestal.lengthMm,
+              heightMm: input.pedestal.heightMm,
+            },
+          }
+        : {}),
+      inPlaneBars,
+      piercingBars,
+      ...(dowels.length > 0 ? { dowels } : {}),
     };
   };
 
@@ -1493,28 +2681,52 @@ function buildScene3DPayload(
   const halfW = input.planWidthMm / 2;
   const col = input.column;
 
-  const box = (cx: number, cy: number, zMin: number, zMax: number, lx: number, ly: number): Point3D[] =>
+  // Corners as [x, y, z] tuples — the pinned `scene-3d/v1` shape (viewers read indices).
+  const box = (
+    cx: number,
+    cy: number,
+    zMin: number,
+    zMax: number,
+    lx: number,
+    ly: number,
+  ): (readonly [number, number, number])[] =>
     [
-      point3(cx - lx / 2, cy - ly / 2, zMin),
-      point3(cx + lx / 2, cy - ly / 2, zMin),
-      point3(cx + lx / 2, cy + ly / 2, zMin),
-      point3(cx - lx / 2, cy + ly / 2, zMin),
-      point3(cx - lx / 2, cy - ly / 2, zMax),
-      point3(cx + lx / 2, cy - ly / 2, zMax),
-      point3(cx + lx / 2, cy + ly / 2, zMax),
-      point3(cx - lx / 2, cy + ly / 2, zMax),
+      [round6(cx - lx / 2), round6(cy - ly / 2), round6(zMin)],
+      [round6(cx + lx / 2), round6(cy - ly / 2), round6(zMin)],
+      [round6(cx + lx / 2), round6(cy + ly / 2), round6(zMin)],
+      [round6(cx - lx / 2), round6(cy + ly / 2), round6(zMin)],
+      [round6(cx - lx / 2), round6(cy - ly / 2), round6(zMax)],
+      [round6(cx + lx / 2), round6(cy - ly / 2), round6(zMax)],
+      [round6(cx + lx / 2), round6(cy + ly / 2), round6(zMax)],
+      [round6(cx - lx / 2), round6(cy + ly / 2), round6(zMax)],
     ];
 
-  const rebarBars = model.groups.flatMap((plan) =>
-    barCenterlinesWorld(plan, input).map((centerlineMm) => ({
-      barMark: plan.barMark,
-      direction: plan.direction,
-      layer: plan.layer,
-      barDiameterMm: plan.barDiameterMm,
-      shapeKey: plan.shapeKey,
-      centerlineMm: centerlineMm.map((p) => [round6(p.x), round6(p.y), round6(p.z)] as const),
-    })),
-  );
+  const rebarBars = [
+    ...model.groups.flatMap((plan) =>
+      barCenterlinesWorld(plan, input).map((centerlineMm) => ({
+        role: 'mat-bar' as const,
+        mat: plan.mat,
+        barMark: plan.barMark,
+        direction: plan.direction,
+        layer: plan.layer,
+        barDiameterMm: plan.barDiameterMm,
+        shapeKey: plan.shapeKey,
+        centerlineMm: centerlineMm.map((p) => [round6(p.x), round6(p.y), round6(p.z)] as const),
+      })),
+    ),
+    ...(model.starterBars
+      ? starterBarCenterlinesWorld(model.starterBars, input).map((centerlineMm) => ({
+          role: 'starter-bar' as const,
+          mat: 'none' as const,
+          barMark: model.starterBars!.barMark,
+          direction: 'vertical' as const,
+          layer: 'single' as const,
+          barDiameterMm: model.starterBars!.barDiameterMm,
+          shapeKey: model.starterBars!.shapeKey,
+          centerlineMm: centerlineMm.map((p) => [round6(p.x), round6(p.y), round6(p.z)] as const),
+        }))
+      : []),
+  ];
 
   return {
     schema: 'axumatic.isolated-footing.scene-3d/v1',
@@ -1523,19 +2735,51 @@ function buildScene3DPayload(
     source: sourceBlock(context, inputFingerprint),
     frame: 'local-plan-frame (origin at plan center, Z up from the footing bottom face)',
     solids: [
+      ...(input.constructionDetails?.blinding
+        ? [
+            {
+              role: 'blinding',
+              concreteGradeId: null,
+              cornersMm: box(
+                0,
+                0,
+                -input.constructionDetails.blinding.thicknessMm,
+                0,
+                input.planLengthMm + 2 * input.constructionDetails.blinding.extensionMm,
+                input.planWidthMm + 2 * input.constructionDetails.blinding.extensionMm,
+              ),
+            },
+          ]
+        : []),
       {
         role: 'footing',
         concreteGradeId: input.concreteGradeId,
         cornersMm: box(0, 0, 0, input.thicknessMm, input.planLengthMm, input.planWidthMm),
       },
+      ...(input.pedestal
+        ? [
+            {
+              role: 'pedestal',
+              concreteGradeId: input.concreteGradeId,
+              cornersMm: box(
+                input.pedestal.positionXmm ?? col.positionXmm,
+                input.pedestal.positionYmm ?? col.positionYmm,
+                input.thicknessMm,
+                input.thicknessMm + input.pedestal.heightMm,
+                input.pedestal.lengthMm,
+                input.pedestal.widthMm,
+              ),
+            },
+          ]
+        : []),
       {
         role: 'column',
         concreteGradeId: input.concreteGradeId,
         cornersMm: box(
           col.positionXmm,
           col.positionYmm,
-          input.thicknessMm,
-          input.thicknessMm + col.pedestalHeightMm,
+          input.thicknessMm + (input.pedestal?.heightMm ?? 0),
+          input.thicknessMm + (input.pedestal?.heightMm ?? 0) + col.pedestalHeightMm,
           col.lengthMm,
           col.widthMm,
         ),
@@ -1551,22 +2795,34 @@ function buildScheduleRows(
 ): readonly Record<string, unknown>[] {
   // Aggregate by persistent bar mark: identical shapes (same canonical shape key => same
   // mark) combine quantities across directions/layers (ADR-0005 bar-mark deduplication).
+  type ScheduledPlan = BarGroupPlan | StarterBarPlan;
+  const allPlans: readonly ScheduledPlan[] = [
+    ...model.groups,
+    ...(model.starterBars ? [model.starterBars] : []),
+  ];
   const byMark = new Map<
     string,
     {
-      readonly plan: BarGroupPlan;
+      readonly plan: ScheduledPlan;
       quantity: number;
       readonly usedIn: Record<string, unknown>[];
     }
   >();
-  for (const plan of model.groups) {
+  for (const plan of allPlans) {
     const existing = byMark.get(plan.barMark);
-    const usage = { direction: plan.direction, layer: plan.layer, count: plan.count };
+    const usage =
+      'mat' in plan
+        ? { role: 'mat-bar', mat: plan.mat, direction: plan.direction, layer: plan.layer, count: plan.count }
+        : { role: 'starter-bar', count: plan.quantity, shape: plan.shape };
     if (existing) {
-      existing.quantity += plan.count;
+      existing.quantity += 'mat' in plan ? plan.count : plan.quantity;
       existing.usedIn.push(usage);
     } else {
-      byMark.set(plan.barMark, { plan, quantity: plan.count, usedIn: [usage] });
+      byMark.set(plan.barMark, {
+        plan,
+        quantity: 'mat' in plan ? plan.count : plan.quantity,
+        usedIn: [usage],
+      });
     }
   }
 
@@ -1616,7 +2872,9 @@ function buildBarBendingSchedulePayload(
       innerMandrelDiameterMm: input.innerMandrelDiameterMm,
     },
     rows: rows.map((row) => {
-      const plan = model.groups.find((g) => g.barMark === row['barMark'])!;
+      const plan = [...model.groups, ...(model.starterBars ? [model.starterBars] : [])].find(
+        (g) => g.barMark === row['barMark'],
+      )!;
       return {
         ...row,
         cutLengthBreakdownMm: {
@@ -1681,6 +2939,7 @@ function buildReinforcementSchedulePayload(
 
 function buildExportManifestPayload(
   input: NormalizedIsolatedFootingInput,
+  model: FootingModel,
   context: ModuleGenerationContext,
   inputFingerprint: string,
   rulePack: DetailingRulePack,
@@ -1702,8 +2961,17 @@ function buildExportManifestPayload(
     },
     artifactKinds,
     deterministic: true,
+    // Derived geometric data (spec §10 category B) — computed from engineer inputs,
+    // never replacing them. Shapes the FORM's read-only derived quantities panel.
+    quantities: {
+      planAreaMm2: round6(model.quantities.planAreaMm2),
+      padConcreteMm3: round6(model.quantities.padConcreteMm3),
+      padConcreteM3: round6(model.quantities.padConcreteMm3 / 1_000_000_000),
+      pedestalConcreteMm3: round6(model.quantities.pedestalConcreteMm3),
+      blindingVolumeMm3: round6(model.quantities.blindingVolumeMm3),
+    },
     limitations: [
-      'V1 configuration: rectangular/square pad footing, bottom reinforcement mat only (topMat rejected).',
+      'Configuration: rectangular/square pad footing; optional top mat, starter bars, pedestal, ground level and blinding are represented only when supplied by the engineer (Form & Detailing Workflow spec).',
       'No structural analysis or code certification of adequacy is performed.',
       'DXF/DWG/PDF/XLSX exchange exporters consume this JSON payload set (roadmap Step 5).',
     ],
@@ -1824,7 +3092,7 @@ export const ISOLATED_FOOTING_MODULE: StructuralDetailingModule<NormalizedIsolat
       title: `${normalized.footingMark} — Export Manifest`,
       mediaType: 'application/json',
       payloadJson: JSON.stringify(
-        buildExportManifestPayload(normalized, context, inputFingerprint, rulePack, SUPPORTED_ARTIFACT_KINDS),
+        buildExportManifestPayload(normalized, model, context, inputFingerprint, rulePack, SUPPORTED_ARTIFACT_KINDS),
       ),
       dependsOnDeliverablePreferences: false,
       dependsOnBbsPreferences: false,

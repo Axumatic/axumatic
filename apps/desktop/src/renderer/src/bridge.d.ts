@@ -29,6 +29,11 @@ export interface ModelingSlotSummary {
   readonly dependsOnBbsPreferences: boolean;
 }
 
+export interface ModelingMigrationFlag {
+  readonly code: string;
+  readonly message: string;
+}
+
 export interface ModelingElementSummary {
   readonly objectId: string;
   readonly humanMark: string;
@@ -39,6 +44,14 @@ export interface ModelingElementSummary {
   readonly authoritativeInput: Record<string, unknown>;
   readonly slots: readonly ModelingSlotSummary[];
   readonly reinforcementSteelKg: number | null;
+  readonly migrationFlags: readonly ModelingMigrationFlag[];
+}
+
+export interface ModelingPreviewResult {
+  readonly status: 'valid' | 'invalid' | 'hold-incomplete';
+  readonly issues: readonly ModelingIssue[];
+  readonly payloads: Readonly<Record<string, unknown>>;
+  readonly quantities: Readonly<Record<string, number>> | null;
 }
 
 export interface ModelingIssueDto {
@@ -115,6 +128,7 @@ declare global {
       modelingListElements(): Promise<ModelingElementSummary[]>;
       modelingListTasks(): Promise<ModelingTaskDto[]>;
       modelingCreateFooting(input: unknown): Promise<ModelingCreateResult>;
+      modelingPreviewFooting(input: unknown): Promise<ModelingPreviewResult>;
       modelingGenerate(objectId: string): Promise<ModelingGenerateOutcome>;
       modelingGetWorkspace(objectId: string): Promise<ModelingWorkspace | null>;
       onCommand(callback: (command: string) => void): () => void;
