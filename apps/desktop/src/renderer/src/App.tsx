@@ -1970,7 +1970,7 @@ function UnitPreferencesEditor({
 // ============================================================================
 
 const NON_CERTIFICATION_BANNER =
-  'PHASE 1 DOES NOT ESTABLISH STRUCTURAL ADEQUACY OR CODE COMPLIANCE — DRAFT FOR ENGINEERING REVIEW';
+  'DRAFT FOR ENGINEERING REVIEW — Generated from engineer-approved inputs. Axumatic does not perform structural analysis or certify structural adequacy.';
 
 function slotFreshness(slots: readonly ModelingSlotSummary[]): 'none' | 'current' | 'stale' {
   if (slots.length === 0 || slots.every((s) => s.currentRevisionId === null)) return 'none';
@@ -2018,6 +2018,12 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
               x={primitive.positionMm[0]}
               y={-primitive.positionMm[1] - primitive.heightMm * 0.25}
               fontSize={primitive.heightMm}
+              textAnchor={primitive.textAnchor ?? 'start'}
+              transform={
+                primitive.rotationDeg
+                  ? `rotate(${-primitive.rotationDeg} ${primitive.positionMm[0]} ${-primitive.positionMm[1] - primitive.heightMm * 0.25})`
+                  : undefined
+              }
             >
               {primitive.text}
             </text>

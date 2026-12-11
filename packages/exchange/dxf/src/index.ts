@@ -154,7 +154,7 @@ export { BY_LAYER, auditDrawing, readDxf, type AuditFinding, type Drawing, type 
 export const DXF_COMPATIBILITY_STATUS = 'experimental-pending-target-cad-verification' as const;
 
 export const DXF_EXPERIMENTAL_NOTICE =
-  'EXPERIMENTAL DXF EXPORT — pending target-CAD compatibility verification (PR-006). ' +
+  'EXPERIMENTAL DXF EXPORT — pending target-CAD compatibility verification. ' +
   'Entity, layer, unit, text and dimension conventions require target-application review before use as a supported deliverable.';
 
 export interface DeliverableExportProvenance {
