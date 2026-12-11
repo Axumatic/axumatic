@@ -41,6 +41,7 @@ export interface ModelingSlotSummary {
 
 export interface ModelingMigrationFlag {
   readonly code: string;
+  readonly title: string;
   readonly message: string;
 }
 
@@ -433,7 +434,8 @@ export class DesktopModelingService {
         if (Math.abs(top - thickness - bottom) > 0.1) {
           migrationFlags.push({
             code: 'bof-inconsistent',
-            message: `Stored BOF ${bottom} mm does not equal TOF ${top} mm − thickness ${thickness} mm (${top - thickness} mm). Flagged for review — stored values preserved.`,
+            title: 'Levels need confirmation',
+            message: `Bottom level ${bottom} mm does not match top level ${top} mm minus thickness ${thickness} mm (${top - thickness} mm). Confirm the levels or the thickness.`,
           });
         }
       }
@@ -442,7 +444,8 @@ export class DesktopModelingService {
       if (typeof stubHeight === 'number' && stubHeight > 0 && input['pedestal'] === undefined) {
         migrationFlags.push({
           code: 'legacy-pedestal',
-          message: `Legacy record: pedestal height ${stubHeight} mm recorded without pedestal dimensions (historically drawn as a column-sized stub). Flagged for review — provide explicit pedestal dimensions on the next edit.`,
+          title: 'Pedestal dimensions missing',
+          message: `Pedestal height ${stubHeight} mm is recorded without pedestal length and width. Enter explicit pedestal dimensions to complete this geometry.`,
         });
       }
     }

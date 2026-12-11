@@ -31,6 +31,7 @@ export interface ModelingSlotSummary {
 
 export interface ModelingMigrationFlag {
   readonly code: string;
+  readonly title: string;
   readonly message: string;
 }
 
