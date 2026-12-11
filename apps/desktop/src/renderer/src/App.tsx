@@ -23,6 +23,7 @@ import type {
   RuntimeInfo,
 } from './bridge';
 import { buildFootingSheetViewModel, type Sheet2DView } from '@axumatic/viewer-2d';
+import { GL_CHIP, GL_MATERIALS, LAYER_GRAPHICS } from '@axumatic/graphic-language';
 import {
   createFootingSceneViewport,
   type FootingSceneViewport,
@@ -1987,28 +1988,109 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
         role="img"
         aria-label={view.title}
       >
+        {/* Graphic-language fills (Study 01): hatch exists ONLY in cuts. */}
+        <defs>
+          <pattern id="gl-aggregate" patternUnits="userSpaceOnUse" width="300" height="300">
+            <rect width="300" height="300" fill={GL_MATERIALS.cutConcreteFill} />
+            {[
+              [40, 55], [120, 30], [210, 70], [265, 140], [75, 150], [160, 130], [240, 230], [50, 250], [140, 215], [200, 175],
+            ].map(([x, y]) => (
+              <circle key={`d${x}-${y}`} cx={x} cy={y} r="3" fill={GL_MATERIALS.cutAggregate} />
+            ))}
+            <polygon points="105,95 118,88 124,101 112,108" fill="none" stroke={GL_MATERIALS.cutAggregate} strokeWidth="1.6" />
+            <polygon points="225,120 240,116 244,129 230,133" fill="none" stroke={GL_MATERIALS.cutAggregate} strokeWidth="1.6" />
+            <polygon points="85,205 97,198 104,210 91,216" fill="none" stroke={GL_MATERIALS.cutAggregate} strokeWidth="1.6" />
+          </pattern>
+          <pattern id="gl-soil" patternUnits="userSpaceOnUse" width="150" height="150">
+            <rect width="150" height="150" fill={GL_MATERIALS.soilFill} />
+            <line x1="20" y1="10" x2="60" y2="50" stroke={GL_MATERIALS.soilLine} strokeWidth="3" />
+            <line x1="95" y1="85" x2="135" y2="125" stroke={GL_MATERIALS.soilLine} strokeWidth="3" />
+          </pattern>
+        </defs>
         {view.primitives.map((primitive, index) => {
           const key = `${index}`;
+          const style = LAYER_GRAPHICS[primitive.layer];
+          const dash = style.dashPx ? style.dashPx.join(' ') : undefined;
           if (primitive.kind === 'polyline') {
+            const fill =
+              !primitive.closed
+                ? 'none'
+                : style.fill === 'plan'
+                  ? GL_MATERIALS.planConcreteFill
+                  : style.fill === 'cut'
+                    ? 'url(#gl-aggregate)'
+                    : style.fill === 'soil'
+                      ? 'url(#gl-soil)'
+                      : style.fill === 'ink'
+                        ? style.stroke
+                        : style.fill === 'family'
+                          ? style.stroke
+                          : 'none';
             return (
               <polyline
                 key={key}
-                className={`sheet-${primitive.layer}`}
                 points={primitive.pointsMm.map(([x, y]) => `${x},${-y}`).join(' ')}
-                fill={primitive.closed ? 'var(--ax-sheet-fill)' : 'none'}
+                fill={fill}
+                stroke={style.stroke}
+                strokeWidth={style.strokeWidthPx}
+                strokeDasharray={dash}
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
               />
             );
           }
           if (primitive.kind === 'circle') {
+            // Rule 4: filled dots carry the exact family colour — plan or cut.
             return (
               <circle
                 key={key}
-                className={`sheet-${primitive.layer}`}
                 cx={primitive.centerMm[0]}
                 cy={-primitive.centerMm[1]}
                 r={primitive.radiusMm}
-                fill="var(--ax-sheet-fill)"
+                fill={style.stroke}
               />
+            );
+          }
+          if (primitive.kind === 'callout') {
+            // Chip + leader + junction dot (the callout form of the language).
+            const textH = primitive.heightMm * GL_CHIP.textHeightRatio;
+            const w = primitive.label.length * textH * 0.68 + 2 * GL_CHIP.padXMm;
+            const h = primitive.heightMm + 2 * GL_CHIP.padYMm;
+            const ink = GL_CHIP.inkByFamily[primitive.family];
+            return (
+              <g key={key}>
+                <line
+                  x1={primitive.chipAt[0]}
+                  y1={-primitive.chipAt[1]}
+                  x2={primitive.targetMm[0]}
+                  y2={-primitive.targetMm[1]}
+                  stroke={GL_CHIP.stroke}
+                  strokeWidth={GL_CHIP.strokeWidthPx}
+                  vectorEffect="non-scaling-stroke"
+                />
+                <circle cx={primitive.targetMm[0]} cy={-primitive.targetMm[1]} r={GL_CHIP.dotRadiusMm} fill={GL_CHIP.stroke} />
+                <rect
+                  x={primitive.chipAt[0] - w / 2}
+                  y={-primitive.chipAt[1] - h / 2}
+                  width={w}
+                  height={h}
+                  rx={GL_CHIP.radiusMm}
+                  fill={GL_CHIP.fill}
+                  stroke={ink}
+                  strokeWidth={GL_CHIP.strokeWidthPx}
+                  vectorEffect="non-scaling-stroke"
+                />
+                <text
+                  className="sheet-annotation"
+                  x={primitive.chipAt[0]}
+                  y={-primitive.chipAt[1] - textH * 0.25}
+                  fontSize={textH}
+                  textAnchor="middle"
+                  fill={ink}
+                >
+                  {primitive.label}
+                </text>
+              </g>
             );
           }
           return (
@@ -2019,6 +2101,8 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
               y={-primitive.positionMm[1] - primitive.heightMm * 0.25}
               fontSize={primitive.heightMm}
               textAnchor={primitive.textAnchor ?? 'start'}
+              fontWeight={primitive.bold ? 700 : 400}
+              fill={GL_MATERIALS.outline}
               transform={
                 primitive.rotationDeg
                   ? `rotate(${-primitive.rotationDeg} ${primitive.positionMm[0]} ${-primitive.positionMm[1] - primitive.heightMm * 0.25})`

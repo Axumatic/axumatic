@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "dxf-render": "1.7.2",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "@axumatic/graphic-language": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

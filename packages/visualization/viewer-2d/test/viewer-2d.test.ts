@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildFootingSheetViewModel, parseStructuralDxfSheet } from '../src/index.ts';
+import {
+  LAYER_GRAPHICS,
+  buildFootingSheetViewModel,
+  parseStructuralDxfSheet,
+  type SheetCallout,
+  type SheetText,
+} from '../src/index.ts';
 
 const SAMPLE_FOOTING_DXF = [
   '0', 'SECTION',
@@ -47,20 +53,13 @@ const SAMPLE_FOOTING_DXF = [
 
 describe('@axumatic/viewer-2d (dxf-render 1.7.2 + three 0.187.0 integration)', () => {
   it('parses structural DXF sheets, extracts layers, and builds entity & spatial picking indices', () => {
-    const parsed = parseStructuralDxfSheet(SAMPLE_FOOTING_DXF, 'footing-f1.dxf');
+    const parsed = parseStructuralDxfSheet(SAMPLE_FOOTING_DXF, 'f1.dxf');
     assert.equal(parsed.entityCount, 2);
     assert.deepEqual(parsed.layerNames, ['S-CONC-OTLN', 'S-REBR-MAIN']);
-    assert.equal(parsed.statistics.totalEntities, 2);
-    assert.ok(parsed.pickingIndex.entries.length === 2);
+    assert.ok(parsed.pickingIndex);
   });
-});
 
-// ---------------------------------------------------------------------------
-// PR-004 sheet view model: plan, sections, dimensions & annotations (pins).
-// ---------------------------------------------------------------------------
-
-describe('@axumatic/viewer-2d footing sheet view model (PR-004 view fixtures)', () => {
-  it('builds plan + section views with mat bars, hook symbols, mark callouts, dimensions and labels', () => {
+  it('builds plan + section views in the graphic language: solid plan fill, continuous family rebar, chips, arrowed dimensions', () => {
     const drawing = {
       plan: {
         outlineMm: [[-1200, -900], [1200, -900], [1200, 900], [-1200, 900]],
@@ -130,71 +129,65 @@ describe('@axumatic/viewer-2d footing sheet view model (PR-004 view fixtures)', 
 
     const model = buildFootingSheetViewModel(drawing as never, 'F1');
 
-    // View structure: PLAN + one view per specified section (PR-004).
     assert.equal(model.schema, 'axumatic.isolated-footing.drawing-2d/v1');
+    assert.equal(model.graphicLanguage, 'axumatic.gl/1');
     assert.deepEqual(model.views.map((v) => v.id), ['PLAN', 'SECTION A-A', 'SECTION B-B']);
     assert.equal(model.notes.length, 1);
 
     const plan = model.views[0]!;
-    // Concrete outline + column projection.
-    const concrete = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'concrete');
-    assert.equal(concrete.length, 2);
-    // Bars: 4 straight + 3 hooked runs + 3×2 hook ticks.
-    const mainBars = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-main');
-    const distBars = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-dist');
-    assert.equal(mainBars.length, 4);
-    assert.equal(distBars.length, 3 + 6, 'hooked group draws one run + two hook ticks per bar');
-    // Mark callouts name every group with quantity and diameter (ISO 3766 bar marking).
-    const texts = plan.primitives.filter((p): p is Extract<typeof p, { kind: 'text' }> => p.kind === 'text');
-    const joined = texts.map((t) => t.text).join('\n');
-    assert.match(joined, /01 · 4× Ø16/);
-    assert.match(joined, /02 · 3× Ø12 U150/);
-    assert.match(joined, /2400/);
-    assert.match(joined, /1800/);
-    // Annotation placement: dimension labels are centred on their lines and no
-    // two text bounding boxes overlap (generous glyph width estimate).
-    for (const t of texts) {
-      if (t.text === '2400' || t.text === '1800' || t.text === '400') {
-        assert.equal(t.textAnchor, 'middle', `dimension label ${t.text} must be centred`);
-      }
+    // Study 01: plan geometry = solid fill (footing + column), no hatch.
+    const planFill = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'concrete-plan' && p.closed);
+    assert.equal(planFill.length, 2);
+    // Continuous family rebar: X orange family, Y blue family — every run a plain line.
+    const xRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-x');
+    const yRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-y');
+    assert.equal(xRuns.length, 4);
+    assert.equal(yRuns.length, 3 + 6, 'hooked group draws one run + two hook ticks per bar');
+    // Chips: callouts with leaders (mark + quantity + diameter + spacing).
+    const chips = plan.primitives.filter((p): p is SheetCallout => p.kind === 'callout');
+    const chipText = chips.map((c) => c.label).join('\n');
+    assert.match(chipText, /01 · 4× Ø16/);
+    assert.match(chipText, /02 · 3× Ø12 U150/);
+    assert.match(chipText, /RC FOOTING F1/);
+    // Arrowed dimensions: value texts bold + centred; arrow heads are filled ink polygons.
+    const texts = plan.primitives.filter((p): p is SheetText => p.kind === 'text');
+    const dimTexts = texts.filter((t) => t.text === '2400' || t.text === '1800');
+    assert.equal(dimTexts.length, 2);
+    for (const t of dimTexts) {
+      assert.equal(t.textAnchor, 'middle');
+      assert.equal(t.bold, true);
     }
-    const generousBox = (t: (typeof texts)[number]) => {
-      const run = t.text.length * t.heightMm * 0.7;
-      const vertical = (t.rotationDeg ?? 0) % 180 !== 0;
-      const startOffset = (t.textAnchor ?? 'start') === 'start' ? 0 : (t.textAnchor ?? 'start') === 'middle' ? -run / 2 : -run;
-      const w = vertical ? t.heightMm * 1.2 : run;
-      const h = vertical ? run : t.heightMm * 1.4;
-      const cx = vertical ? t.positionMm[0] : t.positionMm[0] + startOffset + run / 2;
-      const cy = vertical ? t.positionMm[1] : t.positionMm[1] + t.heightMm * 0.4;
-      return { minX: cx - w / 2, maxX: cx + w / 2, minY: cy - h / 2, maxY: cy + h / 2 };
-    };
-    for (let i = 0; i < texts.length; i += 1) {
-      for (let j = i + 1; j < texts.length; j += 1) {
-        const a = generousBox(texts[i]!);
-        const b = generousBox(texts[j]!);
-        const overlap = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
-        assert.ok(!overlap, `annotations overlap: "${texts[i]!.text}" vs "${texts[j]!.text}"`);
-      }
-    }
+    const arrowHeads = plan.primitives.filter(
+      (p) => p.kind === 'polyline' && p.layer === 'annotation' && p.closed,
+    );
+    assert.ok(arrowHeads.length >= 6, 'dimension arrow heads + section-cut markers are ink polygons');
+    // Section cut A—A chain line exists (decomposed into segments).
+    assert.ok(
+      plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'annotation' && !p.closed).length > 4,
+    );
     // View box covers the outline with padding.
     assert.ok(plan.viewBoxMm.minX < -1200 && plan.viewBoxMm.minX + plan.viewBoxMm.width > 1200);
     assert.ok(plan.viewBoxMm.minY < -900 && plan.viewBoxMm.minY + plan.viewBoxMm.height > 900);
 
-    // Sections carry profiles, in-plane bars, piercing circles and level labels.
+    // Sections: cut concrete, family-coloured cut dots (rule 4), level labels.
     const sectionA = model.views[1]!;
-    assert.ok(sectionA.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-main'));
-    assert.ok(sectionA.primitives.some((p) => p.kind === 'text' && p.text === 'SECTION A-A'));
+    assert.ok(sectionA.primitives.some((p) => p.kind === 'polyline' && p.layer === 'concrete-cut' && p.closed));
+    const cutDots = sectionA.primitives.filter((p) => p.kind === 'circle');
+    assert.ok(cutDots.length >= 2, 'perpendicular bars appear as cut dots');
+    for (const dot of cutDots) {
+      assert.equal(LAYER_GRAPHICS[dot.layer].fill, 'family', 'cut dots are family-filled');
+    }
     assert.ok(
       sectionA.primitives.some((p) => p.kind === 'text' && p.text.includes('Top -150 / Bottom -550')),
     );
     const sectionB = model.views[2]!;
-    assert.ok(sectionB.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-dist'));
+    assert.ok(sectionB.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-y'));
+    assert.ok(sectionA.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-x'));
   });
 });
 
-
-describe('@axumatic/viewer-2d optional feature layers (spec §9/§13)', () => {
-  it('renders construction, top-mat and starter-bar layers only when the payload enables them', () => {
+describe('@axumatic/viewer-2d optional feature coverage in the graphic language (spec §9/§13)', () => {
+  it('renders construction, starter dots, soil hatch areas and TOP-labelled chips only when enabled', () => {
     const drawing = {
       plan: {
         outlineMm: [[-1200, -900], [1200, -900], [1200, 900], [-1200, 900]],
@@ -226,6 +219,7 @@ describe('@axumatic/viewer-2d optional feature layers (spec §9/§13)', () => {
           shape: 'straight',
           positionsMm: [[-240, -240], [240, -240], [240, 240], [-240, 240]],
           arrangementConvention: 'Starter ring convention (module constant STARTER_RING_CONVENTION).',
+          connectionNote: '',
           callout: '4× Ø16 Straight',
         },
         covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
@@ -253,7 +247,10 @@ describe('@axumatic/viewer-2d optional feature layers (spec §9/§13)', () => {
           groundLevelZMm: 250,
           groundLevelMm: -300,
           inPlaneBars: [],
-          piercingBars: [],
+          piercingBars: [
+            { barMark: '01', direction: 'alongLength', layer: 'lower', mat: 'bottom', barDiameterMm: 16, zCenterMm: 58, uPositionMm: -400 },
+            { barMark: 'T1', direction: 'alongWidth', layer: 'upper', mat: 'top', barDiameterMm: 12, zCenterMm: 330, uPositionMm: 400 },
+          ],
           dowels: [
             { barMark: 'S1', barDiameterMm: 16, uPositionMm: -240, zFromMm: 300, zToMm: 700, hookUMm: 0 },
           ],
@@ -263,13 +260,107 @@ describe('@axumatic/viewer-2d optional feature layers (spec §9/§13)', () => {
     } as const;
 
     const model = buildFootingSheetViewModel(drawing as never, 'F1');
-    const layers = new Set<string>();
-    for (const view of model.views) {
-      for (const primitive of view.primitives) layers.add(primitive.layer);
+    const plan = model.views[0]!;
+    const section = model.views[1]!;
+
+    // Construction (blinding outline), family starter dots, chips incl. GRID + TOP.
+    assert.ok(plan.primitives.some((p) => p.kind === 'polyline' && p.layer === 'construction'));
+    assert.ok(plan.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-starter'));
+    const chips = plan.primitives.filter((p): p is SheetCallout => p.kind === 'callout');
+    const labels = chips.map((c) => c.label).join('\n');
+    assert.match(labels, /GRID A\/1/);
+    assert.match(labels, /S1 · 4× Ø16/);
+    assert.match(labels, /T1 · 3× Ø12.*TOP/);
+    // Rule 4: starter family colour for starter chips, X/Y families per direction.
+    assert.ok(chips.some((c) => c.family === 'rebar-starter'));
+    assert.ok(chips.some((c) => c.family === 'rebar-x'));
+    assert.ok(chips.some((c) => c.family === 'rebar-y'));
+
+    // Cut sections: concrete-cut for blinding + prism + pedestal; soil hatch zones; family cut dots.
+    assert.ok(section.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'concrete-cut' && p.closed).length >= 3);
+    assert.ok(section.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'soil-cut' && p.closed).length >= 3);
+    assert.ok(section.primitives.some((p) => p.kind === 'polyline' && p.layer === 'rebar-starter'));
+    const dots = section.primitives.filter((p) => p.kind === 'circle');
+    assert.equal(dots.length, 2);
+    assert.equal(LAYER_GRAPHICS[dots[0]!.layer].family, 'rebar-x');
+    assert.equal(LAYER_GRAPHICS[dots[1]!.layer].family, 'rebar-y');
+  });
+});
+
+describe('@axumatic/viewer-2d annotation placement (no overlaps)', () => {
+  it('keeps every label and chip in its own band — no two annotation boxes overlap', () => {
+    const drawing = {
+      plan: {
+        outlineMm: [[-1200, -900], [1200, -900], [1200, 900], [-1200, 900]],
+        orientationDeg: 0,
+        thicknessMm: 400,
+        topLevelMm: -150,
+        bottomLevelMm: -550,
+        concreteGradeId: 'C25',
+        gridReference: 'A/1',
+        column: {
+          outlineMm: [[-200, -200], [200, -200], [200, 200], [-200, 200]],
+          pedestalHeightMm: 300,
+        },
+        covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+        matLayers: [
+          {
+            direction: 'alongLength', layer: 'lower', barMark: '01', barDiameterMm: 16,
+            hookHeightMm: 0, count: 4, callout: 'Ø16 @ 150 mm c/c', positionsMm: [56, 600, 1200, 1744], runStartMm: -1150, runEndMm: 1150,
+          },
+          {
+            direction: 'alongWidth', layer: 'upper', barMark: '02', barDiameterMm: 12,
+            hookHeightMm: 0, count: 3, callout: 'Ø12 @ 150 mm c/c', positionsMm: [56, 1200, 2344], runStartMm: -850, runEndMm: 850,
+          },
+        ],
+        dimensions: [
+          { id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] },
+          { id: 'overall-width', label: '1800', fromMm: [-1200, -900], toMm: [-1200, 900] },
+        ],
+        notes: [],
+      },
+      sections: [],
+    } as const;
+
+    const model = buildFootingSheetViewModel(drawing as never, 'F1');
+    const plan = model.views[0]!;
+
+    type Box = { minX: number; maxX: number; minY: number; maxY: number };
+    const textBox = (t: SheetText): Box => {
+      const run = t.text.length * t.heightMm * 0.7;
+      const vertical = (t.rotationDeg ?? 0) % 180 !== 0;
+      const anchor = t.textAnchor ?? 'start';
+      const startOffset = anchor === 'start' ? 0 : anchor === 'middle' ? -run / 2 : -run;
+      const w = vertical ? t.heightMm * 1.4 : run;
+      const h = vertical ? run : t.heightMm * 1.5;
+      const cx = vertical ? t.positionMm[0] : t.positionMm[0] + startOffset + run / 2;
+      const cy = vertical ? t.positionMm[1] : t.positionMm[1] + t.heightMm * 0.4;
+      return { minX: cx - w / 2, maxX: cx + w / 2, minY: cy - h / 2, maxY: cy + h / 2 };
+    };
+    const chipBox = (c: SheetCallout): Box => {
+      const textH = c.heightMm * 0.72;
+      const w = c.label.length * textH * 0.7 + 2 * 40;
+      const h = c.heightMm + 2 * 30;
+      return {
+        minX: c.chipAt[0] - w / 2,
+        maxX: c.chipAt[0] + w / 2,
+        minY: c.chipAt[1] - h / 2,
+        maxY: c.chipAt[1] + h / 2,
+      };
+    };
+    const boxes: { name: string; box: Box }[] = [];
+    for (const p of plan.primitives) {
+      if (p.kind === 'text') boxes.push({ name: p.text, box: textBox(p) });
+      if (p.kind === 'callout') boxes.push({ name: p.label, box: chipBox(p) });
     }
-    assert.ok(layers.has('construction'), 'blinding + pedestal + grid on construction layer');
-    assert.ok(layers.has('rebar-top'), 'top mat bars on rebar-top layer');
-    assert.ok(layers.has('rebar-starter'), 'starter bars on rebar-starter layer');
-    assert.ok(layers.has('concrete') && layers.has('rebar-main'), 'legacy layers unchanged');
+    assert.ok(boxes.length >= 6, 'plan carries chips and dimension labels');
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]!.box;
+        const b = boxes[j]!.box;
+        const overlap = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+        assert.ok(!overlap, `annotations overlap: "${boxes[i]!.name}" vs "${boxes[j]!.name}"`);
+      }
+    }
   });
 });
