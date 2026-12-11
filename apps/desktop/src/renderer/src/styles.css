@@ -2501,43 +2501,10 @@ kbd {
   stroke-linecap: round;
 }
 
-.sheet-concrete {
-  stroke: var(--ax-sheet-concrete);
-  stroke-width: 2.2;
-}
-
-.sheet-rebar-main {
-  stroke: var(--ax-sheet-main);
-  stroke-width: 1.5;
-}
-
-.sheet-rebar-dist {
-  stroke: var(--ax-sheet-dist);
-  stroke-width: 1.2;
-  stroke-dasharray: 7 4;
-}
-
 .sheet-annotation {
-  fill: var(--ax-sheet-annotation);
   stroke: none;
   font-family: var(--font-ui);
   font-weight: 500;
-}
-
-:root {
-  --ax-sheet-concrete: #d8c9bc;
-  --ax-sheet-main: #e08a5f;
-  --ax-sheet-dist: #8fb4d8;
-  --ax-sheet-annotation: #a9988a;
-  --ax-sheet-fill: rgba(223, 137, 94, 0.07);
-}
-
-:root[data-theme='light'] {
-  --ax-sheet-concrete: #4b4038;
-  --ax-sheet-main: #b0502a;
-  --ax-sheet-dist: #2f6497;
-  --ax-sheet-annotation: #6d5c50;
-  --ax-sheet-fill: rgba(176, 80, 42, 0.07);
 }
 
 /* --- 3D viewport (viewer-3d) --- */
@@ -3562,30 +3529,6 @@ kbd {
   color: var(--ax-status-success, #3eb489);
 }
 
-/* New sheet layers (construction, top mat, starter bars) */
-.sheet-construction {
-  stroke: var(--ax-sheet-construction);
-  stroke-dasharray: 6 4;
-  fill: none;
-}
-.sheet-rebar-top {
-  stroke: var(--ax-sheet-rebar-top);
-  fill: none;
-}
-.sheet-rebar-starter {
-  stroke: var(--ax-sheet-rebar-starter);
-  fill: none;
-}
-:root {
-  --ax-sheet-construction: #7f8b99;
-  --ax-sheet-rebar-top: #b28ad8;
-  --ax-sheet-rebar-starter: #d9a441;
-}
-:root[data-theme='light'] {
-  --ax-sheet-construction: #6b7280;
-  --ax-sheet-rebar-top: #8b5fc4;
-  --ax-sheet-rebar-starter: #a16207;
-}
 
 /* Light theme: form + preview */
 :root[data-theme='light'] .dialog-note {

@@ -25,6 +25,9 @@ importers:
       '@axumatic/engineering-units':
         specifier: workspace:*
         version: link:../../packages/engineering/units
+      '@axumatic/graphic-language':
+        specifier: workspace:*
+        version: link:../../packages/visualization/graphic-language
       '@axumatic/module-isolated-footing':
         specifier: workspace:*
         version: link:../../packages/modules/module-isolated-footing
@@ -305,8 +308,20 @@ importers:
 
   packages/visualization/contracts: {}
 
+  packages/visualization/graphic-language:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/visualization/viewer-2d:
     dependencies:
+      '@axumatic/graphic-language':
+        specifier: workspace:*
+        version: link:../graphic-language
       dxf-render:
         specifier: 1.7.2
         version: 1.7.2(three@0.187.0)
