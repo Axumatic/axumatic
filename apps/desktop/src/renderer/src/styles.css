@@ -1277,97 +1277,24 @@ kbd {
   padding: 10px 12px;
 }
 
-.tree-root {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  border: 1px solid var(--ax-line);
-  background: var(--ax-panel-2);
-  color: var(--ax-text);
-  font-size: 12px;
-  border-radius: 6px;
-  padding: 7px 10px;
-  cursor: pointer;
-  text-align: left;
-}
 
-.tree-root img {
-  width: 15px;
-  height: 15px;
-}
 
-.tree-root b {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.project-summary {
-  margin-top: 10px;
-  border: 1px solid var(--ax-line-soft);
-  border-radius: 6px;
-  background: rgba(25, 18, 14, 0.55);
-  padding: 4px 10px;
-}
 
-.project-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 11px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--ax-line-soft);
-}
 
 .project-row:last-child {
   border-bottom: 0;
 }
 
-.project-row span {
-  color: var(--ax-faint);
-  flex: none;
-}
 
-.project-row b {
-  color: var(--ax-text-2);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-}
 
 .project-row b.integrity-ok {
   color: var(--ax-good);
 }
 
-.tree-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  text-align: center;
-  padding: 34px 12px;
-  color: var(--ax-muted);
-}
 
-.tree-placeholder img {
-  width: 34px;
-  height: 34px;
-  opacity: 0.75;
-}
 
-.tree-placeholder b {
-  color: var(--ax-text-2);
-  font-size: 12.5px;
-}
 
-.tree-placeholder span {
-  font-size: 11px;
-  line-height: 1.5;
-}
 
 .dock-splitter {
   cursor: col-resize;
@@ -2311,9 +2238,6 @@ kbd {
   border-bottom-color: rgba(60, 36, 22, 0.1);
 }
 
-:root[data-theme='light'] .project-summary {
-  background: rgba(60, 36, 22, 0.05);
-}
 
 :root[data-theme='light'] .dock-title,
 :root[data-theme='light'] .view-toolbar {
@@ -2431,57 +2355,12 @@ kbd {
    below the light-theme block.
    ========================================================================== */
 
-.explorer-group {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
 
-.explorer-group-title {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--ax-clay);
-  padding: 6px 8px 4px;
-}
 
-.explorer-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--ax-radius-sm);
-  background: transparent;
-  color: var(--ax-text);
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  text-align: left;
-}
 
-.explorer-item img {
-  width: 15px;
-  height: 15px;
-  opacity: 0.85;
-}
 
-.explorer-item b {
-  font-weight: 600;
-  flex: 1;
-}
 
-.explorer-item:hover {
-  background: var(--ax-panel-3);
-  border-color: var(--ax-line-soft);
-}
 
-.explorer-item.selected {
-  background: var(--ax-panel-3);
-  border-color: var(--ax-clay-deep);
-}
 
 .fresh-badge {
   font-size: 9px;
@@ -2505,24 +2384,7 @@ kbd {
   border-color: transparent;
 }
 
-.explorer-add {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border: 1px dashed var(--ax-line-strong);
-  border-radius: var(--ax-radius-sm);
-  background: transparent;
-  color: var(--ax-clay-light);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
 
-.explorer-add:hover {
-  background: var(--ax-panel-3);
-  border-color: var(--ax-clay-deep);
-}
 
 .view-toolbar button.viewport-tab {
   font-family: inherit;
@@ -2886,4 +2748,473 @@ kbd {
 
 .viewport-empty button {
   margin-top: 14px;
+}
+
+/* ==========================================================================
+   SCREEN 04 — MAIN WORKSPACE SIDEBAR + INSPECTOR (exact design tokens)
+   Sidebar header #1F1611 / body #18110D; selected node rgba(68,41,28,0.97) +
+   1px rgba(223,137,94,0.49) + 3px #DF895E left bar; MODEL SUMMARY card; tab
+   strip #1C140F; properties input boxes #120D0A + 1px rgba(255,224,204,0.16) r7;
+   review card (adapted design-check card) #6AD28B on rgba(28,36,28,0.84).
+   Light theme mirrors everything (light-clay #B85E33 accents per icon rule).
+   ========================================================================== */
+:root {
+  --ax-node-sel-bg: rgba(68, 41, 28, 0.97);
+  --ax-node-sel-border: rgba(223, 137, 94, 0.49);
+  --ax-node-sel-bar: #df895e;
+  --ax-tree-label: #f5e2d7;
+  --ax-tree-folder: #efd3c3;
+  --ax-tree-muted: #c9a291;
+  --ax-pill-bg: rgba(0, 0, 0, 0.32);
+  --ax-summary-bg: rgba(0, 0, 0, 0.18);
+  --ax-summary-border: rgba(223, 137, 94, 0.22);
+  --ax-box-bg: #120d0a;
+  --ax-box-border: rgba(255, 224, 204, 0.16);
+  --ax-tabstrip-bg: #1c140f;
+  --ax-review-green: #6ad28b;
+  --ax-review-green-bg: rgba(28, 36, 28, 0.84);
+  --ax-review-green-border: rgba(106, 210, 139, 0.37);
+}
+:root[data-theme='light'] {
+  --ax-node-sel-bg: rgba(223, 137, 94, 0.18);
+  --ax-node-sel-border: rgba(184, 94, 51, 0.45);
+  --ax-node-sel-bar: #b85e33;
+  --ax-tree-label: #2a1c15;
+  --ax-tree-folder: #241812;
+  --ax-tree-muted: #8d6b5c;
+  --ax-pill-bg: rgba(184, 94, 51, 0.14);
+  --ax-summary-bg: #f7f0ea;
+  --ax-summary-border: rgba(184, 94, 51, 0.22);
+  --ax-box-bg: #ffffff;
+  --ax-box-border: rgba(85, 51, 35, 0.18);
+  --ax-tabstrip-bg: #f0e7e1;
+  --ax-review-green: #2c7a44;
+  --ax-review-green-bg: rgba(232, 242, 233, 0.92);
+  --ax-review-green-border: rgba(44, 122, 68, 0.32);
+}
+
+/* Dock headers/body to design sidebar palette */
+.dock {
+  background: #18110d;
+}
+.dock-title {
+  background: #1f1611;
+  gap: 8px;
+}
+.dock-close {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ax-tree-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dock-close:hover {
+  background: rgba(223, 137, 94, 0.18);
+  color: var(--ax-node-sel-bar);
+}
+:root[data-theme='light'] .dock {
+  background: #fffdfb;
+}
+:root[data-theme='light'] .dock-title {
+  background: #f4ebe5;
+}
+
+/* Collapsed dock restore bars */
+.dock-restore-bar {
+  border: 0;
+  background: #1f1611;
+  color: var(--ax-tree-muted);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  cursor: pointer;
+  padding: 12px 0;
+}
+.dock-restore-bar:hover {
+  color: var(--ax-node-sel-bar);
+  background: #241912;
+}
+:root[data-theme='light'] .dock-restore-bar {
+  background: #f4ebe5;
+  color: var(--ax-tree-muted);
+}
+
+/* --- Explorer tree (design rows: folder/element/group + count badges) --- */
+.explorer-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 8px 12px;
+}
+.tree-folder-row,
+.tree-element,
+.tree-group-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 0 8px 8px 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--ax-tree-label);
+  background: transparent;
+  cursor: default;
+}
+.tree-folder-row img,
+.tree-element img,
+.tree-group-row img {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.92;
+}
+.tree-folder-row b {
+  font-weight: 600;
+  color: var(--ax-tree-folder);
+}
+.tree-folder-row.root {
+  font-size: 13px;
+}
+.tree-folder-row.root b {
+  color: var(--ax-tree-label);
+}
+.tree-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ax-tree-muted);
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+.tree-caret.open {
+  transform: rotate(180deg);
+}
+.tree-caret-spacer {
+  width: 14px;
+  flex: none;
+}
+.tree-count {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ax-pill-bg);
+  color: var(--ax-tree-muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tree-badge {
+  padding: 1px 7px;
+  border: 1px solid rgba(223, 137, 94, 0.32);
+  border-radius: 999px;
+  color: var(--ax-node-sel-bar);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+.tree-new-action {
+  margin-left: 2px;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 1px solid rgba(223, 137, 94, 0.35);
+  border-radius: 7px;
+  background: rgba(223, 137, 94, 0.1);
+  color: var(--ax-node-sel-bar);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tree-new-action:hover {
+  background: rgba(223, 137, 94, 0.28);
+}
+.tree-element {
+  width: 100%;
+  cursor: pointer;
+  font-size: 12px;
+  border-left: 3px solid transparent;
+}
+.tree-element:hover {
+  background: rgba(223, 137, 94, 0.1);
+}
+.tree-element b {
+  font-weight: 700;
+  color: var(--ax-tree-label);
+  font-variant-numeric: tabular-nums;
+}
+.tree-element-desc {
+  color: var(--ax-tree-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Design selection: bg + 1px border + 3px clay left bar */
+.tree-element.selected {
+  background: var(--ax-node-sel-bg);
+  border: 1px solid var(--ax-node-sel-border);
+  border-left: 3px solid var(--ax-node-sel-bar);
+}
+.fresh-dot {
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+}
+.fresh-dot.current {
+  background: var(--ax-success);
+}
+.fresh-dot.stale {
+  background: #e8b04b;
+}
+.fresh-dot.none {
+  background: rgba(255, 255, 255, 0.18);
+}
+:root[data-theme='light'] .fresh-dot.none {
+  background: rgba(85, 51, 35, 0.2);
+}
+.tree-group-row {
+  border: 1px dashed rgba(223, 137, 94, 0.22);
+  border-radius: 8px;
+  color: var(--ax-tree-muted);
+}
+.tree-group-row b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tree-empty-children {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px 10px;
+}
+.tree-empty-children span {
+  color: var(--ax-tree-muted);
+  font-size: 11.5px;
+}
+.tree-empty-action {
+  padding: 6px 12px;
+  border: 1px solid rgba(223, 137, 94, 0.4);
+  border-radius: 9px;
+  background: rgba(223, 137, 94, 0.12);
+  color: var(--ax-node-sel-bar);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+.tree-empty-action:hover {
+  background: rgba(223, 137, 94, 0.3);
+}
+
+/* --- MODEL SUMMARY card (dock bottom, design) --- */
+.model-summary {
+  margin: 0 10px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ax-summary-border);
+  border-radius: 12px;
+  background: var(--ax-summary-bg);
+}
+.model-summary-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: var(--ax-tree-muted);
+  margin-bottom: 6px;
+}
+.model-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+}
+.model-summary-row span {
+  color: var(--ax-tree-muted);
+  font-size: 11px;
+}
+.model-summary-row b {
+  color: var(--ax-tree-label);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Viewport tab strip (design #1C140F, clay underline on selection) --- */
+.viewport-tabs {
+  background: var(--ax-tabstrip-bg);
+  height: 34px;
+}
+:root[data-theme='light'] .viewport-tabs {
+  background: var(--ax-tabstrip-bg);
+}
+.viewport-tab {
+  height: 100%;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ax-tree-muted);
+  font-size: 11px;
+}
+.viewport-tab:hover {
+  background: rgba(223, 137, 94, 0.12);
+  color: var(--ax-tree-label);
+}
+.viewport-tab.active {
+  background: rgba(223, 137, 94, 0.1);
+  color: var(--ax-tree-label);
+  font-weight: 700;
+  border-bottom-color: var(--ax-node-sel-bar);
+}
+
+/* --- Properties inspector (design sections + boxed value rows) --- */
+.properties-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+.inspector-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ax-box-border);
+  border-radius: 12px;
+  background: var(--ax-box-bg);
+}
+.inspector-card img {
+  width: 18px;
+  height: 18px;
+}
+.inspector-card b {
+  font-size: 12.5px;
+  color: var(--ax-tree-label);
+}
+.inspector-card .inspector-caret {
+  margin-left: auto;
+}
+.inspector-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ax-tree-folder);
+}
+.inspector-caret {
+  color: var(--ax-tree-muted);
+  font-size: 9px;
+}
+.inspector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+}
+.inspector-row span {
+  color: var(--ax-tree-muted);
+  font-size: 11px;
+}
+.inspector-value {
+  min-width: 118px;
+  padding: 5px 10px;
+  border: 1px solid var(--ax-box-border);
+  border-radius: 7px;
+  background: var(--ax-box-bg);
+  color: var(--ax-tree-label);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* REVIEW STATUS card (honest adaptation of the design-check card) */
+.review-card {
+  padding: 10px 12px;
+  border: 1px solid var(--ax-review-green-border);
+  border-radius: 12px;
+  background: var(--ax-review-green-bg);
+}
+.review-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-card-head b {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+}
+.review-card-head span {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.review-card p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.review-card.current {
+  border-color: var(--ax-review-green-border);
+  background: var(--ax-review-green-bg);
+  color: var(--ax-review-green);
+}
+.review-card.stale {
+  border-color: rgba(223, 137, 94, 0.4);
+  background: rgba(40, 28, 22, 0.84);
+  color: var(--ax-clay);
+}
+:root[data-theme='light'] .review-card.stale {
+  background: rgba(253, 238, 228, 0.92);
+}
+.review-card.pending {
+  border-color: var(--ax-box-border);
+  background: var(--ax-box-bg);
+  color: var(--ax-tree-muted);
+}
+
+/* Screen 04 3D viewport backdrop: light radial grid canvas */
+:root[data-theme='light'] .scene3d-shell {
+  background: radial-gradient(circle at 50% 50%, #f2f2f4 0%, #e2e2e5 100%);
+}
+
+/* Desktop-responsive tightening (F5) */
+@media (max-width: 1500px), (max-height: 860px) {
+  .tree-folder-row,
+  .tree-element,
+  .tree-group-row {
+    min-height: 27px;
+  }
+  .properties-body {
+    gap: 9px;
+    padding: 9px;
+  }
+  .model-summary {
+    margin: 0 8px 8px;
+    padding: 8px 10px;
+  }
 }

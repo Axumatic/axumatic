@@ -38,6 +38,7 @@ export interface ModelingElementSummary {
   readonly inputFingerprint: string;
   readonly authoritativeInput: Record<string, unknown>;
   readonly slots: readonly ModelingSlotSummary[];
+  readonly reinforcementSteelKg: number | null;
 }
 
 export interface ModelingIssueDto {
