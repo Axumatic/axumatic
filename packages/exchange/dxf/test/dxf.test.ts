@@ -4,7 +4,10 @@ import { parseDxf as parseDxfExternal } from 'dxf-render';
 import {
   AXUMATIC_ENGINEERING_LIMITATION_NOTICE,
   BY_LAYER,
+  DXF_EXPERIMENTAL_NOTICE,
   createStructuralCadDrawing,
+  defaultDeliverableDxfFileName,
+  generateFootingDeliverableDxfText,
   readDxf,
   scaleMmPointToDxfUnits,
   serializeDrawingToAsciiDxf,
@@ -103,5 +106,194 @@ describe('@axumatic/exchange-dxf (nasjidwg adapter + independent external DXF/DW
     // Bytes 0..5 = 'AC1032' (AutoCAD 2018 DWG file signature), Bytes 6..10 = five zero padding bytes per OpenDesign R2018 spec
     assert.equal(Buffer.from(dwgBytes.subarray(0, 6)).toString('ascii'), 'AC1032');
     assert.deepEqual(Array.from(dwgBytes.subarray(6, 11)), [0, 0, 0, 0, 0]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Deliverable DXF from the module drawing-2d payload (PR-006 experimental gate).
+// ---------------------------------------------------------------------------
+
+const DELIVERABLE_DRAWING_PAYLOAD = {
+  plan: {
+    outlineMm: [
+      [-1200, -900],
+      [1200, -900],
+      [1200, 900],
+      [-1200, 900],
+    ],
+    orientationDeg: 0,
+    thicknessMm: 400,
+    topLevelMm: -150,
+    bottomLevelMm: -550,
+    concreteGradeId: 'C25',
+    column: {
+      outlineMm: [
+        [-200, -200],
+        [200, -200],
+        [200, 200],
+        [-200, 200],
+      ],
+      pedestalHeightMm: 300,
+    },
+    covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+    matLayers: [
+      {
+        direction: 'alongLength',
+        layer: 'lower',
+        barMark: '01',
+        barDiameterMm: 16,
+        hookHeightMm: 0,
+        count: 4,
+        positionsMm: [56, 600, 1200, 1744],
+        runStartMm: -1150,
+        runEndMm: 1150,
+      },
+      {
+        direction: 'alongWidth',
+        layer: 'upper',
+        barMark: '02',
+        barDiameterMm: 12,
+        hookHeightMm: 150,
+        count: 3,
+        positionsMm: [56, 1200, 2344],
+        runStartMm: -850,
+        runEndMm: 850,
+      },
+    ],
+    dimensions: [
+      { id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] },
+      { id: 'overall-width', label: '1800', fromMm: [-1200, -900], toMm: [-1200, 900] },
+    ],
+    notes: ['Dimension text is stored as label data only (ENG-003).'],
+  },
+  sections: [
+    {
+      id: 'A-A',
+      uAxis: 'y',
+      profileOutlineMm: [
+        [-900, 0],
+        [900, 0],
+        [900, 400],
+        [-900, 400],
+      ],
+      columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+      inPlaneBars: [
+        {
+          barMark: '02',
+          direction: 'alongWidth',
+          layer: 'upper',
+          barDiameterMm: 12,
+          hookHeightMm: 150,
+          zCenterMm: 72,
+          uFromMm: -850,
+          uToMm: 850,
+          representativePositionMm: 0,
+        },
+      ],
+      piercingBars: [
+        { barMark: '01', direction: 'alongLength', layer: 'lower', barDiameterMm: 16, zCenterMm: 58, uPositionMm: -400 },
+        { barMark: '01', direction: 'alongLength', layer: 'lower', barDiameterMm: 16, zCenterMm: 58, uPositionMm: 400 },
+      ],
+      levels: { topLevelMm: -150, bottomLevelMm: -550 },
+    },
+    {
+      id: 'B-B',
+      uAxis: 'x',
+      profileOutlineMm: [
+        [-1200, 0],
+        [1200, 0],
+        [1200, 400],
+        [-1200, 400],
+      ],
+      columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+      inPlaneBars: [
+        {
+          barMark: '01',
+          direction: 'alongLength',
+          layer: 'lower',
+          barDiameterMm: 16,
+          hookHeightMm: 0,
+          zCenterMm: 58,
+          uFromMm: -1150,
+          uToMm: 1150,
+          representativePositionMm: 0,
+        },
+      ],
+      piercingBars: [
+        { barMark: '02', direction: 'alongWidth', layer: 'upper', barDiameterMm: 12, zCenterMm: 72, uPositionMm: -600 },
+        { barMark: '02', direction: 'alongWidth', layer: 'upper', barDiameterMm: 12, zCenterMm: 72, uPositionMm: 600 },
+      ],
+      levels: { topLevelMm: -150, bottomLevelMm: -550 },
+    },
+  ],
+} as const;
+
+describe('@axumatic/exchange-dxf deliverable DXF (PR-006 experimental — pending target-CAD verification)', () => {
+  it('renders the drawing-2d payload on structural layers with units, texts, dimensions and title block (raw group codes + dxf-render)', () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 2,
+      inputFingerprint: 'a'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-10T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const { dxfText, auditFindings } = generateFootingDeliverableDxfText({
+      provenance,
+      dxfInsertUnits: 'mm',
+      drawing: DELIVERABLE_DRAWING_PAYLOAD as never,
+      bbsMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
+    });
+    assert.equal(auditFindings.length, 0, JSON.stringify(auditFindings));
+
+    // 1. Independent raw group-code verification.
+    const pairs = parseRawDxfGroupPairs(dxfText);
+    assert.equal(pairs[0]?.value, 'SECTION');
+    assert.equal(pairs[pairs.length - 1]?.value, 'EOF');
+    const insUnitsIdx = pairs.findIndex((p) => p.code === 9 && p.value === '$INSUNITS');
+    assert.equal(pairs[insUnitsIdx + 1]?.value, '4'); // mm = 4
+    for (const layerName of [
+      'S-CONC-OTLN',
+      'S-REBR-MAIN',
+      'S-REBR-DIST',
+      'S-ANNO-TEXT',
+      'S-ANNO-DIMS',
+      'S-TITL-BLCK',
+    ]) {
+      assert.ok(pairs.some((p) => p.value === layerName), `missing layer ${layerName}`);
+    }
+
+    // 2. Independent third-party parse (dxf-render) — entity kinds, layers, and texts.
+    const parsed = parseDxfExternal(dxfText) as unknown as {
+      entities: readonly { type?: string; kind?: string; layer: string; text?: string }[];
+    };
+    const kinds = new Set(parsed.entities.map((e) => (e.type ?? e.kind ?? '').toUpperCase()));
+    assert.ok(kinds.has('POLYLINE'), 'expected polylines (outlines)');
+    assert.ok(kinds.has('LINE'), 'expected lines (bars, dims)');
+    assert.ok(kinds.has('TEXT'), 'expected texts');
+    assert.ok(kinds.has('CIRCLE'), 'expected circles (piercing bars)');
+
+    const texts = parsed.entities
+      .map((e) => e.text ?? '')
+      .filter((t) => t.length > 0)
+      .join('\n');
+    assert.ok(texts.length > 0, 'expected text entities to carry content');
+
+    // Text content asserted on the decoded DXF stream (nasjidwg escapes non-ASCII as
+    // \U+XXXX and writes the diameter sign as the %%c control code).
+    const decodedDxf = dxfText
+      .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/%%c/gi, 'Ø');
+    assert.match(decodedDxf, /Draft for engineering review/);
+    assert.match(decodedDxf, /EXPERIMENTAL DXF EXPORT/);
+    assert.match(decodedDxf, /01 · 4× Ø16/);
+    assert.match(decodedDxf, /SECTION A-A/);
+    assert.match(decodedDxf, /Bole Office Building/);
+
+    // 3. FILE-005 revision-stamped default file name.
+    assert.equal(defaultDeliverableDxfFileName(provenance), 'F1-plan-rev2.dxf');
+    assert.equal(DXF_EXPERIMENTAL_NOTICE.includes('PR-006'), true);
   });
 });

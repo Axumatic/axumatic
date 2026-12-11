@@ -951,6 +951,52 @@ export class ProjectDomainRepository {
   // PERSISTENT BAR MARKS (`ADR-0005` §3)
   // ============================================================================
 
+  /**
+   * Reads the persisted persistent bar-identity ledger for an object (`ADR-0005` §3).
+   * Used by the generation service to hand modules an edit-stable bar-mark state snapshot.
+   */
+  listPersistentBarIdentityRecords(
+    ownerObjectId: StructuralObjectId,
+  ): readonly PersistentBarIdentityRecord[] {
+    const validId = assertValidUuid<StructuralObjectId>(ownerObjectId, 'ownerObjectId');
+    return this.#db.transaction((tx) => {
+      const rows = tx.all<{
+        persistent_bar_id: string;
+        project_id: string;
+        owner_object_id: string;
+        bar_group_role: string;
+        shape_key: string;
+        bar_mark: string;
+        bar_mark_number: number;
+        diameter_mm: number;
+        steel_grade_id: string;
+        active_in_latest_revision: number;
+        created_at: string;
+        updated_at: string;
+      }>('SELECT * FROM ax_persistent_bars WHERE owner_object_id = ? ORDER BY bar_mark_number ASC', [
+        validId,
+      ]);
+      return Object.freeze(
+        rows.map((r) =>
+          Object.freeze({
+            persistentBarId: assertValidUuid<PersistentBarId>(r.persistent_bar_id, 'persistentBarId'),
+            projectId: assertValidUuid<ProjectId>(r.project_id, 'projectId'),
+            ownerObjectId: assertValidUuid<StructuralObjectId>(r.owner_object_id, 'ownerObjectId'),
+            barGroupRole: r.bar_group_role,
+            shapeKey: r.shape_key,
+            barMark: r.bar_mark,
+            barMarkNumber: r.bar_mark_number,
+            diameterMm: r.diameter_mm,
+            steelGradeId: r.steel_grade_id,
+            activeInLatestRevision: r.active_in_latest_revision === 1,
+            createdAtIso: r.created_at,
+            updatedAtIso: r.updated_at,
+          }),
+        ),
+      );
+    });
+  }
+
   reconcileAndPersistObjectBarMarks(params: {
     readonly ownerObjectId: StructuralObjectId;
     readonly candidates: readonly (RebarGroupCandidate<string> & {

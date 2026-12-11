@@ -21,6 +21,9 @@
   "devDependencies": {
     "@axumatic/data-database": "workspace:*",
     "@axumatic/data-repositories": "workspace:*",
+    "@axumatic/exchange-dxf": "workspace:*",
+    "@axumatic/exchange-excel": "workspace:*",
+    "@axumatic/exchange-pdf": "workspace:*",
     "@types/node": "26.6.11",
     "typescript": "7.0.2"
   }

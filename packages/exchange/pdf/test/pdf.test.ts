@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { describe, it } from 'node:test';
 import { PDFDocument } from 'pdf-lib';
+import { createUnitAndDraftingPreferences } from '@axumatic/engineering-units';
 import {
   PDF_ENGINEERING_LIMITATION_NOTICE,
+  defaultDeliverablePdfFileName,
+  generateFootingDeliverablePdfBytes,
   generateStructuralPdfSheetBytes,
   inspectPdfSheetMetadata,
 } from '../src/index.ts';
@@ -29,6 +32,29 @@ function decompressFlatePdfStreams(pdfBytes: Uint8Array): string {
     }
   }
   return chunks.join('\n');
+}
+
+/**
+ * Reconstructs the visible text layer from string operands of text-showing operators
+ * (`Tj`/`TJ`), decoding pdfkit hex-string operands (`<504c414e>` = "PLAN") and joining
+ * fragments whitespace-insensitively so assertions survive kerning splits.
+ */
+function extractPdfTextLayer(pdfBytes: Uint8Array): string {
+  const corpus = decompressFlatePdfStreams(pdfBytes);
+  const fragments: string[] = [];
+  const operandRe = /\((?:[^()\\]|\\.)*\)|<([0-9A-Fa-f\s]+)>/g;
+  let match: RegExpExecArray | null;
+  while ((match = operandRe.exec(corpus)) !== null) {
+    if (match[0]!.startsWith('<')) {
+      const clean = match[1]!.replace(/\s+/g, '');
+      if (clean.length > 0 && clean.length % 2 === 0) {
+        fragments.push(Buffer.from(clean, 'hex').toString('latin1'));
+      }
+    } else {
+      fragments.push(match[0]!.slice(1, -1).replace(/\\([()\\])/g, '$1'));
+    }
+  }
+  return fragments.join('').replace(/\s+/g, '');
 }
 
 describe('@axumatic/exchange-pdf (pdfkit + pdf-lib + independent ISO 32000-1 zlib stream inspection)', () => {
@@ -65,5 +91,182 @@ describe('@axumatic/exchange-pdf (pdfkit + pdf-lib + independent ISO 32000-1 zli
     assert.equal(metadata.pageCount, 1);
     assert.match(metadata.title ?? '', /Kazanchis Commercial Tower/);
     assert.equal(metadata.subject, PDF_ENGINEERING_LIMITATION_NOTICE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Deliverable PDF sheets from the module drawing-2d + schedule payloads (PR-006).
+// ---------------------------------------------------------------------------
+
+describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedules output package)', () => {
+  it('renders plan/sections, title block, schedules and notices verified by zlib streams + pdf-lib', async () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 2,
+      inputFingerprint: 'a'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-10T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const pdfBytes = await generateFootingDeliverablePdfBytes({
+      provenance,
+      preferences: createUnitAndDraftingPreferences(),
+      drawing: {
+        plan: {
+          outlineMm: [
+            [-1200, -900],
+            [1200, -900],
+            [1200, 900],
+            [-1200, 900],
+          ],
+          orientationDeg: 0,
+          thicknessMm: 400,
+          topLevelMm: -150,
+          bottomLevelMm: -550,
+          concreteGradeId: 'C25',
+          column: {
+            outlineMm: [
+              [-200, -200],
+              [200, -200],
+              [200, 200],
+              [-200, 200],
+            ],
+            pedestalHeightMm: 300,
+          },
+          covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+          matLayers: [
+            {
+              direction: 'alongLength',
+              layer: 'lower',
+              barMark: '01',
+              barDiameterMm: 16,
+              hookHeightMm: 0,
+              count: 4,
+              positionsMm: [56, 600, 1200, 1744],
+              runStartMm: -1150,
+              runEndMm: 1150,
+            },
+            {
+              direction: 'alongWidth',
+              layer: 'upper',
+              barMark: '02',
+              barDiameterMm: 12,
+              hookHeightMm: 150,
+              count: 3,
+              positionsMm: [56, 1200, 2344],
+              runStartMm: -850,
+              runEndMm: 850,
+            },
+          ],
+          dimensions: [
+            { id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] },
+            { id: 'overall-width', label: '1800', fromMm: [-1200, -900], toMm: [-1200, 900] },
+          ],
+          notes: ['Dimension text is stored as label data only (ENG-003).'],
+        },
+        sections: [
+          {
+            id: 'A-A',
+            uAxis: 'y',
+            profileOutlineMm: [
+              [-900, 0],
+              [900, 0],
+              [900, 400],
+              [-900, 400],
+            ],
+            columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+            inPlaneBars: [
+              {
+                barMark: '02',
+                direction: 'alongWidth',
+                layer: 'upper',
+                barDiameterMm: 12,
+                hookHeightMm: 150,
+                zCenterMm: 72,
+                uFromMm: -850,
+                uToMm: 850,
+                representativePositionMm: 0,
+              },
+            ],
+            piercingBars: [
+              { barMark: '01', direction: 'alongLength', layer: 'lower', barDiameterMm: 16, zCenterMm: 58, uPositionMm: -400 },
+              { barMark: '01', direction: 'alongLength', layer: 'lower', barDiameterMm: 16, zCenterMm: 58, uPositionMm: 400 },
+            ],
+            levels: { topLevelMm: -150, bottomLevelMm: -550 },
+          },
+          {
+            id: 'B-B',
+            uAxis: 'x',
+            profileOutlineMm: [
+              [-1200, 0],
+              [1200, 0],
+              [1200, 400],
+              [-1200, 400],
+            ],
+            columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+            inPlaneBars: [
+              {
+                barMark: '01',
+                direction: 'alongLength',
+                layer: 'lower',
+                barDiameterMm: 16,
+                hookHeightMm: 0,
+                zCenterMm: 58,
+                uFromMm: -1150,
+                uToMm: 1150,
+                representativePositionMm: 0,
+              },
+            ],
+            piercingBars: [
+              { barMark: '02', direction: 'alongWidth', layer: 'upper', barDiameterMm: 12, zCenterMm: 72, uPositionMm: -600 },
+              { barMark: '02', direction: 'alongWidth', layer: 'upper', barDiameterMm: 12, zCenterMm: 72, uPositionMm: 600 },
+            ],
+            levels: { topLevelMm: -150, bottomLevelMm: -550 },
+          },
+        ],
+      },
+      bbsMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
+      scheduleRows: [
+        { barMark: '01', shapeDescription: 'Straight bar', barDiameterMm: 16, steelGradeId: 'B500BWR', quantity: 4, cutLengthMm: 2300, totalLengthMm: 9200, totalMassKg: 14.52 },
+        { barMark: '02', shapeDescription: 'Straight bar with U-hooks', barDiameterMm: 12, steelGradeId: 'B500BWR', quantity: 3, cutLengthMm: 1700, totalLengthMm: 5100, totalMassKg: 4.54 },
+      ],
+      bbsRows: [
+        { barMark: '01', shapeDescription: 'Straight bar', barDiameterMm: 16, steelGradeId: 'B500BWR', quantity: 4, cutLengthMm: 2300, totalLengthMm: 9200, totalMassKg: 14.52, outerLegLengthsMm: [2300], bendAnglesDeg: [], innerMandrelDiameterMm: 64 },
+        { barMark: '02', shapeDescription: 'Straight bar with U-hooks', barDiameterMm: 12, steelGradeId: 'B500BWR', quantity: 3, cutLengthMm: 1700, totalLengthMm: 5100, totalMassKg: 4.54, outerLegLengthsMm: [1400, 150, 150], bendAnglesDeg: [90, 90], innerMandrelDiameterMm: 48 },
+      ],
+      roundingNotes: ['Cut lengths exact to 0.001 mm; presentation rounding step 5 mm per BBS preference.'],
+    });
+
+    // 1. Independent raw ISO 32000-1 syntax + zlib stream decompression.
+    const rawAscii = Buffer.from(pdfBytes).toString('latin1');
+    assert.match(rawAscii, /^%PDF-1\.[4-7]/);
+    assert.match(rawAscii, /\bstartxref\b/);
+    assert.match(rawAscii, /%%EOF\s*$/);
+    const decompressedCorpus = decompressFlatePdfStreams(pdfBytes);
+    assert.match(decompressedCorpus, /\/Type\s*\/Catalog/);
+    assert.match(decompressedCorpus, /\/Type\s*\/Page\b/);
+    // Text layer (whitespace-insensitive — pdfkit kerning splits runs across TJ operands).
+    const textLayer = extractPdfTextLayer(pdfBytes);
+    assert.match(textLayer, /SECTIONA-A/);
+    assert.match(textLayer, /BARBENDINGSCHEDULE/);
+    assert.match(textLayer, /LEGEND/);
+    assert.match(textLayer, /2300\.0/);
+    assert.match(textLayer, /1:(50|25|20|10|100)/);
+
+    // 2. Independent pdf-lib verification: 2 pages, A3 landscape, full notice in metadata.
+    const parsedDoc = await PDFDocument.load(pdfBytes);
+    assert.equal(parsedDoc.getPageCount(), 2);
+    const { width, height } = parsedDoc.getPage(0).getSize();
+    assert.ok(Math.abs(width - (420 / 25.4) * 72) < 1.0, `Unexpected A3 width pt: ${width}`);
+    assert.ok(Math.abs(height - (297 / 25.4) * 72) < 1.0, `Unexpected A3 height pt: ${height}`);
+    const metadata = await inspectPdfSheetMetadata(pdfBytes);
+    assert.equal(metadata.pageCount, 2);
+    assert.match(metadata.title ?? '', /Bole Office Building/);
+    assert.equal(metadata.subject, PDF_ENGINEERING_LIMITATION_NOTICE);
+
+    // 3. FILE-005 revision-stamped default file name.
+    assert.equal(defaultDeliverablePdfFileName(provenance), 'F1-plan-rev2.pdf');
   });
 });

@@ -232,6 +232,15 @@ importers:
       '@axumatic/data-repositories':
         specifier: workspace:*
         version: link:../../data/repositories
+      '@axumatic/exchange-dxf':
+        specifier: workspace:*
+        version: link:../../exchange/dxf
+      '@axumatic/exchange-excel':
+        specifier: workspace:*
+        version: link:../../exchange/excel
+      '@axumatic/exchange-pdf':
+        specifier: workspace:*
+        version: link:../../exchange/pdf
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
