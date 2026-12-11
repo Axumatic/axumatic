@@ -5,6 +5,7 @@ import {
   isEditableTarget,
   panBy,
   screenToWorld,
+  spaceHandShortcutActive,
   viewBoxFrom,
   wheelZoomFactor,
   zoomAt,
@@ -87,5 +88,33 @@ describe('viewport-2d navigation maths', () => {
     assert.equal(isEditableTarget({ tagName: 'DIV' }), false);
     assert.equal(isEditableTarget({ tagName: 'svg' }), false);
     assert.equal(isEditableTarget(null), false);
+  });
+
+  it('Space-held pan activates over the surface even while a field has focus', () => {
+    // The workspace case: pointer over a sheet, focus still in a form field.
+    assert.equal(
+      spaceHandShortcutActive({ hovered: true, focused: false, typingInField: true }),
+      true,
+    );
+    // Surface focused (clicked first), nothing typing.
+    assert.equal(
+      spaceHandShortcutActive({ hovered: false, focused: true, typingInField: false }),
+      true,
+    );
+    // Hovering the surface while typing: pan wins (reaching for the canvas).
+    assert.equal(
+      spaceHandShortcutActive({ hovered: true, focused: true, typingInField: true }),
+      true,
+    );
+    // Typing with the pointer elsewhere: Space types.
+    assert.equal(
+      spaceHandShortcutActive({ hovered: false, focused: false, typingInField: true }),
+      false,
+    );
+    // Not interacting with the viewport at all: no shortcut.
+    assert.equal(
+      spaceHandShortcutActive({ hovered: false, focused: false, typingInField: false }),
+      false,
+    );
   });
 });

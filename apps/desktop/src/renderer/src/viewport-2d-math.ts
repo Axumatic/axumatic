@@ -128,3 +128,22 @@ export function isEditableTarget(target: unknown): boolean {
   const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A';
 }
+
+/**
+ * When the Space-held pan gesture may activate.
+ *
+ * The viewport must be involved (hovered or keyboard-focused). When the
+ * pointer is over the viewport, Space pans even if a form field still holds
+ * focus — that is the workspace-interaction case (typing stops the moment you
+ * reach for the canvas). When the pointer is elsewhere and the user is typing,
+ * Space types.
+ */
+export function spaceHandShortcutActive(state: {
+  hovered: boolean;
+  focused: boolean;
+  typingInField: boolean;
+}): boolean {
+  const viewportInvolved = state.hovered || state.focused;
+  if (!viewportInvolved) return false;
+  return state.hovered || !state.typingInField;
+}
