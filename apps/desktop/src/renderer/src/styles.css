@@ -135,11 +135,25 @@ textarea:focus {
 
 select {
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23C4B2A3' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-color: var(--ax-canvas-mid);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10' viewBox='0 0 14 10'%3E%3Cpath d='M2 2.4L7 7.4l5-5' fill='none' stroke='%23CDBBA9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(color-mix(in srgb, var(--ax-line-strong) 80%, transparent), color-mix(in srgb, var(--ax-line-strong) 80%, transparent));
+  background-size: 14px 10px, 1px calc(100% - 16px);
+  background-position: right 12px center, right 38px center;
   background-repeat: no-repeat;
-  background-position: right 10px center;
-  padding-right: 26px;
+  padding-right: 40px;
   cursor: pointer;
+}
+
+:root[data-theme='light'] select {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10' viewBox='0 0 14 10'%3E%3Cpath d='M2 2.4L7 7.4l5-5' fill='none' stroke='%236B5A4E' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(color-mix(in srgb, var(--ax-line-strong) 80%, transparent), color-mix(in srgb, var(--ax-line-strong) 80%, transparent));
+}
+
+select:hover {
+  border-color: color-mix(in srgb, var(--ax-clay) 45%, transparent);
 }
 
 input[type='checkbox'] {
@@ -3138,9 +3152,6 @@ kbd {
   font-size: 12.5px;
   color: var(--ax-tree-label);
 }
-.inspector-card .inspector-caret {
-  margin-left: auto;
-}
 .inspector-section h3 {
   display: flex;
   align-items: center;
@@ -3149,10 +3160,6 @@ kbd {
   font-size: 11.5px;
   font-weight: 700;
   color: var(--ax-tree-folder);
-}
-.inspector-caret {
-  color: var(--ax-tree-muted);
-  font-size: 9px;
 }
 .inspector-row {
   display: flex;
@@ -3753,4 +3760,143 @@ kbd {
     linear-gradient(var(--ax-clay), var(--ax-clay)) left top / 2px 7px no-repeat,
     linear-gradient(var(--ax-clay), var(--ax-clay)) right bottom / 7px 2px no-repeat,
     linear-gradient(var(--ax-clay), var(--ax-clay)) right bottom / 2px 7px no-repeat;
+}
+
+/* ==========================================================================
+   Properties inspector — editable rows, real section expanders, actions
+   ========================================================================== */
+
+.inspector-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.inspector-toggle:hover {
+  color: var(--ax-white);
+  background: color-mix(in srgb, var(--ax-clay) 8%, transparent);
+}
+
+.inspector-toggle:disabled {
+  cursor: default;
+  background: transparent;
+  color: inherit;
+}
+
+.inspector-toggle-chevron {
+  flex: none;
+  color: var(--ax-clay);
+  transition: transform 140ms ease;
+}
+
+.inspector-section.collapsed .inspector-toggle-chevron {
+  transform: rotate(-90deg);
+}
+
+.inspector-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(122px, 46%);
+  align-items: center;
+  gap: 4px 10px;
+  padding: 3px 8px;
+}
+
+.inspector-edit-row > span:first-child {
+  color: var(--ax-tree-muted);
+  font-size: 11px;
+}
+
+.inspector-edit-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inspector-edit-control input,
+.inspector-edit-control select {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.inspector-edit-control select {
+  padding-right: 32px;
+  background-position: right 9px center, right 30px center;
+}
+
+.inspector-edit-control em {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--ax-muted);
+}
+
+.inspector-edit-row.has-error input,
+.inspector-edit-row.has-error select {
+  border-color: var(--ax-bad);
+}
+
+.inspector-edit-error {
+  grid-column: 1 / -1;
+  color: var(--ax-bad);
+  font-size: 10.5px;
+}
+
+.inspector-static {
+  font-size: 12px;
+  color: var(--ax-muted);
+}
+
+.inspector-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px -12px -12px;
+  padding: 10px 12px 12px;
+  background: var(--ax-panel);
+  border-top: 1px solid var(--ax-line-soft);
+}
+
+.inspector-actions-row {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.button-ghost {
+  padding: 7px 14px;
+  border: 1px solid var(--ax-line);
+  border-radius: var(--ax-radius-sm);
+  background: transparent;
+  color: var(--ax-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.button-ghost:hover:not(:disabled) {
+  color: var(--ax-white);
+  border-color: var(--ax-line-strong);
+}
+
+.button-ghost:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

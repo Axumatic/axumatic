@@ -128,6 +128,7 @@ declare global {
       modelingListElements(): Promise<ModelingElementSummary[]>;
       modelingListTasks(): Promise<ModelingTaskDto[]>;
       modelingCreateFooting(input: unknown): Promise<ModelingCreateResult>;
+      modelingUpdateElementInput(objectId: string, input: unknown): Promise<ModelingCreateResult>;
       modelingPreviewFooting(input: unknown): Promise<ModelingPreviewResult>;
       modelingGenerate(objectId: string): Promise<ModelingGenerateOutcome>;
       modelingGetWorkspace(objectId: string): Promise<ModelingWorkspace | null>;

@@ -258,3 +258,79 @@ describe('@axumatic/desktop footing live preview + migration flags (spec §3/§7
     }
   });
 });
+
+
+describe('@axumatic/desktop properties inspector input editing (inline updates)', () => {
+  it('applies an edit as a new input revision and marks generated slots stale', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const modeling = session.modeling;
+      const element = modeling.createFooting(structuredClone(VALID_FOOTING_INPUT));
+      const outcome = await modeling.generate(element.objectId);
+      assert.equal(outcome.status, 'completed', outcome.errorMessage ?? '');
+
+      const edited = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      edited['planLengthMm'] = 2600;
+      edited['bottomLevelMm'] = -550;
+      const updated = modeling.updateElementInput(element.objectId, edited);
+      assert.equal(updated.authoritativeRevision, 2);
+      assert.equal((updated.authoritativeInput as Record<string, unknown>)['planLengthMm'], 2600);
+
+      const workspace = modeling.getWorkspace(element.objectId);
+      assert.ok(workspace);
+      assert.ok(
+        workspace.element.slots.every((slot) => slot.freshnessState === 'stale'),
+        'generated artifacts must report stale after an input edit',
+      );
+    } finally {
+      session.closeActiveProject();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects an invalid edit with field-specific issues and stores nothing', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const modeling = session.modeling;
+      const element = modeling.createFooting(structuredClone(VALID_FOOTING_INPUT));
+
+      const bad = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      bad['reinforcement']['coverBottomMm'] = 2600;
+      try {
+        modeling.updateElementInput(element.objectId, bad);
+        assert.fail('expected ModelingValidationError');
+      } catch (error) {
+        assert.ok(error instanceof ModelingValidationError, `unexpected error: ${String(error)}`);
+        assert.ok(error.issues.some((issue) => issue.severity === 'error'));
+      }
+
+      const unchanged = modeling.getElement(element.objectId);
+      assert.ok(unchanged);
+      assert.equal(unchanged.authoritativeRevision, 1, 'rejection stores nothing');
+      assert.equal(
+        (unchanged.authoritativeInput as Record<string, any>)['reinforcement']['coverBottomMm'],
+        50,
+      );
+    } finally {
+      session.closeActiveProject();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to edit an unknown element', async () => {
+    const { dir, session } = await createSession();
+    try {
+      assert.throws(
+        () =>
+          session.modeling.updateElementInput(
+            '00000000-0000-4000-8000-000000000000',
+            structuredClone(VALID_FOOTING_INPUT),
+          ),
+        /not found/i,
+      );
+    } finally {
+      session.closeActiveProject();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
