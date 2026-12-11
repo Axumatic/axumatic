@@ -24,6 +24,7 @@ import type {
 } from './bridge';
 import { buildFootingSheetViewModel, type Sheet2DView } from '@axumatic/viewer-2d';
 import { GL_CHIP, GL_MATERIALS, LAYER_GRAPHICS } from '@axumatic/graphic-language';
+import { useViewport2D, Viewport2DControls } from './viewport-2d';
 import {
   createFootingSceneViewport,
   type FootingSceneViewport,
@@ -1980,11 +1981,28 @@ function slotFreshness(slots: readonly ModelingSlotSummary[]): 'none' | 'current
 
 function SheetSvgView({ view }: { view: Sheet2DView }) {
   const { viewBoxMm } = view;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const { viewBoxAttr, nav } = useViewport2D({
+    containerRef: viewportRef,
+    baseViewBox: {
+      x: viewBoxMm.minX,
+      y: -(viewBoxMm.minY + viewBoxMm.height),
+      width: viewBoxMm.width,
+      height: viewBoxMm.height,
+    },
+  });
   return (
     <figure className="sheet-figure">
+      <div
+        className="sheet-viewport"
+        ref={viewportRef}
+        tabIndex={0}
+        aria-label={`${view.title} — pan and zoom view`}
+        style={{ cursor: nav.cursor }}
+      >
       <svg
         className="sheet-svg"
-        viewBox={`${viewBoxMm.minX} ${-(viewBoxMm.minY + viewBoxMm.height)} ${viewBoxMm.width} ${viewBoxMm.height}`}
+        viewBox={viewBoxAttr}
         role="img"
         aria-label={view.title}
       >
@@ -2114,6 +2132,8 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
           );
         })}
       </svg>
+      <Viewport2DControls nav={nav} />
+      </div>
       <figcaption>{view.title}</figcaption>
     </figure>
   );
