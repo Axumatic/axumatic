@@ -149,9 +149,31 @@ export interface FootingDrawing2DPayloadV1 {
     readonly topLevelMm: number;
     readonly bottomLevelMm: number;
     readonly concreteGradeId: string;
+    readonly gridReference?: string;
     readonly column: {
       readonly outlineMm: readonly (readonly [number, number])[];
       readonly pedestalHeightMm: number;
+    };
+    readonly pedestal?: {
+      readonly heightMm: number;
+      readonly centerMm: readonly [number, number];
+      readonly outlineMm: readonly (readonly [number, number])[];
+    };
+    readonly blinding?: {
+      readonly thicknessMm: number;
+      readonly extensionMm: number;
+      readonly outlineMm: readonly (readonly [number, number])[];
+    };
+    readonly groundLevelMm?: number;
+    readonly starterBars?: {
+      readonly barMark: string;
+      readonly barDiameterMm: number;
+      readonly quantity: number;
+      readonly shape: 'straight' | 'bent-90-bottom';
+      readonly positionsMm: readonly (readonly [number, number])[];
+      readonly arrangementConvention: string;
+      readonly connectionNote?: string;
+      readonly callout: string;
     };
     readonly covers: {
       readonly coverBottomMm: number;
@@ -159,12 +181,14 @@ export interface FootingDrawing2DPayloadV1 {
       readonly coverSideMm: number;
     };
     readonly matLayers: readonly {
+      readonly mat?: 'bottom' | 'top';
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
       readonly barMark: string;
       readonly barDiameterMm: number;
       readonly hookHeightMm: number;
       readonly count: number;
+      readonly callout?: string;
       readonly positionsMm: readonly number[];
       readonly runStartMm: number;
       readonly runEndMm: number;
@@ -186,7 +210,16 @@ export interface FootingDrawing2DPayloadV1 {
       readonly widthMm: number;
       readonly pedestalHeightMm: number;
     };
+    readonly pedestalProfileMm?: {
+      readonly centerUMm: number;
+      readonly widthMm: number;
+      readonly heightMm: number;
+    };
+    readonly blindingProfileMm?: readonly (readonly [number, number])[];
+    readonly groundLevelZMm?: number;
+    readonly groundLevelMm?: number;
     readonly inPlaneBars: readonly {
+      readonly mat?: 'bottom' | 'top';
       readonly barMark: string;
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
@@ -198,12 +231,21 @@ export interface FootingDrawing2DPayloadV1 {
       readonly representativePositionMm: number;
     }[];
     readonly piercingBars: readonly {
+      readonly mat?: 'bottom' | 'top';
       readonly barMark: string;
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
       readonly barDiameterMm: number;
       readonly zCenterMm: number;
       readonly uPositionMm: number;
+    }[];
+    readonly dowels?: readonly {
+      readonly barMark: string;
+      readonly barDiameterMm: number;
+      readonly uPositionMm: number;
+      readonly zFromMm: number;
+      readonly zToMm: number;
+      readonly hookUMm: number;
     }[];
     readonly levels: { readonly topLevelMm: number; readonly bottomLevelMm: number };
   }[];
@@ -376,6 +418,28 @@ export async function generateFootingDeliverablePdfBytes(
       .stroke('#111827');
     const col = plan.column.outlineMm;
     doc.lineWidth(1).stroke('#374151');
+    if (plan.blinding) {
+      const bl = plan.blinding.outlineMm;
+      doc.lineWidth(0.6).stroke('#6b7280');
+      doc
+        .moveTo(planX(bl[0]![0]), planY(bl[0]![1]))
+        .lineTo(planX(bl[1]![0]), planY(bl[1]![1]))
+        .lineTo(planX(bl[2]![0]), planY(bl[2]![1]))
+        .lineTo(planX(bl[3]![0]), planY(bl[3]![1]))
+        .closePath()
+        .stroke('#6b7280');
+    }
+    if (plan.pedestal) {
+      const ped = plan.pedestal.outlineMm;
+      doc.lineWidth(0.8).stroke('#374151');
+      doc
+        .moveTo(planX(ped[0]![0]), planY(ped[0]![1]))
+        .lineTo(planX(ped[1]![0]), planY(ped[1]![1]))
+        .lineTo(planX(ped[2]![0]), planY(ped[2]![1]))
+        .lineTo(planX(ped[3]![0]), planY(ped[3]![1]))
+        .closePath()
+        .stroke('#374151');
+    }
     doc
       .moveTo(planX(col[0]![0]), planY(col[0]![1]))
       .lineTo(planX(col[1]![0]), planY(col[1]![1]))
@@ -383,9 +447,35 @@ export async function generateFootingDeliverablePdfBytes(
       .lineTo(planX(col[3]![0]), planY(col[3]![1]))
       .closePath()
       .stroke('#374151');
+    if (plan.gridReference) {
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .fillColor('#111827')
+        .text(`GRID ${plan.gridReference}`, planX(outline[2]![0]) - 40, planY(outline[2]![1]) - 12);
+    }
+    if (plan.starterBars) {
+      doc.lineWidth(0.5).stroke('#a16207');
+      for (const [x, y] of plan.starterBars.positionsMm) {
+        doc.circle(planX(x), planY(y), Math.max(k(plan.starterBars.barDiameterMm / 2), 0.5)).stroke('#a16207');
+      }
+      doc
+        .font('Helvetica')
+        .fontSize(6)
+        .fillColor('#a16207')
+        .text(`${plan.starterBars.barMark} ${plan.starterBars.callout}`, planX(outline[0]![0]), planY(outline[0]![1]) + 14);
+    }
 
     for (const layerSpec of plan.matLayers) {
-      const color = layerSpec.direction === 'alongLength' ? '#b91c1c' : '#1d4ed8';
+      const isTop = layerSpec.mat === 'top';
+      const color = isTop
+        ? layerSpec.direction === 'alongLength'
+          ? '#dc2626'
+          : '#2563eb'
+        : layerSpec.direction === 'alongLength'
+          ? '#b91c1c'
+          : '#1d4ed8';
+      if (isTop) doc.dash(1.5, { space: 1.5 });
       doc.lineWidth(layerSpec.layer === 'lower' ? 1 : 0.7).stroke(color);
       for (const positionMm of layerSpec.positionsMm) {
         if (layerSpec.direction === 'alongLength') {
@@ -397,13 +487,14 @@ export async function generateFootingDeliverablePdfBytes(
         }
       }
       const first = layerSpec.positionsMm[0] ?? 0;
-      const label = `${layerSpec.barMark} ${layerSpec.count}×Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ' U' : ''} (${layerSpec.layer})`;
+      const label = `${layerSpec.barMark} ${layerSpec.count}×Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ' U' : ''} (${layerSpec.layer}${layerSpec.mat === 'top' ? ' TOP' : ''})`;
       doc.font('Helvetica').fontSize(6).fillColor('#111827');
       if (layerSpec.direction === 'alongLength') {
         doc.text(label, planX(layerSpec.runStartMm), planY(first - planWidthMm / 2) - 8);
       } else {
         doc.text(label, planX(first - planLengthMm / 2) + 2, planY(layerSpec.runStartMm));
       }
+      if (isTop) doc.undash();
     }
     doc.fillColor('#111827');
     for (const dimension of plan.dimensions) {
@@ -424,7 +515,7 @@ export async function generateFootingDeliverablePdfBytes(
       const uSpan = 2 * Math.abs(section.profileOutlineMm[0]![0]);
       const sectionTopY = viewTopMm + 8 + index * sectionSlot;
       const secX = (uMm: number) => mmToPdfPoints(rightX + 4) + k(uMm + uSpan / 2);
-      const zMax = plan.thicknessMm + section.columnProfileMm.pedestalHeightMm;
+      const zMax = plan.thicknessMm + (section.pedestalProfileMm?.heightMm ?? 0) + section.columnProfileMm.pedestalHeightMm;
       const secY = (zMm: number) => mmToPdfPoints(sectionTopY) + k(zMax - zMm);
 
       doc.font('Helvetica-Bold').fontSize(8).text(`SECTION ${section.id}`, mmToPdfPoints(rightX), mmToPdfPoints(sectionTopY - 4));
@@ -437,23 +528,80 @@ export async function generateFootingDeliverablePdfBytes(
         .lineTo(secX(profile[3]![0]), secY(profile[3]![1]))
         .closePath()
         .stroke('#111827');
-      // Column projection
+      if (section.blindingProfileMm) {
+        const bl = section.blindingProfileMm;
+        doc.lineWidth(0.6).stroke('#6b7280');
+        doc
+          .moveTo(secX(bl[0]![0]), secY(bl[0]![1]))
+          .lineTo(secX(bl[1]![0]), secY(bl[1]![1]))
+          .lineTo(secX(bl[2]![0]), secY(bl[2]![1]))
+          .lineTo(secX(bl[3]![0]), secY(bl[3]![1]))
+          .closePath()
+          .stroke('#6b7280');
+      }
+      // Pedestal prism + column stub above its support.
+      let supportTopZm = plan.thicknessMm;
+      if (section.pedestalProfileMm) {
+        const pedHalf = section.pedestalProfileMm.widthMm / 2;
+        doc.lineWidth(0.8).stroke('#374151');
+        doc
+          .moveTo(secX(section.pedestalProfileMm.centerUMm - pedHalf), secY(plan.thicknessMm))
+          .lineTo(secX(section.pedestalProfileMm.centerUMm + pedHalf), secY(plan.thicknessMm))
+          .lineTo(secX(section.pedestalProfileMm.centerUMm + pedHalf), secY(plan.thicknessMm + section.pedestalProfileMm.heightMm))
+          .lineTo(secX(section.pedestalProfileMm.centerUMm - pedHalf), secY(plan.thicknessMm + section.pedestalProfileMm.heightMm))
+          .closePath()
+          .stroke('#374151');
+        supportTopZm = plan.thicknessMm + section.pedestalProfileMm.heightMm;
+      }
       const colHalf = section.columnProfileMm.widthMm / 2;
       doc.lineWidth(0.8).stroke('#374151');
       doc
-        .moveTo(secX(section.columnProfileMm.centerUMm - colHalf), secY(plan.thicknessMm))
-        .lineTo(secX(section.columnProfileMm.centerUMm + colHalf), secY(plan.thicknessMm))
+        .moveTo(secX(section.columnProfileMm.centerUMm - colHalf), secY(supportTopZm))
+        .lineTo(secX(section.columnProfileMm.centerUMm + colHalf), secY(supportTopZm))
         .lineTo(secX(section.columnProfileMm.centerUMm + colHalf), secY(zMax))
         .lineTo(secX(section.columnProfileMm.centerUMm - colHalf), secY(zMax))
         .closePath()
         .stroke('#374151');
       for (const bar of section.inPlaneBars) {
-        doc.lineWidth(1).stroke('#b91c1c');
-        doc.moveTo(secX(bar.uFromMm), secY(bar.zCenterMm)).lineTo(secX(bar.uToMm), secY(bar.zCenterMm)).stroke('#b91c1c');
+        const isTop = bar.mat === 'top';
+        const color = isTop ? '#dc2626' : '#b91c1c';
+        if (isTop) doc.dash(1.5, { space: 1.5 });
+        doc.lineWidth(1).stroke(color);
+        doc.moveTo(secX(bar.uFromMm), secY(bar.zCenterMm)).lineTo(secX(bar.uToMm), secY(bar.zCenterMm)).stroke(color);
+        if (isTop) doc.undash();
       }
       for (const bar of section.piercingBars) {
-        doc.lineWidth(0.6).stroke('#1d4ed8');
-        doc.circle(secX(bar.uPositionMm), secY(bar.zCenterMm), Math.max(k(bar.barDiameterMm / 2), 0.6)).stroke('#1d4ed8');
+        const isTop = bar.mat === 'top';
+        const color = isTop ? '#2563eb' : '#1d4ed8';
+        if (isTop) doc.dash(1.5, { space: 1.5 });
+        doc.lineWidth(0.6).stroke(color);
+        doc.circle(secX(bar.uPositionMm), secY(bar.zCenterMm), Math.max(k(bar.barDiameterMm / 2), 0.6)).stroke(color);
+        if (isTop) doc.undash();
+      }
+      for (const dowel of section.dowels ?? []) {
+        doc.lineWidth(0.9).stroke('#a16207');
+        doc
+          .moveTo(secX(dowel.uPositionMm), secY(dowel.zFromMm))
+          .lineTo(secX(dowel.uPositionMm), secY(dowel.zToMm))
+          .stroke('#a16207');
+        if (dowel.hookUMm !== 0) {
+          doc
+            .moveTo(secX(dowel.uPositionMm), secY(dowel.zFromMm))
+            .lineTo(secX(dowel.uPositionMm + dowel.hookUMm), secY(dowel.zFromMm))
+            .stroke('#a16207');
+        }
+      }
+      if (section.groundLevelZMm !== undefined) {
+        doc.lineWidth(0.5).stroke('#6b7280');
+        doc
+          .moveTo(secX(-uSpan / 2 - 200), secY(section.groundLevelZMm))
+          .lineTo(secX(uSpan / 2 + 200), secY(section.groundLevelZMm))
+          .stroke('#6b7280');
+        doc
+          .font('Helvetica')
+          .fontSize(6)
+          .fillColor('#6b7280')
+          .text(`GL ${section.groundLevelMm ?? ''}`.trim(), secX(uSpan / 2 + 210), secY(section.groundLevelZMm) - 6);
       }
       doc.font('Helvetica').fontSize(6).fillColor('#111827');
       doc.text(

@@ -26,6 +26,7 @@ const axumaticBridge = Object.freeze({
   modelingListElements: () => ipcRenderer.invoke('modeling:list-elements'),
   modelingListTasks: () => ipcRenderer.invoke('modeling:list-tasks'),
   modelingCreateFooting: (input: unknown) => ipcRenderer.invoke('modeling:create-footing', input),
+  modelingPreviewFooting: (input: unknown) => ipcRenderer.invoke('modeling:preview-footing', input),
   modelingGenerate: (objectId: string) => ipcRenderer.invoke('modeling:generate', objectId),
   modelingGetWorkspace: (objectId: string) => ipcRenderer.invoke('modeling:get-workspace', objectId),
   onCommand: (callback: (command: string) => void) => {

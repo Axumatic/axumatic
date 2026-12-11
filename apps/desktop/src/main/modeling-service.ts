@@ -39,6 +39,11 @@ export interface ModelingSlotSummary {
   readonly dependsOnBbsPreferences: boolean;
 }
 
+export interface ModelingMigrationFlag {
+  readonly code: string;
+  readonly message: string;
+}
+
 export interface ModelingElementSummary {
   readonly objectId: string;
   readonly humanMark: string;
@@ -50,6 +55,17 @@ export interface ModelingElementSummary {
   readonly slots: readonly ModelingSlotSummary[];
   /** Total reinforcement mass from CURRENT schedules (`kg`); `null` when absent/stale (ART-003). */
   readonly reinforcementSteelKg: number | null;
+  /** Spec §11 migration review flags — stored values are NEVER modified (ENG-002). */
+  readonly migrationFlags: readonly ModelingMigrationFlag[];
+}
+
+export interface ModelingPreviewResult {
+  readonly status: 'valid' | 'invalid' | 'hold-incomplete';
+  readonly issues: readonly ModelingIssueDto[];
+  /** Real pipeline payloads (same builders as generation) — PREVIEW provenance, never persisted. */
+  readonly payloads: Readonly<Record<string, unknown>>;
+  /** Derived quantities (spec §10 category B) from the export manifest; `null` when invalid. */
+  readonly quantities: Readonly<Record<string, number>> | null;
 }
 
 export interface ModelingIssueDto {
@@ -127,6 +143,7 @@ export class DesktopModelingService {
   readonly #registry: StructuralModuleRegistry;
   readonly #tasks: TaskTracker;
   readonly #service: ElementArtifactGenerationService;
+  readonly #engineBuild: string;
 
   constructor(params: {
     readonly repository: ProjectDomainRepository;
@@ -153,6 +170,7 @@ export class DesktopModelingService {
       tasks: this.#tasks,
       engineBuild: params.engineBuild ?? 'axumatic-desktop@0.1.0',
     });
+    this.#engineBuild = params.engineBuild ?? 'axumatic-desktop@0.1.0';
   }
 
   listTasks(): readonly ModelingTaskDto[] {
@@ -218,6 +236,49 @@ export class DesktopModelingService {
       authoritativeInput: envelopeLike,
     }).objectId;
     return this.getElement(objectId)!;
+  }
+
+  /**
+   * Live form preview (Form & Detailing Workflow §7): runs the REAL module
+   * validation + artifact builders in-process with preview provenance and NO
+   * persistence — the preview shows exactly what generation would produce.
+   */
+  async previewFooting(rawInput: unknown): Promise<ModelingPreviewResult> {
+    const project = this.#repository.ensureProjectHydrated();
+    // The registered shipping module (same instance the registry serves).
+    const module = ISOLATED_FOOTING_MODULE;
+    const inputObj =
+      rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+    const report = module.validateInput(inputObj, project.pinnedRulePack);
+    const issues = Object.freeze(report.issues.map(toIssueDto));
+    if (report.status !== 'valid') {
+      return Object.freeze({ status: report.status, issues, payloads: Object.freeze({}), quantities: null });
+    }
+
+    const generated = await module.generateArtifacts(report.normalizedInput!, {
+      projectId: 'preview',
+      projectRevisionId: 'preview',
+      objectId: 'preview',
+      objectRevision: 0,
+      elementMark: report.normalizedInput!.footingMark,
+      rulePack: project.pinnedRulePack,
+      preferences: project.preferences,
+      engineBuild: this.#engineBuild,
+      taskId: 'preview',
+    } as never);
+    const payloads: Record<string, unknown> = {};
+    for (const draft of generated.artifacts) {
+      if (draft.payloadJson) {
+        payloads[draft.kind] = JSON.parse(draft.payloadJson) as unknown;
+      }
+    }
+    const manifest = payloads['export-manifest'] as { quantities?: Record<string, number> } | undefined;
+    return Object.freeze({
+      status: generated.validation.status as ModelingPreviewResult['status'],
+      issues: Object.freeze(generated.validation.issues.map(toIssueDto)),
+      payloads: Object.freeze(payloads),
+      quantities: manifest?.quantities ? Object.freeze(manifest.quantities) : null,
+    });
   }
 
   /** Runs the full snapshot → validate → worker → atomic publish pipeline (ART-005). */
@@ -313,6 +374,32 @@ export class DesktopModelingService {
       }
     }
 
+    // Spec §11 migration review flags — computed, never applied (ENG-002: stored
+    // engineer-approved values are never overwritten).
+    const migrationFlags: ModelingMigrationFlag[] = [];
+    {
+      const input = envelope.authoritativeInput as Record<string, unknown>;
+      const top = input['topLevelMm'];
+      const bottom = input['bottomLevelMm'];
+      const thickness = input['thicknessMm'];
+      if (typeof top === 'number' && typeof bottom === 'number' && typeof thickness === 'number') {
+        if (Math.abs(top - thickness - bottom) > 0.1) {
+          migrationFlags.push({
+            code: 'bof-inconsistent',
+            message: `Stored BOF ${bottom} mm does not equal TOF ${top} mm − thickness ${thickness} mm (${top - thickness} mm). Flagged for review — stored values preserved.`,
+          });
+        }
+      }
+      const column = (input['column'] ?? {}) as Record<string, unknown>;
+      const stubHeight = column['pedestalHeightMm'];
+      if (typeof stubHeight === 'number' && stubHeight > 0 && input['pedestal'] === undefined) {
+        migrationFlags.push({
+          code: 'legacy-pedestal',
+          message: `Legacy record: pedestal height ${stubHeight} mm recorded without pedestal dimensions (historically drawn as a column-sized stub). Flagged for review — provide explicit pedestal dimensions on the next edit.`,
+        });
+      }
+    }
+
     return Object.freeze({
       objectId: envelope.objectId,
       humanMark: envelope.humanMark,
@@ -323,6 +410,7 @@ export class DesktopModelingService {
       authoritativeInput: envelope.authoritativeInput,
       slots,
       reinforcementSteelKg,
+      migrationFlags: Object.freeze(migrationFlags),
     });
   }
 }

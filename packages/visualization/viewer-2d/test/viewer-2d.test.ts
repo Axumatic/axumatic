@@ -166,3 +166,85 @@ describe('@axumatic/viewer-2d footing sheet view model (PR-004 view fixtures)', 
     assert.ok(sectionB.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-dist'));
   });
 });
+
+
+describe('@axumatic/viewer-2d optional feature layers (spec §9/§13)', () => {
+  it('renders construction, top-mat and starter-bar layers only when the payload enables them', () => {
+    const drawing = {
+      plan: {
+        outlineMm: [[-1200, -900], [1200, -900], [1200, 900], [-1200, 900]],
+        orientationDeg: 0,
+        thicknessMm: 400,
+        topLevelMm: -150,
+        bottomLevelMm: -550,
+        concreteGradeId: 'C25',
+        gridReference: 'A/1',
+        column: {
+          outlineMm: [[-200, -200], [200, -200], [200, 200], [-200, 200]],
+          pedestalHeightMm: 300,
+        },
+        pedestal: {
+          heightMm: 300,
+          centerMm: [0, 0],
+          outlineMm: [[-450, -450], [450, -450], [450, 450], [-450, 450]],
+        },
+        blinding: {
+          thicknessMm: 50,
+          extensionMm: 100,
+          outlineMm: [[-1300, -1000], [1300, -1000], [1300, 1000], [-1300, 1000]],
+        },
+        groundLevelMm: -300,
+        starterBars: {
+          barMark: 'S1',
+          barDiameterMm: 16,
+          quantity: 4,
+          shape: 'straight',
+          positionsMm: [[-240, -240], [240, -240], [240, 240], [-240, 240]],
+          arrangementConvention: 'Starter ring convention (module constant STARTER_RING_CONVENTION).',
+          callout: '4× Ø16 Straight',
+        },
+        covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+        matLayers: [
+          {
+            direction: 'alongLength', layer: 'lower', mat: 'bottom', barMark: '01', barDiameterMm: 16,
+            hookHeightMm: 0, count: 4, positionsMm: [56, 600, 1200, 1744], runStartMm: -1150, runEndMm: 1150,
+          },
+          {
+            direction: 'alongWidth', layer: 'upper', mat: 'top', barMark: 'T1', barDiameterMm: 12,
+            hookHeightMm: 0, count: 3, positionsMm: [56, 1200, 2344], runStartMm: -850, runEndMm: 850,
+          },
+        ],
+        dimensions: [{ id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] }],
+        notes: [],
+      },
+      sections: [
+        {
+          id: 'A-A',
+          uAxis: 'y',
+          profileOutlineMm: [[-900, 0], [900, 0], [900, 400], [-900, 400]],
+          columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+          pedestalProfileMm: { centerUMm: 0, widthMm: 900, heightMm: 300 },
+          blindingProfileMm: [[-1000, -50], [1000, -50], [1000, 0], [-1000, 0]],
+          groundLevelZMm: 250,
+          groundLevelMm: -300,
+          inPlaneBars: [],
+          piercingBars: [],
+          dowels: [
+            { barMark: 'S1', barDiameterMm: 16, uPositionMm: -240, zFromMm: 300, zToMm: 700, hookUMm: 0 },
+          ],
+          levels: { topLevelMm: -150, bottomLevelMm: -550 },
+        },
+      ],
+    } as const;
+
+    const model = buildFootingSheetViewModel(drawing as never, 'F1');
+    const layers = new Set<string>();
+    for (const view of model.views) {
+      for (const primitive of view.primitives) layers.add(primitive.layer);
+    }
+    assert.ok(layers.has('construction'), 'blinding + pedestal + grid on construction layer');
+    assert.ok(layers.has('rebar-top'), 'top mat bars on rebar-top layer');
+    assert.ok(layers.has('rebar-starter'), 'starter bars on rebar-starter layer');
+    assert.ok(layers.has('concrete') && layers.has('rebar-main'), 'legacy layers unchanged');
+  });
+});

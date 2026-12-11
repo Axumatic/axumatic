@@ -104,3 +104,60 @@ describe('@axumatic/viewer-3d footing 3D scene (PR-004 view fixtures)', () => {
     assert.ok(bounds.min.z < 10 && bounds.max.z > 690);
   });
 });
+
+
+describe('@axumatic/viewer-3d optional feature coverage (spec §9/§13)', () => {
+  it('renders blinding, pedestal and starter bars as separate solids/tubes when enabled', async () => {
+    const { createFootingSceneThreeGroup } = await import('../src/index.ts');
+    const scene = {
+      schema: 'axumatic.isolated-footing.scene-3d/v1',
+      units: 'mm',
+      sourceInputFingerprint: 'f'.repeat(64),
+      solids: [
+        {
+          role: 'blinding',
+          concreteGradeId: null,
+          cornersMm: [[-1300, -1000, -50], [1300, -1000, -50], [1300, 1000, -50], [-1300, 1000, -50], [-1300, -1000, 0], [1300, -1000, 0], [1300, 1000, 0], [-1300, 1000, 0]],
+        },
+        {
+          role: 'footing',
+          concreteGradeId: 'C25',
+          cornersMm: [[-1200, -900, 0], [1200, -900, 0], [1200, 900, 0], [-1200, 900, 0], [-1200, -900, 400], [1200, -900, 400], [1200, 900, 400], [-1200, 900, 400]],
+        },
+        {
+          role: 'pedestal',
+          concreteGradeId: 'C25',
+          cornersMm: [[-450, -450, 400], [450, -450, 400], [450, 450, 400], [-450, 450, 400], [-450, -450, 700], [450, -450, 700], [450, 450, 700], [-450, 450, 700]],
+        },
+      ],
+      rebarBars: [
+        {
+          role: 'mat-bar',
+          mat: 'top',
+          barMark: 'T1',
+          barDiameterMm: 12,
+          centerlineMm: [[-1150, -400, 372], [1150, -400, 372]],
+          hookEndMm: null,
+          hookStartMm: null,
+          bendPositionsMm: [],
+          innerMandrelDiameterMm: 64,
+          cutLengthMm: 2300,
+        },
+        {
+          role: 'starter-bar',
+          mat: null,
+          barMark: 'S1',
+          barDiameterMm: 16,
+          centerlineMm: [[-240, -240, 300], [-240, -240, 700]],
+          hookEndMm: null,
+          hookStartMm: null,
+          bendPositionsMm: [],
+          innerMandrelDiameterMm: 64,
+          cutLengthMm: 400,
+        },
+      ],
+    } as never;
+    const group = createFootingSceneThreeGroup(scene as never);
+    assert.ok(group.children.length >= 5, `expected >=5 meshes, got ${group.children.length}`);
+  });
+});

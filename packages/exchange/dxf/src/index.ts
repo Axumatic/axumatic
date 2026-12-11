@@ -38,6 +38,9 @@ export const STANDARD_STRUCTURAL_DXF_LAYERS: readonly StructuralCadLayerSpec[] =
   { name: 'S-CONC-HIDD', aciColor: 8, lineweightMm: 0.18, linetype: 'DASHED' },
   { name: 'S-REBR-MAIN', aciColor: 1, lineweightMm: 0.5 },
   { name: 'S-REBR-DIST', aciColor: 4, lineweightMm: 0.35 },
+  { name: 'S-REBR-TOP', aciColor: 6, lineweightMm: 0.35, linetype: 'DASHED' },
+  { name: 'S-REBR-DOWL', aciColor: 30, lineweightMm: 0.5 },
+  { name: 'S-CONC-BLND', aciColor: 8, lineweightMm: 0.18, linetype: 'DASHED' },
   { name: 'S-ANNO-DIMS', aciColor: 3, lineweightMm: 0.18 },
   { name: 'S-ANNO-TEXT', aciColor: 7, lineweightMm: 0.25 },
   { name: 'S-GRID-AXIS', aciColor: 8, lineweightMm: 0.13, linetype: 'CENTER' },
@@ -174,9 +177,31 @@ export interface FootingDrawing2DPayloadV1 {
     readonly topLevelMm: number;
     readonly bottomLevelMm: number;
     readonly concreteGradeId: string;
+    readonly gridReference?: string;
     readonly column: {
       readonly outlineMm: readonly (readonly [number, number])[];
       readonly pedestalHeightMm: number;
+    };
+    readonly pedestal?: {
+      readonly heightMm: number;
+      readonly centerMm: readonly [number, number];
+      readonly outlineMm: readonly (readonly [number, number])[];
+    };
+    readonly blinding?: {
+      readonly thicknessMm: number;
+      readonly extensionMm: number;
+      readonly outlineMm: readonly (readonly [number, number])[];
+    };
+    readonly groundLevelMm?: number;
+    readonly starterBars?: {
+      readonly barMark: string;
+      readonly barDiameterMm: number;
+      readonly quantity: number;
+      readonly shape: 'straight' | 'bent-90-bottom';
+      readonly positionsMm: readonly (readonly [number, number])[];
+      readonly arrangementConvention: string;
+      readonly connectionNote: string;
+      readonly callout: string;
     };
     readonly covers: {
       readonly coverBottomMm: number;
@@ -184,12 +209,14 @@ export interface FootingDrawing2DPayloadV1 {
       readonly coverSideMm: number;
     };
     readonly matLayers: readonly {
+      readonly mat?: 'bottom' | 'top';
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
       readonly barMark: string;
       readonly barDiameterMm: number;
       readonly hookHeightMm: number;
       readonly count: number;
+      readonly callout?: string;
       readonly positionsMm: readonly number[];
       readonly runStartMm: number;
       readonly runEndMm: number;
@@ -211,7 +238,16 @@ export interface FootingDrawing2DPayloadV1 {
       readonly widthMm: number;
       readonly pedestalHeightMm: number;
     };
+    readonly pedestalProfileMm?: {
+      readonly centerUMm: number;
+      readonly widthMm: number;
+      readonly heightMm: number;
+    };
+    readonly blindingProfileMm?: readonly (readonly [number, number])[];
+    readonly groundLevelZMm?: number;
+    readonly groundLevelMm?: number;
     readonly inPlaneBars: readonly {
+      readonly mat?: 'bottom' | 'top';
       readonly barMark: string;
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
@@ -223,12 +259,21 @@ export interface FootingDrawing2DPayloadV1 {
       readonly representativePositionMm: number;
     }[];
     readonly piercingBars: readonly {
+      readonly mat?: 'bottom' | 'top';
       readonly barMark: string;
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
       readonly barDiameterMm: number;
       readonly zCenterMm: number;
       readonly uPositionMm: number;
+    }[];
+    readonly dowels?: readonly {
+      readonly barMark: string;
+      readonly barDiameterMm: number;
+      readonly uPositionMm: number;
+      readonly zFromMm: number;
+      readonly zToMm: number;
+      readonly hookUMm: number;
     }[];
     readonly levels: { readonly topLevelMm: number; readonly bottomLevelMm: number };
   }[];
@@ -248,6 +293,10 @@ export function defaultDeliverableDxfFileName(
 ): string {
   const safeMark = provenance.elementMark.replace(/[^A-Za-z0-9._-]+/g, '_');
   return `${safeMark}-plan-rev${provenance.sourceObjectRevision}.dxf`;
+}
+
+function rebarLayerFor(mat: 'bottom' | 'top' | undefined, direction: 'alongLength' | 'alongWidth'): string {
+  return mat === 'top' ? 'S-REBR-TOP' : REBAR_LAYER_BY_DIRECTION[direction];
 }
 
 const REBAR_LAYER_BY_DIRECTION = {
@@ -325,10 +374,32 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
 
   // --- Plan ---
   pushPolyline('S-CONC-OTLN', plan.outlineMm, true);
+  if (plan.blinding) {
+    pushPolyline('S-CONC-BLND', plan.blinding.outlineMm, true);
+  }
+  if (plan.pedestal) {
+    pushPolyline('S-CONC-OTLN', plan.pedestal.outlineMm, true);
+  }
   pushPolyline('S-CONC-OTLN', plan.column.outlineMm, true);
+  if (plan.gridReference) {
+    pushText('S-ANNO-TEXT', plan.outlineMm[2]![0] - 600, plan.outlineMm[2]![1] + 350, `GRID ${plan.gridReference}`, TEXT_LABEL_MM);
+  }
+  if (plan.starterBars) {
+    for (const [x, y] of plan.starterBars.positionsMm) {
+      pushCircle('S-REBR-DOWL', x, y, plan.starterBars.barDiameterMm / 2);
+    }
+    const anchor = plan.starterBars.positionsMm[0] ?? [0, 0];
+    pushText(
+      'S-ANNO-TEXT',
+      anchor[0] + 250,
+      anchor[1] + 250,
+      `${plan.starterBars.barMark} · ${plan.starterBars.callout}`,
+      TEXT_NOTE_MM,
+    );
+  }
 
   for (const layerSpec of plan.matLayers) {
-    const rebarLayer = REBAR_LAYER_BY_DIRECTION[layerSpec.direction];
+    const rebarLayer = rebarLayerFor(layerSpec.mat, layerSpec.direction);
     for (const positionMm of layerSpec.positionsMm) {
       if (layerSpec.direction === 'alongLength') {
         const y = positionMm - planWidthMm / 2;
@@ -341,7 +412,7 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     // Group mark callout near the first bar (all bars of the group share the mark).
     const first = layerSpec.positionsMm[0] ?? 0;
     const mid = (layerSpec.runStartMm + layerSpec.runEndMm) / 2;
-    const label = `${layerSpec.barMark} · ${layerSpec.count}× Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ` U-hooks ${layerSpec.hookHeightMm}` : ''}`;
+    const label = `${layerSpec.barMark} · ${layerSpec.count}× Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ` U-hooks ${layerSpec.hookHeightMm}` : ''}${layerSpec.mat === 'top' ? ' (TOP)' : ''}`;
     if (layerSpec.direction === 'alongLength') {
       pushText('S-ANNO-TEXT', mid, first - planWidthMm / 2 + 250, label, TEXT_LABEL_MM);
     } else {
@@ -373,22 +444,44 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
       ([u, z]) => [u, z + sectionBaseY] as const,
     );
     pushPolyline('S-CONC-OTLN', profileShifted, true);
-    // Column projection above the footing top face.
+    if (section.blindingProfileMm) {
+      pushPolyline(
+        'S-CONC-BLND',
+        section.blindingProfileMm.map(([u, z]) => [u, z + sectionBaseY] as const),
+        true,
+      );
+    }
+    // Pedestal prism + column stub above its support.
     const colHalf = section.columnProfileMm.widthMm / 2;
     const topZ = sectionBaseY + plan.thicknessMm;
+    let supportTopZ = topZ;
+    if (section.pedestalProfileMm) {
+      const pedHalf = section.pedestalProfileMm.widthMm / 2;
+      pushPolyline(
+        'S-CONC-OTLN',
+        [
+          [section.pedestalProfileMm.centerUMm - pedHalf, topZ],
+          [section.pedestalProfileMm.centerUMm + pedHalf, topZ],
+          [section.pedestalProfileMm.centerUMm + pedHalf, topZ + section.pedestalProfileMm.heightMm],
+          [section.pedestalProfileMm.centerUMm - pedHalf, topZ + section.pedestalProfileMm.heightMm],
+        ],
+        true,
+      );
+      supportTopZ = topZ + section.pedestalProfileMm.heightMm;
+    }
     pushPolyline(
       'S-CONC-OTLN',
       [
-        [section.columnProfileMm.centerUMm - colHalf, topZ],
-        [section.columnProfileMm.centerUMm + colHalf, topZ],
-        [section.columnProfileMm.centerUMm + colHalf, topZ + section.columnProfileMm.pedestalHeightMm],
-        [section.columnProfileMm.centerUMm - colHalf, topZ + section.columnProfileMm.pedestalHeightMm],
+        [section.columnProfileMm.centerUMm - colHalf, supportTopZ],
+        [section.columnProfileMm.centerUMm + colHalf, supportTopZ],
+        [section.columnProfileMm.centerUMm + colHalf, supportTopZ + section.columnProfileMm.pedestalHeightMm],
+        [section.columnProfileMm.centerUMm - colHalf, supportTopZ + section.columnProfileMm.pedestalHeightMm],
       ],
       true,
     );
     for (const bar of section.inPlaneBars) {
       pushLine(
-        REBAR_LAYER_BY_DIRECTION[bar.direction],
+        rebarLayerFor(bar.mat, bar.direction),
         bar.uFromMm,
         sectionBaseY + bar.zCenterMm,
         bar.uToMm,
@@ -397,10 +490,45 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     }
     for (const bar of section.piercingBars) {
       pushCircle(
-        REBAR_LAYER_BY_DIRECTION[bar.direction],
+        rebarLayerFor(bar.mat, bar.direction),
         bar.uPositionMm,
         sectionBaseY + bar.zCenterMm,
         bar.barDiameterMm / 2,
+      );
+    }
+    for (const dowel of section.dowels ?? []) {
+      pushLine(
+        'S-REBR-DOWL',
+        dowel.uPositionMm,
+        sectionBaseY + dowel.zFromMm,
+        dowel.uPositionMm,
+        sectionBaseY + dowel.zToMm,
+      );
+      if (dowel.hookUMm !== 0) {
+        pushLine(
+          'S-REBR-DOWL',
+          dowel.uPositionMm,
+          sectionBaseY + dowel.zFromMm,
+          dowel.uPositionMm + dowel.hookUMm,
+          sectionBaseY + dowel.zFromMm,
+        );
+      }
+    }
+    if (section.groundLevelZMm !== undefined) {
+      const uHalfG = Math.abs(section.profileOutlineMm[0]![0]) + 300;
+      pushLine(
+        'S-CONC-BLND',
+        -uHalfG,
+        sectionBaseY + section.groundLevelZMm,
+        uHalfG,
+        sectionBaseY + section.groundLevelZMm,
+      );
+      pushText(
+        'S-ANNO-TEXT',
+        uHalfG + 100,
+        sectionBaseY + section.groundLevelZMm,
+        `GL ${section.groundLevelMm ?? ''}`.trim(),
+        TEXT_NOTE_MM,
       );
     }
     const uHalf = Math.abs(section.profileOutlineMm[0]![0]);

@@ -297,3 +297,144 @@ describe('@axumatic/exchange-dxf deliverable DXF (PR-006 experimental — pendin
     assert.equal(DXF_EXPERIMENTAL_NOTICE.includes('PR-006'), true);
   });
 });
+
+
+describe('@axumatic/exchange-dxf optional feature coverage (spec §13: only enabled features are drawn)', () => {
+  const EXTENDED_DRAWING = (() => {
+    const drawing = structuredClone(DELIVERABLE_DRAWING_PAYLOAD) as any;
+    drawing.plan.gridReference = 'A/1';
+    drawing.plan.pedestal = {
+      heightMm: 300,
+      centerMm: [0, 0],
+      outlineMm: [
+        [-450, -450],
+        [450, -450],
+        [450, 450],
+        [-450, 450],
+      ],
+    };
+    drawing.plan.blinding = {
+      thicknessMm: 50,
+      extensionMm: 100,
+      outlineMm: [
+        [-1300, -1000],
+        [1300, -1000],
+        [1300, 1000],
+        [-1300, 1000],
+      ],
+    };
+    drawing.plan.groundLevelMm = -300;
+    drawing.plan.starterBars = {
+      barMark: 'S1',
+      barDiameterMm: 16,
+      quantity: 8,
+      shape: 'straight',
+      positionsMm: [
+        [-240, -240],
+        [0, -240],
+        [240, -240],
+        [240, 0],
+        [240, 240],
+        [0, 240],
+        [-240, 240],
+        [-240, 0],
+      ],
+      arrangementConvention: 'Starter ring convention (module constant STARTER_RING_CONVENTION).',
+      callout: '8× Ø16 Straight',
+    };
+    drawing.plan.matLayers.push({
+      direction: 'alongLength',
+      layer: 'upper',
+      mat: 'top',
+      barMark: 'T1',
+      barDiameterMm: 12,
+      hookHeightMm: 0,
+      count: 4,
+      positionsMm: [56, 600, 1200, 1744],
+      runStartMm: -1150,
+      runEndMm: 1150,
+      callout: 'Ø12 @ 150 mm c/c',
+    });
+    for (const section of drawing.sections) {
+      section.groundLevelZMm = 250;
+      section.groundLevelMm = -300;
+      section.blindingProfileMm = [
+        [-1000, -50],
+        [1000, -50],
+        [1000, 0],
+        [-1000, 0],
+      ];
+      section.pedestalProfileMm = { centerUMm: 0, widthMm: 900, heightMm: 300 };
+      section.dowels = [
+        { barMark: 'S1', barDiameterMm: 16, uPositionMm: -240, zFromMm: 300, zToMm: 700, hookUMm: 0 },
+        { barMark: 'S1', barDiameterMm: 16, uPositionMm: 240, zFromMm: 300, zToMm: 700, hookUMm: 0 },
+      ];
+    }
+    return drawing;
+  })();
+
+  it('draws pedestal, blinding, grid, starter bars and top mat only when the payload enables them', () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 1,
+      inputFingerprint: 'b'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-11T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const { dxfText, auditFindings } = generateFootingDeliverableDxfText({
+      provenance,
+      dxfInsertUnits: 'mm',
+      drawing: EXTENDED_DRAWING as never,
+      bbsMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
+    });
+    assert.equal(auditFindings.length, 0, JSON.stringify(auditFindings));
+
+    const parsed = parseDxfExternal(dxfText) as unknown as {
+      entities: readonly { layer: string }[];
+    };
+    const layersUsed = new Set(parsed.entities.map((e) => e.layer));
+    assert.ok(layersUsed.has('S-REBR-DOWL'), 'dowels on S-REBR-DOWL');
+    assert.ok(layersUsed.has('S-REBR-TOP'), 'top mat bars on S-REBR-TOP');
+    assert.ok(layersUsed.has('S-CONC-BLND'), 'blinding on S-CONC-BLND');
+
+    const decodedDxf = dxfText
+      .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/%%c/gi, 'Ø');
+    assert.match(decodedDxf, /GRID A\/1/);
+    assert.match(decodedDxf, /S1 · 8× Ø16/);
+    assert.match(decodedDxf, /\(TOP\)/);
+    assert.match(decodedDxf, /GL/);
+  });
+
+  it('legacy payloads produce zero entities on the optional-feature layers (behaviour unchanged)', () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 1,
+      inputFingerprint: 'c'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-11T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const { dxfText } = generateFootingDeliverableDxfText({
+      provenance,
+      dxfInsertUnits: 'mm',
+      drawing: DELIVERABLE_DRAWING_PAYLOAD as never,
+      bbsMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
+    });
+    const parsed = parseDxfExternal(dxfText) as unknown as {
+      entities: readonly { layer: string }[];
+    };
+    for (const layer of ['S-REBR-DOWL', 'S-REBR-TOP', 'S-CONC-BLND']) {
+      assert.equal(
+        parsed.entities.filter((e) => e.layer === layer).length,
+        0,
+        `legacy payload must not draw on ${layer}`,
+      );
+    }
+  });
+});
