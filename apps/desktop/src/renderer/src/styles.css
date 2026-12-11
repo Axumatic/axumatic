@@ -2982,20 +2982,25 @@ kbd {
   letter-spacing: 0.6px;
 }
 .tree-new-action {
-  margin-left: 2px;
-  width: 20px;
-  height: 20px;
+  margin-left: 4px;
+  width: 22px;
+  height: 22px;
   flex: none;
-  border: 1px solid rgba(223, 137, 94, 0.35);
-  border-radius: 7px;
-  background: rgba(223, 137, 94, 0.1);
-  color: var(--ax-node-sel-bar);
-  font-size: 12px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ax-tree-muted);
   cursor: pointer;
 }
 .tree-new-action:hover {
-  background: rgba(223, 137, 94, 0.28);
+  background: rgba(223, 137, 94, 0.14);
+  border-color: rgba(223, 137, 94, 0.35);
+  color: var(--ax-node-sel-bar);
+}
+.tree-new-action:active {
+  background: rgba(223, 137, 94, 0.26);
 }
 .tree-element {
   width: 100%;
@@ -3594,20 +3599,53 @@ kbd {
 }
 
 /* Migration review flags (spec §11) */
-.migration-review {
-  border-left: 2px solid var(--ax-status-error, #e5484d);
+.review-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 4px;
 }
-.migration-review ul {
-  margin: 4px 0;
-  padding-left: 14px;
-  font-family: var(--ax-font-mono);
-  font-size: 9.5px;
-  line-height: 1.7;
-  color: var(--ax-text-muted);
+
+.review-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--ax-box-border);
+  border-radius: 8px;
+  background: var(--ax-box-bg);
 }
-.migration-review li b {
-  color: var(--ax-status-error, #e5484d);
-  letter-spacing: 0.08em;
+
+.review-item-mark {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ax-clay);
+}
+
+.review-item div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.review-item b {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ax-tree-label);
+}
+
+.review-item small {
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--ax-tree-muted);
+}
+
+.review-items-foot {
+  margin: 2px 2px 0;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ax-tree-muted);
 }
 .migration-review small {
   font-family: var(--ax-font-mono);

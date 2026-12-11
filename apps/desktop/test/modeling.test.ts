@@ -233,6 +233,14 @@ describe('@axumatic/desktop footing live preview + migration flags (spec §3/§7
       const created = session.modeling.createFooting(VALID_FOOTING_INPUT);
       const flags = created.migrationFlags;
       assert.ok(flags.some((flag) => flag.code === 'legacy-pedestal'));
+      for (const flag of flags) {
+        assert.ok(flag.title.length > 0, 'flags carry a human title');
+        assert.ok(
+          !/(ENG-|PR-|TASK-|ART-|legacy|flagged for review|phase [0-9])/i.test(flag.message),
+          `product text must stay professional: ${flag.message}`,
+        );
+        assert.ok(!/(ENG-|PR-|TASK-|ART-)/.test(flag.title), `title must stay clean: ${flag.title}`);
+      }
       assert.ok(!('pedestal' in created.authoritativeInput), 'flag is diagnostic only — input untouched');
 
       // Inconsistent BOF as an old database row could hold it (bypasses service validation):
@@ -252,6 +260,10 @@ describe('@axumatic/desktop footing live preview + migration flags (spec §3/§7
       const flagged = summaries.find((summary) => summary.humanMark === 'F-OLD');
       assert.ok(flagged, 'legacy row visible in summaries');
       assert.ok(flagged.migrationFlags.some((flag) => flag.code === 'bof-inconsistent'));
+      const bofFlag = flagged.migrationFlags.find((flag) => flag.code === 'bof-inconsistent');
+      assert.ok(bofFlag);
+      assert.equal(bofFlag.title, 'Levels need confirmation');
+      assert.ok(!/(ENG-|PR-|TASK-|legacy|flagged)/i.test(bofFlag.message));
       assert.equal(flagged.authoritativeInput['bottomLevelMm'], -999, 'stored value preserved verbatim');
     } finally {
       await rm(dir, { recursive: true, force: true });

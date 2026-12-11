@@ -164,7 +164,7 @@ describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedule
             { id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] },
             { id: 'overall-width', label: '1800', fromMm: [-1200, -900], toMm: [-1200, 900] },
           ],
-          notes: ['Dimension text is stored as label data only (ENG-003).'],
+          notes: ['Dimension text is stored as label data only.'],
         },
         sections: [
           {

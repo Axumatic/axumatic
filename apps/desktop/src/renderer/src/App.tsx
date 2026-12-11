@@ -2586,7 +2586,7 @@ function FootingFormModal({
           </button>
         </header>
         <p className="dialog-note">
-          ENGINEER-APPROVED INPUTS · Derived results never overwrite these parameters (ENG-002).
+          ENGINEER-APPROVED INPUTS · Derived results never overwrite these parameters.
           Axumatic generates geometry and drawings from your approved values — it does not perform
           structural design or certify adequacy.
         </p>
@@ -3420,9 +3420,18 @@ function ExplorerTreeRows({
                     type="button"
                     className="tree-new-action"
                     title="New Isolated Footing"
+                    aria-label="New Isolated Footing"
                     onClick={onNewFooting}
                   >
-                    ＋
+                    <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                      <path
+                        d="M6 1.5v9M1.5 6h9"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                    </svg>
                   </button>
                 ) : null}
               </div>
@@ -3431,7 +3440,7 @@ function ExplorerTreeRows({
                   <div className="tree-empty-children" style={{ paddingLeft: `${10 + (depth + 1) * 16}px` }}>
                     <span>No footings yet</span>
                     <button type="button" className="tree-empty-action" onClick={onNewFooting}>
-                      ＋ New Isolated Footing
+                      + New Isolated Footing
                     </button>
                   </div>
                 ) : (
@@ -3715,37 +3724,37 @@ function ModelingPropertiesPanel({
       </div>
 
       {element.migrationFlags.length > 0 ? (
-        <section className="inspector-section migration-review">
-          <h3>
-            <button type="button" className="inspector-toggle" disabled>
-              <svg
-                className="inspector-toggle-chevron"
-                width="11"
-                height="11"
-                viewBox="0 0 12 12"
-                aria-hidden="true"
-              >
-                <path
-                  d="M2.5 4.5L6 8l3.5-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              Migration review
-            </button>
-          </h3>
-          <ul>
+        <InspectorSection title={`Review items (${element.migrationFlags.length})`}>
+          <div className="review-items">
             {element.migrationFlags.map((flag) => (
-              <li key={flag.code}>
-                <b>{flag.code}</b> — {flag.message}
-              </li>
+              <div key={flag.code} className="review-item">
+                <svg
+                  className="review-item-mark"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 14 14"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M7 1.6l5.4 10.2H1.6z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M7 5.4v3.1M7 10.1v.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                <div>
+                  <b>{flag.title}</b>
+                  <small>{flag.message}</small>
+                </div>
+              </div>
             ))}
-          </ul>
-          <small>Stored values are preserved exactly (ENG-002). Nothing is auto-corrected.</small>
-        </section>
+            <p className="review-items-foot">
+              Stored values are kept exactly. Nothing is corrected automatically.
+            </p>
+          </div>
+        </InspectorSection>
       ) : null}
 
       <InspectorSection title="Geometry & Materials">

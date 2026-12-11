@@ -2336,7 +2336,7 @@ function buildDrawing2DPayload(
   });
 
   const notes = [
-    'Dimension text is stored as label data only (ENG-003).',
+    'Dimension text is stored as label data only.',
     `Concrete grade ${input.concreteGradeId} is recorded from engineer input; no mix design is performed.`,
     `Inner mandrel Ø${input.innerMandrelDiameterMm} mm stated per ES ISO 3766:2003 Clause 6.2.`,
   ];
