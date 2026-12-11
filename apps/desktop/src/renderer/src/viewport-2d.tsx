@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   fitView,
   isEditableTarget,
   panBy,
+  spaceHandShortcutActive,
   viewBoxFrom,
   wheelZoomFactor,
   zoomAt,
@@ -12,8 +13,23 @@ import {
   type ViewCenterScale,
 } from './viewport-2d-math';
 
+/**
+ * The active workspace tool (top-bar tools strip). 'pan' is the first tool;
+ * future tools slot into the same state. One global tool applies to every 2D
+ * surface, like a professional CAD toolbar.
+ */
+export type ViewportTool = 'select' | 'pan';
+
+export type ViewportToolState = {
+  tool: ViewportTool;
+  setTool: (tool: ViewportTool) => void;
+};
+
+export const ViewportToolContext = createContext<ViewportToolState | null>(null);
+
 export type Viewport2DNav = {
   zoomPct: number;
+  /** True when the pan tool is in use (top-bar tool or Ctrl+H). */
   handActive: boolean;
   setHandActive: (active: boolean) => void;
   zoomIn: () => void;
@@ -30,12 +46,14 @@ export type UseViewport2DOptions = {
 
 /**
  * Precision 2D viewport navigation for one surface:
- *   • hand tool (toggle) + hold Space (temporary) + middle-mouse drag = pan
+ *   • pan tool from the top bar (or Ctrl+H) — drag to pan
+ *   • hold Space (temporary hand) + drag — works while hovering the surface,
+ *     even if a form field still has focus
+ *   • middle-mouse drag = pan, always; touch drag = pan
  *   • wheel / trackpad scroll = zoom anchored at the cursor
- *   • keys: + / = zoom in, − / _ zoom out, 0 or Home = fit, Esc = exit hand
- *   • one-finger touch drag = pan
+ *   • keys: + / = zoom in, − / _ zoom out, 0 or Home = fit, Esc = back to select
+ *   • middle-button double-click = fit to view
  * Tracked as centre + scale (no delta accumulation) so it cannot drift.
- * Reusable by any 2D view — sheets, and other sections later.
  */
 export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: string; nav: Viewport2DNav } {
   const { containerRef, baseViewBox } = options;
@@ -47,13 +65,27 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
     [baseKey],
   );
 
+  // Tool state: the global top-bar tool when a provider exists, otherwise
+  // local per-surface state (the hook stays usable standalone).
+  const toolState = useContext(ViewportToolContext);
+  const [localHand, setLocalHand] = useState(false);
+  const handActive = toolState ? toolState.tool === 'pan' : localHand;
+  const setHandActive = useMemo(
+    () => (active: boolean) => {
+      if (toolState) toolState.setTool(active ? 'pan' : 'select');
+      else setLocalHand(active);
+    },
+    [toolState],
+  );
+  const handActiveRef = useRef(handActive);
+  handActiveRef.current = handActive;
+  const setHandActiveRef = useRef(setHandActive);
+  setHandActiveRef.current = setHandActive;
+
   const [view, setView] = useState<ViewCenterScale>(() => fitView(base));
   const viewRef = useRef(view);
-  const [handActive, setHandActive] = useState(false);
   const [panning, setPanning] = useState(false);
   const tempHandRef = useRef(false);
-  const hoveredRef = useRef(false);
-  const focusedRef = useRef(false);
   const panLastRef = useRef<{ x: number; y: number } | null>(null);
 
   const apply = (next: ViewCenterScale) => {
@@ -66,9 +98,6 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
     apply(fitView(base));
   }, [base]);
 
-  // Keyboard zoom is active while the pointer is over the surface or it has focus.
-  const shortcutsActive = () => hoveredRef.current || focusedRef.current;
-
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -77,6 +106,13 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? r : null;
     };
+    // Hover/focus are evaluated on demand — event-driven enter/leave state can
+    // go stale (pointer already inside at bind time, focus moves silently).
+    const surfaceState = () => ({
+      hovered: el.matches(':hover'),
+      focused: el.contains(document.activeElement),
+      typingInField: isEditableTarget(document.activeElement),
+    });
 
     // Native wheel listener: React's onWheel is passive and cannot preventDefault.
     const onWheel = (event: WheelEvent) => {
@@ -88,29 +124,15 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
     };
     el.addEventListener('wheel', onWheel, { passive: false });
 
-    const onPointerEnter = () => {
-      hoveredRef.current = true;
-    };
-    const onPointerLeave = () => {
-      hoveredRef.current = false;
-    };
-    const onFocus = () => {
-      focusedRef.current = true;
-    };
-    const onBlur = () => {
-      focusedRef.current = false;
-    };
-    el.addEventListener('pointerenter', onPointerEnter);
-    el.addEventListener('pointerleave', onPointerLeave);
-    el.addEventListener('focus', onFocus);
-    el.addEventListener('blur', onBlur);
-
     const panMode = (event: PointerEvent) =>
-      event.button === 1 || event.pointerType === 'touch' || handActive || tempHandRef.current;
+      event.button === 1 || event.pointerType === 'touch' || handActiveRef.current || tempHandRef.current;
 
     const onPointerDown = (event: PointerEvent) => {
       if (!panMode(event)) return;
       event.preventDefault();
+      // preventDefault suppresses the default focus behaviour — focus the
+      // surface explicitly so keyboard shortcuts follow the interaction.
+      el.focus({ preventScroll: true });
       el.setPointerCapture(event.pointerId);
       panLastRef.current = { x: event.clientX, y: event.clientY };
       setPanning(true);
@@ -138,25 +160,27 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
       event.preventDefault();
       apply(fitView(base));
     };
+    // Middle click can autoscroll in some environments — suppress on the surface.
+    const onAuxClick = (event: MouseEvent) => event.preventDefault();
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove);
     el.addEventListener('pointerup', onPointerUp);
     el.addEventListener('pointercancel', onPointerUp);
     el.addEventListener('dblclick', onDoubleClick);
-    // Middle click can autoscroll in some environments — suppress on the surface.
-    el.addEventListener('auxclick', (event) => event.preventDefault());
+    el.addEventListener('auxclick', onAuxClick);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isEditableTarget(event.target)) return;
       const key = event.key;
       if (key === ' ') {
-        if (!shortcutsActive()) return;
+        if (!spaceHandShortcutActive(surfaceState())) return;
         event.preventDefault();
         tempHandRef.current = true;
         return;
       }
-      if (!shortcutsActive()) return;
+      if (isEditableTarget(event.target)) return;
+      const s = surfaceState();
+      if (!s.hovered && !s.focused) return;
       const rect = rectNow();
       if (key === '+' || key === '=') {
         event.preventDefault();
@@ -169,7 +193,7 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
         apply(fitView(base));
       } else if (key === 'Escape') {
         tempHandRef.current = false;
-        setHandActive(false);
+        setHandActiveRef.current(false);
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -180,19 +204,16 @@ export function useViewport2D(options: UseViewport2DOptions): { viewBoxAttr: str
 
     return () => {
       el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('pointerenter', onPointerEnter);
-      el.removeEventListener('pointerleave', onPointerLeave);
-      el.removeEventListener('focus', onFocus);
-      el.removeEventListener('blur', onBlur);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerup', onPointerUp);
       el.removeEventListener('pointercancel', onPointerUp);
       el.removeEventListener('dblclick', onDoubleClick);
+      el.removeEventListener('auxclick', onAuxClick);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [base, handActive, containerRef]);
+  }, [base, containerRef]);
 
   const vb = viewBoxFrom(base, view);
   const viewBoxAttr = `${vb.x} ${vb.y} ${vb.width} ${vb.height}`;
@@ -232,26 +253,13 @@ const ICON_STROKE = {
   strokeLinejoin: 'round' as const,
 };
 
-/** Compact floating navigation cluster for a 2D surface. */
+/**
+ * Floating zoom cluster for a 2D surface (the pan tool lives in the top-bar
+ * tools strip; this cluster is view navigation only).
+ */
 export function Viewport2DControls({ nav }: { nav: Viewport2DNav }) {
   return (
-    <div className="viewport-nav" role="toolbar" aria-label="View navigation">
-      <button
-        type="button"
-        className={nav.handActive ? 'is-active' : undefined}
-        aria-pressed={nav.handActive}
-        title="Pan — drag, or hold Space, or drag with the middle mouse button"
-        onClick={() => nav.setHandActive(!nav.handActive)}
-      >
-        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-          {/* Hand (pan) */}
-          <path
-            {...ICON_STROKE}
-            d="M5.2 8.3V3.9a1 1 0 0 1 2 0v3.2m0-.6V2.9a1 1 0 0 1 2 0v3.9m0-.4V3.7a1 1 0 0 1 2 0v4.4c0 2.9-1.7 5-4.4 5-1.9 0-3-.8-4-2.2L2 9.4a1 1 0 0 1 1.6-1.2l1.6 1.6"
-          />
-        </svg>
-      </button>
-      <span className="viewport-nav-sep" aria-hidden="true" />
+    <div className="viewport-nav" role="toolbar" aria-label="View controls">
       <button type="button" title="Zoom out (−)" onClick={nav.zoomOut}>
         <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
           <path {...ICON_STROKE} d="M3.5 8h9" />
@@ -268,7 +276,6 @@ export function Viewport2DControls({ nav }: { nav: Viewport2DNav }) {
       <span className="viewport-nav-sep" aria-hidden="true" />
       <button type="button" title="Fit to view (0)" onClick={nav.fit}>
         <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-          {/* Fit (corner brackets) */}
           <path {...ICON_STROKE} d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />
         </svg>
       </button>

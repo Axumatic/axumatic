@@ -24,7 +24,7 @@ import type {
 } from './bridge';
 import { buildFootingSheetViewModel, type Sheet2DView } from '@axumatic/viewer-2d';
 import { GL_CHIP, GL_MATERIALS, LAYER_GRAPHICS } from '@axumatic/graphic-language';
-import { useViewport2D, Viewport2DControls } from './viewport-2d';
+import { useViewport2D, Viewport2DControls, ViewportToolContext, type ViewportTool } from './viewport-2d';
 import {
   createFootingSceneViewport,
   type FootingSceneViewport,
@@ -158,6 +158,23 @@ export function App() {
   const [recent, setRecent] = useState<Recent[]>(readRecent);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Ready');
+  const [tool2d, setTool2d] = useState<ViewportTool>('select');
+  const tool2dState = useMemo(() => ({ tool: tool2d, setTool: setTool2d }), [tool2d]);
+
+  // Professional tool shortcut: Ctrl+H puts the pan tool in use / back to
+  // select — active anywhere except inside rich-text editors.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'h') {
+        const target = event.target as { isContentEditable?: unknown } | null;
+        if (target && target.isContentEditable === true) return;
+        event.preventDefault();
+        setTool2d((current) => (current === 'pan' ? 'select' : 'pan'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
   const [explorerWidth, setExplorerWidth] = useState(() =>
@@ -702,7 +719,18 @@ export function App() {
     { icon: 'nav-recent', label: 'Restore', disabled: busy, action: () => void restore() },
   ];
 
+  // Workspace tools — the pan tool is the first; future tools extend this list.
+  const toolButtons: { id: ViewportTool; label: string; icon: string; hint: string }[] = [
+    {
+      id: 'pan',
+      label: 'Pan',
+      icon: 'ribbon-tool-pan',
+      hint: 'Pan — Ctrl+H, or hold Space and drag on a drawing',
+    },
+  ];
+
   return (
+    <ViewportToolContext.Provider value={tool2dState}>
     <div className="ax-app">
       <header className="titlebar">
         <img className="tb-mark" src="/branding/axumatic-mark-clay.png" alt="" />
@@ -756,6 +784,24 @@ export function App() {
       </nav>
 
       <div className="ribbon">
+        <div className="ribbon-group">
+          <div className="ribbon-items">
+            {toolButtons.map((tool) => (
+              <button
+                key={tool.id}
+                className={`ribbon-btn ${tool2d === tool.id ? 'is-active' : ''}`}
+                aria-pressed={tool2d === tool.id}
+                title={tool.hint}
+                onClick={() => setTool2d(tool2d === tool.id ? 'select' : tool.id)}
+              >
+                <img src={iconSrc(tool.icon)} alt="" />
+                <span>{tool.label}</span>
+              </button>
+            ))}
+          </div>
+          <span className="ribbon-caption">Tools</span>
+        </div>
+        <span className="ribbon-sep" />
         <div className="ribbon-group">
           <div className="ribbon-items">
             {ribbonButtons.map((button) => (
@@ -1523,6 +1569,7 @@ export function App() {
         />
       )}
     </div>
+    </ViewportToolContext.Provider>
   );
 }
 

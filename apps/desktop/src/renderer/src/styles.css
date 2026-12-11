@@ -463,6 +463,13 @@ kbd {
   background: rgba(223, 137, 94, 0.18);
 }
 
+/* A tool that is currently in use (top-bar tools strip). */
+.ribbon-btn.is-active {
+  background: rgba(223, 137, 94, 0.22);
+  color: var(--ax-white);
+  box-shadow: inset 0 -2px 0 var(--ax-clay);
+}
+
 .ribbon-btn:disabled {
   opacity: 0.38;
   cursor: default;
