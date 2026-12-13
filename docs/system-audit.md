@@ -12,14 +12,15 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-12, after P1.1)
+## Verification baseline (2026-12-12, after sheet presentation)
 
-- **15 packages · 125 / 125 tests · 0 failures** — desktop 33 · module 29 ·
-  application 12 · geometry 8 · database 7 · units 6 · dxf 5 · viewer-2d 4 ·
+- **15 packages · 129 / 129 tests · 0 failures** — desktop 33 · module 29 ·
+  application 12 · geometry 8 · database 7 · units 6 · dxf 5 · viewer-2d 5 ·
   pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 2 · contracts 2 ·
-  graphic-language 4
+  graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 124/124/0 (after P0.1) · 118/118/0 (2026-12-11 audit tree)
+- Previous baselines: 125/125/0 (after P1.1) · 124/124/0 (after P0.1) ·
+  118/118/0 (2026-12-11 audit tree)
 
 ## Current status (audit summary)
 
@@ -102,7 +103,8 @@ Keep it that way.
 | P0.3 | BBS / schedules Excel export end-to-end (same lifecycle) | ☐ not started | |
 | P1.1 | DXF drafting quality: dimension ticks/arrowheads, bar mark callouts, title block content | ✅ shipped | PR #26 |
 | P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ☐ not started | |
-| P2 | Sheet title block + frame on screen (Study-01 language) and PDF parity | ☐ not started | |
+| P2 | Sheet presentation on screen (sample-cloned sheet language, both themes): titles + accent underlines, banner + sheet-code box, grid bubbles, section pills, level markers, plain-concrete accent poche, bar end dots | ✅ shipped | PR #27 |
+| P2b | PDF parity of the sheet presentation (with P0.2) | ☐ not started | |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
@@ -113,6 +115,7 @@ Keep it that way.
 | 2026-12-11 | System audit published; baseline recorded | this document | — | 15 pkgs · 118/118/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P0.1 DXF export end-to-end: File menu + sheet-toolbar Export DXF… action, save dialog with `{MARK}-plan-rev{N}.dxf` default, provenance title block (project/element/revision/status/generation/build + limitation & experimental notices), export records persisted per project with outdated marking in the properties panel, repositories metadata key/value accessors | shipped | #25 | 15 pkgs · 124/124/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P1.1 professional DXF drafting quality (research-led per ISO 3766 marking, ISO 7200 title block, CADD dimensioning rules): target-CAD safe text (printable ASCII + %%c/%%d/%%p — fixes "?" characters in AutoCAD), bar callouts outside the plan on ISO 3766 reference lines with arrowheads, chained dimensions (small inside / overall outside, text above the line), grid axis bubbles, section cut marks with sight arrows, section level tags (TOF/GL/BOF/BLINDING), wrapped general notes + DO NOT SCALE, ISO 7200 title block (owner/dwg no/title/rev/scale/sheet/date/created/checked/approved/status/doc type); regression tests assert printable-ASCII-only entity text and zero text/plan or text/text overlaps | shipped | #26 | 15 pkgs · 125/125/0 · typecheck 0 · build 0 |
+| 2026-12-12 | P2 sheet presentation cloned from the reviewed structural-sheet sample (`design-reviews/2d-structural-plan-sample.png`, archived with this change), selectively adapted with brand clay as the single accent: theme palettes in graphic-language (light/dark paper + ink, accent `#DF895E` identical in both, resolver keeps bar families theme-invariant), sheet furniture (top-left title + accent underline + SCALE subtitle, outer frame, banner PROJECT/SHEET/SCALE + accent sheet-code box with auto-fit cells), grid centre-line axes with hollow end bubbles (reference lines break around text), accent section-reference pills, ▽ level markers (GL/TOF) in cut views, plain-concrete = SOLID accent poche in cut, family-coloured bar end dots; viewer-2d no-overlap law extended over all new annotation; `DESIGN_RULES.md` restored (design law + sheet vocabulary) | shipped | #27 | 15 pkgs · 129/129/0 · typecheck 0 · build 0 |
 
 ## Standing conventions
 

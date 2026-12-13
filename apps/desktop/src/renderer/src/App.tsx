@@ -24,7 +24,13 @@ import type {
   RuntimeInfo,
 } from './bridge';
 import { buildFootingSheetViewModel, type Sheet2DView } from '@axumatic/viewer-2d';
-import { GL_CHIP, GL_MATERIALS, LAYER_GRAPHICS } from '@axumatic/graphic-language';
+import {
+  GL_CHIP,
+  resolveSheetLayers,
+  sheetPalette,
+  sheetToneColor,
+  type SheetTheme,
+} from '@axumatic/graphic-language';
 import { useViewport2D, Viewport2DControls, ViewportToolContext, type ViewportTool } from './viewport-2d';
 import {
   applyPropertiesDraft,
@@ -1269,12 +1275,12 @@ export function App() {
                             {sheetModel.views
                               .filter((view) => view.id === 'PLAN')
                               .map((view) => (
-                                <SheetSvgView key={view.id} view={view} />
+                                <SheetSvgView key={view.id} view={view} theme={theme} />
                               ))}
                           </div>
                         ) : modelViewTab === 'sections' && activeSection ? (
                           <div className="sheet-stage">
-                            <SheetSvgView key={activeSection.id} view={activeSection} />
+                            <SheetSvgView key={activeSection.id} view={activeSection} theme={theme} />
                           </div>
                         ) : modelViewTab === '3d' && workspace.payloads['scene-3d'] ? (
                           <Footing3DView
@@ -2100,7 +2106,10 @@ function slotFreshness(slots: readonly ModelingSlotSummary[]): 'none' | 'current
   return slots.some((s) => s.freshnessState === 'stale') ? 'stale' : 'current';
 }
 
-function SheetSvgView({ view }: { view: Sheet2DView }) {
+function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
+  const sheetTheme: SheetTheme = theme === 'light' ? 'light' : 'dark';
+  const palette = sheetPalette(sheetTheme);
+  const layers = resolveSheetLayers(sheetTheme);
   const { viewBoxMm } = view;
   const viewportRef = useRef<HTMLDivElement>(null);
   const { viewBoxAttr, nav } = useViewport2D({
@@ -2130,39 +2139,39 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
         {/* Graphic-language fills (Study 01): hatch exists ONLY in cuts. */}
         <defs>
           <pattern id="gl-aggregate" patternUnits="userSpaceOnUse" width="300" height="300">
-            <rect width="300" height="300" fill={GL_MATERIALS.cutConcreteFill} />
+            <rect width="300" height="300" fill={palette.cutConcreteFill} />
             {[
               [40, 55], [120, 30], [210, 70], [265, 140], [75, 150], [160, 130], [240, 230], [50, 250], [140, 215], [200, 175],
             ].map(([x, y]) => (
-              <circle key={`d${x}-${y}`} cx={x} cy={y} r="3" fill={GL_MATERIALS.cutAggregate} />
+              <circle key={`d${x}-${y}`} cx={x} cy={y} r="3" fill={palette.cutAggregate} />
             ))}
-            <polygon points="105,95 118,88 124,101 112,108" fill="none" stroke={GL_MATERIALS.cutAggregate} strokeWidth="1.6" />
-            <polygon points="225,120 240,116 244,129 230,133" fill="none" stroke={GL_MATERIALS.cutAggregate} strokeWidth="1.6" />
-            <polygon points="85,205 97,198 104,210 91,216" fill="none" stroke={GL_MATERIALS.cutAggregate} strokeWidth="1.6" />
+            <polygon points="105,95 118,88 124,101 112,108" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
+            <polygon points="225,120 240,116 244,129 230,133" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
+            <polygon points="85,205 97,198 104,210 91,216" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
           </pattern>
           <pattern id="gl-soil" patternUnits="userSpaceOnUse" width="150" height="150">
-            <rect width="150" height="150" fill={GL_MATERIALS.soilFill} />
-            <line x1="20" y1="10" x2="60" y2="50" stroke={GL_MATERIALS.soilLine} strokeWidth="3" />
-            <line x1="95" y1="85" x2="135" y2="125" stroke={GL_MATERIALS.soilLine} strokeWidth="3" />
+            <rect width="150" height="150" fill={palette.soilFill} />
+            <line x1="20" y1="10" x2="60" y2="50" stroke={palette.soilLine} strokeWidth="3" />
+            <line x1="95" y1="85" x2="135" y2="125" stroke={palette.soilLine} strokeWidth="3" />
           </pattern>
         </defs>
         {view.primitives.map((primitive, index) => {
           const key = `${index}`;
-          const style = LAYER_GRAPHICS[primitive.layer];
+          const style = layers[primitive.layer];
           const dash = style.dashPx ? style.dashPx.join(' ') : undefined;
           if (primitive.kind === 'polyline') {
             const fill =
               !primitive.closed
                 ? 'none'
                 : style.fill === 'plan'
-                  ? GL_MATERIALS.planConcreteFill
+                  ? palette.planConcreteFill
                   : style.fill === 'cut'
                     ? 'url(#gl-aggregate)'
                     : style.fill === 'soil'
                       ? 'url(#gl-soil)'
-                      : style.fill === 'ink'
-                        ? style.stroke
-                        : style.fill === 'family'
+                      : style.fill === 'plain'
+                        ? palette.plainConcreteFill
+                        : style.fill === 'ink' || style.fill === 'family'
                           ? style.stroke
                           : 'none';
             return (
@@ -2180,13 +2189,17 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
           }
           if (primitive.kind === 'circle') {
             // Rule 4: filled dots carry the exact family colour — plan or cut.
+            // Hollow circles are grid bubbles: paper fill + axis stroke.
             return (
               <circle
                 key={key}
                 cx={primitive.centerMm[0]}
                 cy={-primitive.centerMm[1]}
                 r={primitive.radiusMm}
-                fill={style.stroke}
+                fill={primitive.hollow ? palette.paper : style.stroke}
+                stroke={primitive.hollow ? style.stroke : undefined}
+                strokeWidth={primitive.hollow ? style.strokeWidthPx : undefined}
+                vectorEffect="non-scaling-stroke"
               />
             );
           }
@@ -2203,18 +2216,18 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
                   y1={-primitive.chipAt[1]}
                   x2={primitive.targetMm[0]}
                   y2={-primitive.targetMm[1]}
-                  stroke={GL_CHIP.stroke}
+                  stroke={palette.ink}
                   strokeWidth={GL_CHIP.strokeWidthPx}
                   vectorEffect="non-scaling-stroke"
                 />
-                <circle cx={primitive.targetMm[0]} cy={-primitive.targetMm[1]} r={GL_CHIP.dotRadiusMm} fill={GL_CHIP.stroke} />
+                <circle cx={primitive.targetMm[0]} cy={-primitive.targetMm[1]} r={GL_CHIP.dotRadiusMm} fill={palette.ink} />
                 <rect
                   x={primitive.chipAt[0] - w / 2}
                   y={-primitive.chipAt[1] - h / 2}
                   width={w}
                   height={h}
                   rx={GL_CHIP.radiusMm}
-                  fill={GL_CHIP.fill}
+                  fill={palette.chipFill}
                   stroke={ink}
                   strokeWidth={GL_CHIP.strokeWidthPx}
                   vectorEffect="non-scaling-stroke"
@@ -2241,7 +2254,7 @@ function SheetSvgView({ view }: { view: Sheet2DView }) {
               fontSize={primitive.heightMm}
               textAnchor={primitive.textAnchor ?? 'start'}
               fontWeight={primitive.bold ? 700 : 400}
-              fill={GL_MATERIALS.outline}
+              fill={sheetToneColor(palette, primitive.tone ?? 'ink')}
               transform={
                 primitive.rotationDeg
                   ? `rotate(${-primitive.rotationDeg} ${primitive.positionMm[0]} ${-primitive.positionMm[1] - primitive.heightMm * 0.25})`
@@ -3317,7 +3330,7 @@ function FootingFormModal({
                       const wanted =
                         previewTab === 'plan' ? 'PLAN' : previewTab === 'section-aa' ? 'SECTION A-A' : 'SECTION B-B';
                       const view = sheetModel.views.find((v) => v.id === wanted);
-                      return view ? <SheetSvgView view={view} /> : <div className="preview-placeholder">View not available.</div>;
+                      return view ? <SheetSvgView view={view} theme={document.documentElement.dataset['theme'] ?? 'dark'} /> : <div className="preview-placeholder">View not available.</div>;
                     })()
                   ) : (
                     <div className="preview-placeholder">View not available.</div>
