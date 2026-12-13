@@ -281,21 +281,89 @@ describe('@axumatic/exchange-dxf deliverable DXF (PR-006 experimental — pendin
       .join('\n');
     assert.ok(texts.length > 0, 'expected text entities to carry content');
 
-    // Text content asserted on the decoded DXF stream (nasjidwg escapes non-ASCII as
-    // \U+XXXX and writes the diameter sign as the %%c control code).
-    const decodedDxf = dxfText
-      .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-      .replace(/%%c/gi, 'Ø');
+    // Target-CAD safe text policy: entity strings are printable ASCII only; the
+    // diameter sign is the %%c control code (SHX text fonts render plain Unicode
+    // punctuation as "?").
+    for (const entityText of parsed.entities.map((e) => e.text ?? '').filter((t) => t.length > 0)) {
+      assert.match(entityText, /^[\x20-\x7E]*$/, `entity text must be printable ASCII: ${entityText}`);
+      assert.ok(!entityText.includes('?'), `entity text must not carry fallback marks: ${entityText}`);
+    }
+    const decodedDxf = dxfText.replace(/%%c/gi, 'Ø');
     assert.match(decodedDxf, /Draft for engineering review/);
     assert.match(decodedDxf, /EXPERIMENTAL DXF EXPORT/);
-    assert.match(decodedDxf, /01 · 4× Ø16/);
+    assert.match(decodedDxf, /01  4-Ø16/);
     assert.match(decodedDxf, /SECTION A-A/);
     assert.match(decodedDxf, /Bole Office Building/);
+    assert.match(decodedDxf, /ISOLATED FOOTING F1/);
+    assert.match(decodedDxf, /DWG NO: F1-PLAN-REV2/);
+    assert.match(decodedDxf, /REV 2\s+SCALE 1:25\s+SHEET 1\/1/);
+    assert.match(decodedDxf, /DO NOT SCALE DRAWING/);
     assert.ok(DXF_EXPERIMENTAL_NOTICE.includes('EXPERIMENTAL DXF EXPORT'));
     assert.ok(!/PR-\d+/.test(DXF_EXPERIMENTAL_NOTICE), 'deliverable text must not carry internal references');
 
     // 3. FILE-005 revision-stamped default file name.
     assert.equal(defaultDeliverableDxfFileName(provenance), 'F1-plan-rev2.dxf');
+  });
+
+  it('professional layout: annotation never overlaps the plan geometry or other text', () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 2,
+      inputFingerprint: 'c'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-11T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const { dxfText, auditFindings } = generateFootingDeliverableDxfText({
+      provenance,
+      dxfInsertUnits: 'mm',
+      drawing: DELIVERABLE_DRAWING_PAYLOAD as never,
+      bbsMethodLabel: 'ISO 3766 Method B - Exact Centerline Arc',
+    });
+    assert.equal(auditFindings.length, 0, JSON.stringify(auditFindings));
+
+    // ASCII policy checked on the raw stream (readDxf decodes %%c back to Ø on parse).
+    for (const pair of parseRawDxfGroupPairs(dxfText)) {
+      if (pair.code === 1) {
+        assert.match(pair.value, /^[\x20-\x7E]*$/, `printable ASCII only: ${pair.value}`);
+      }
+    }
+    const parsed = readDxf(dxfText);
+    type Box = { x0: number; y0: number; x1: number; y1: number };
+    const textBoxes: { box: Box; text: string }[] = [];
+    for (const entity of parsed.entities) {
+      if (entity.type !== 'text') continue;
+      const text = entity.text ?? '';
+      if (text.length === 0) continue;
+      const height = entity.height;
+      const width = text.length * 0.66 * height;
+      const box: Box =
+        entity.rotation === 90
+          ? { x0: entity.position.x - height * 1.1, y0: entity.position.y, x1: entity.position.x + height * 0.3, y1: entity.position.y + width }
+          : { x0: entity.position.x, y0: entity.position.y - height * 0.3, x1: entity.position.x + width, y1: entity.position.y + height * 1.1 };
+      textBoxes.push({ box, text });
+    }
+    assert.ok(textBoxes.length > 20, `expected a fully annotated sheet, got ${textBoxes.length} texts`);
+
+    // No annotation inside the plan outline (fixture plan spans x -1200..1200, y -900..900).
+    const planBox: Box = { x0: -1230, y0: -930, x1: 1230, y1: 930 };
+    const overlaps = (a: Box, b: Box): boolean =>
+      a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    for (const { box, text } of textBoxes) {
+      assert.ok(!overlaps(box, planBox), `text overlaps the plan: ${text}`);
+    }
+
+    // No text-on-text overlaps anywhere on the sheet.
+    for (let i = 0; i < textBoxes.length; i += 1) {
+      for (let j = i + 1; j < textBoxes.length; j += 1) {
+        assert.ok(
+          !overlaps(textBoxes[i]!.box, textBoxes[j]!.box),
+          `texts overlap: "${textBoxes[i]!.text}" vs "${textBoxes[j]!.text}"`,
+        );
+      }
+    }
   });
 });
 
@@ -401,13 +469,12 @@ describe('@axumatic/exchange-dxf optional feature coverage (spec §13: only enab
     assert.ok(layersUsed.has('S-REBR-TOP'), 'top mat bars on S-REBR-TOP');
     assert.ok(layersUsed.has('S-CONC-BLND'), 'blinding on S-CONC-BLND');
 
-    const decodedDxf = dxfText
-      .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-      .replace(/%%c/gi, 'Ø');
-    assert.match(decodedDxf, /GRID A\/1/);
-    assert.match(decodedDxf, /S1 · 8× Ø16/);
+    const decodedDxf = dxfText.replace(/%%c/gi, 'Ø');
+    assert.match(decodedDxf, /GRID REFERENCE: A\/1/);
+    assert.match(decodedDxf, /S1  8-Ø16 STARTER BARS/);
     assert.match(decodedDxf, /\(TOP\)/);
-    assert.match(decodedDxf, /GL/);
+    assert.match(decodedDxf, /GL  -300/);
+    assert.match(decodedDxf, /02  3-Ø12( @ \d+)? U-HOOKS 150/);
   });
 
   it('legacy payloads produce zero entities on the optional-feature layers (behaviour unchanged)', () => {
