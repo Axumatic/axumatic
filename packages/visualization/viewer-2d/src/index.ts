@@ -211,6 +211,7 @@ export interface FootingDrawing2DPayloadV1 {
       readonly barMark: string;
       readonly barDiameterMm: number;
       readonly hookHeightMm: number;
+      readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
       readonly count: number;
       readonly callout?: string;
       readonly positionsMm: readonly number[];
@@ -249,6 +250,9 @@ export interface FootingDrawing2DPayloadV1 {
       readonly layer: 'lower' | 'upper';
       readonly barDiameterMm: number;
       readonly hookHeightMm: number;
+      readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
+      /** Which run end(s) carry an out-of-plane leg on the representative bar. */
+      readonly legEnds?: 'none' | 'start' | 'end' | 'both';
       readonly zCenterMm: number;
       readonly uFromMm: number;
       readonly uToMm: number;
@@ -518,7 +522,9 @@ export function buildFootingSheetViewModel(
   const chipLabelsY: typeof chipLabelsX = [];
   for (const layerSpec of plan.matLayers) {
     const family = barFamilyFor(layerSpec.direction);
-    for (const positionMm of layerSpec.positionsMm) {
+    const barShape =
+      layerSpec.barShape ?? (layerSpec.hookHeightMm > 0 ? 'u-bar' : 'straight');
+    for (const [barIndex, positionMm] of layerSpec.positionsMm.entries()) {
       const run: (readonly [number, number])[] =
         layerSpec.direction === 'alongLength'
           ? [
@@ -530,8 +536,18 @@ export function buildFootingSheetViewModel(
               [positionMm - planLengthHalf(drawing), layerSpec.runEndMm],
             ];
       primitives.push({ kind: 'polyline', layer: family, pointsMm: run, closed: false });
-      // Bar end markers: family-coloured dots at both run ends (rule 4).
-      for (const endMm of [layerSpec.runStartMm, layerSpec.runEndMm]) {
+      // A solid dot marks a bar seen END-ON — only where steel turns out of the
+      // plane: U-bar legs at both run ends, L-bar legs staggered at alternate
+      // ends (even bars bend at the run start, odd bars at the run end). Straight
+      // bars stay plain lines (their ends do not turn up, so no end-on dots).
+      const legEnds: readonly ('start' | 'end')[] =
+        barShape === 'u-bar'
+          ? ['start', 'end']
+          : barShape === 'l-bar'
+            ? [barIndex % 2 === 0 ? 'start' : 'end']
+            : [];
+      for (const whichEnd of legEnds) {
+        const endMm = whichEnd === 'start' ? layerSpec.runStartMm : layerSpec.runEndMm;
         primitives.push({
           kind: 'circle',
           layer: family,
@@ -542,28 +558,13 @@ export function buildFootingSheetViewModel(
           radiusMm: Math.max(layerSpec.barDiameterMm / 2, GL_SHEET_LAYOUT.barEndDotMinRadiusMm),
         });
       }
-      if (layerSpec.hookHeightMm > 0) {
-        for (const endMm of [layerSpec.runStartMm, layerSpec.runEndMm]) {
-          const hook: (readonly [number, number])[] =
-            layerSpec.direction === 'alongLength'
-              ? [
-                  [endMm, positionMm - planWidthHalf(drawing)],
-                  [endMm, positionMm - planWidthHalf(drawing) + layerSpec.hookHeightMm],
-                ]
-              : [
-                  [positionMm - planLengthHalf(drawing), endMm],
-                  [positionMm - planLengthHalf(drawing) + layerSpec.hookHeightMm, endMm],
-                ];
-          primitives.push({ kind: 'polyline', layer: family, pointsMm: hook, closed: false });
-        }
-      }
     }
     const first = layerSpec.positionsMm[0] ?? 0;
     const mid = (layerSpec.runStartMm + layerSpec.runEndMm) / 2;
     const label =
       `${layerSpec.barMark} · ${layerSpec.count}× ` +
       `${layerSpec.callout ?? `Ø${layerSpec.barDiameterMm}`}` +
-      `${layerSpec.hookHeightMm > 0 ? ` U${layerSpec.hookHeightMm}` : ''}` +
+      `${barShape === 'u-bar' ? ` U${layerSpec.hookHeightMm}` : barShape === 'l-bar' ? ` L${layerSpec.hookHeightMm}` : ''}` +
       `${layerSpec.mat === 'top' ? ' · TOP' : ''}`;
     const target: readonly [number, number] =
       layerSpec.direction === 'alongLength'
@@ -888,6 +889,33 @@ export function buildFootingSheetViewModel(
         closed: false,
       });
       points.push([bar.uFromMm, bar.zCenterMm], [bar.uToMm, bar.zCenterMm]);
+      // Out-of-plane end legs (U/L bars): vertical stubs at the bent run end(s).
+      const legEnds =
+        bar.legEnds ??
+        (bar.barShape === 'u-bar'
+          ? 'both'
+          : bar.barShape === 'l-bar'
+            ? 'start'
+            : bar.hookHeightMm > 0
+              ? 'both'
+              : 'none');
+      const legSign = bar.mat === 'top' ? -1 : 1;
+      const legTopZ = bar.zCenterMm + legSign * bar.hookHeightMm;
+      const stubs: readonly ('start' | 'end')[] =
+        legEnds === 'both' ? ['start', 'end'] : legEnds === 'none' ? [] : [legEnds];
+      for (const whichEnd of stubs) {
+        const u = whichEnd === 'start' ? bar.uFromMm : bar.uToMm;
+        sectionPrimitives.push({
+          kind: 'polyline',
+          layer: family,
+          pointsMm: [
+            [u, bar.zCenterMm],
+            [u, legTopZ],
+          ],
+          closed: false,
+        });
+        points.push([u, legTopZ]);
+      }
     }
     for (const bar of section.piercingBars) {
       sectionPrimitives.push({

@@ -142,7 +142,14 @@ describe('@axumatic/viewer-2d (dxf-render 1.7.2 + three 0.187.0 integration)', (
     const xRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-x');
     const yRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-y');
     assert.equal(xRuns.length, 4);
-    assert.equal(yRuns.length, 3 + 6, 'hooked group draws one run + two hook ticks per bar');
+    assert.equal(yRuns.length, 3, 'one continuous run per bar — bent legs are end-on dots, never in-plane ticks');
+    // End-on dot semantics: a solid dot marks steel turning out of the plane.
+    // Straight X runs carry no dots; the legacy hooked group (hookHeightMm > 0,
+    // no explicit shape = U-bar) shows one dot per turned-up leg.
+    const xEndDots = plan.primitives.filter((p) => p.kind === 'circle' && p.layer === 'rebar-x');
+    assert.equal(xEndDots.length, 0, 'straight bars have no end-on dots');
+    const yEndDots = plan.primitives.filter((p) => p.kind === 'circle' && p.layer === 'rebar-y');
+    assert.equal(yEndDots.length, 6, 'U-bar legs: one end-on dot per bar leg (3 bars × 2 legs)');
     // Chips: callouts with leaders (mark + quantity + diameter + spacing).
     const chips = plan.primitives.filter((p): p is SheetCallout => p.kind === 'callout');
     const chipText = chips.map((c) => c.label).join('\n');
@@ -391,7 +398,7 @@ describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', (
           },
           {
             direction: 'alongWidth', layer: 'upper', mat: 'top', barMark: 'T1', barDiameterMm: 12,
-            hookHeightMm: 0, count: 2, positionsMm: [450, 1350], runStartMm: -850, runEndMm: 850,
+            barShape: 'l-bar', hookHeightMm: 120, count: 2, positionsMm: [450, 1350], runStartMm: -850, runEndMm: 850,
           },
         ],
         dimensions: [{ id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] }],
@@ -435,10 +442,16 @@ describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', (
     assert.ok(!planTexts.some((t) => t.tone === 'onAccent'));
     assert.equal(plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'accent' && p.closed).length, 0);
 
-    // Bar end dots: family-coloured, one at each run end (rule 4).
-    assert.equal(
-      plan.primitives.filter((p) => p.kind === 'circle' && (p.layer === 'rebar-x' || p.layer === 'rebar-y')).length,
-      8,
+    // End-on dots mark steel turning out of the plane ONLY: the straight X runs
+    // carry none; the staggered L-bars carry one leg dot per bar at alternate ends.
+    const xDots = plan.primitives.filter((p) => p.kind === 'circle' && p.layer === 'rebar-x');
+    assert.equal(xDots.length, 0, 'straight bars have no end-on dots');
+    const yDots = plan.primitives.filter((p) => p.kind === 'circle' && p.layer === 'rebar-y');
+    assert.equal(yDots.length, 2, 'staggered L-bars: one end-on dot per bar');
+    const yDotEnds = yDots.map((p) => (p.kind === 'circle' ? p.centerMm[1] : 0));
+    assert.ok(
+      yDotEnds.includes(-850) && yDotEnds.includes(850),
+      'L-bar legs alternate between the run ends (staggered placement)',
     );
 
     // Grid bubbles: hollow circles + letter/number labels.
