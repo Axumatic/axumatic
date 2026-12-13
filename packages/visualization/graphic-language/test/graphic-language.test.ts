@@ -2,12 +2,18 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   BAR_FAMILIES,
+  GL_BRAND_ACCENT,
   GL_CHIP,
   GL_LINE_WEIGHTS_PX,
   GL_MATERIALS,
+  GL_SHEET_LAYOUT,
+  GL_SHEET_THEMES,
   GRAPHIC_LANGUAGE_VERSION,
   LAYER_GRAPHICS,
   barFamilyColor,
+  resolveSheetLayers,
+  sheetPalette,
+  sheetToneColor,
 } from '../src/index.ts';
 
 describe('@axumatic/graphic-language (system-wide 2D vocabulary — Study 01)', () => {
@@ -43,5 +49,51 @@ describe('@axumatic/graphic-language (system-wide 2D vocabulary — Study 01)', 
 
   it('carries a versioned vocabulary for forward extension (3D, new materials)', () => {
     assert.equal(GRAPHIC_LANGUAGE_VERSION, 'axumatic.gl/1');
+  });
+});
+
+describe('@axumatic/graphic-language sheet themes (both app themes, one brand accent)', () => {
+  it('keeps the brand accent identical across themes while paper and ink invert', () => {
+    assert.equal(GL_SHEET_THEMES.light.accent, '#DF895E');
+    assert.equal(GL_SHEET_THEMES.dark.accent, '#DF895E');
+    assert.equal(GL_BRAND_ACCENT, '#DF895E');
+    assert.equal(GL_SHEET_THEMES.light.paper, '#F7F6F2');
+    assert.equal(GL_SHEET_THEMES.dark.paper, '#0E0F11');
+    assert.notEqual(GL_SHEET_THEMES.light.ink, GL_SHEET_THEMES.dark.ink);
+    // Plain-concrete poche is the brand accent in BOTH themes.
+    assert.equal(sheetPalette('light').plainConcreteFill, GL_BRAND_ACCENT);
+    assert.equal(sheetPalette('dark').plainConcreteFill, GL_BRAND_ACCENT);
+  });
+
+  it('resolves layer strokes per theme but keeps bar families identical (rule 4)', () => {
+    const light = resolveSheetLayers('light');
+    const dark = resolveSheetLayers('dark');
+    for (const family of ['rebar-x', 'rebar-y', 'rebar-starter'] as const) {
+      assert.equal(light[family].stroke, dark[family].stroke);
+      assert.equal(light[family].stroke, BAR_FAMILIES[family].color);
+    }
+    assert.notEqual(light['concrete-plan'].stroke, dark['concrete-plan'].stroke);
+    assert.equal(light['concrete-plan'].stroke, GL_SHEET_THEMES.light.ink);
+    assert.equal(dark['concrete-plan'].stroke, GL_SHEET_THEMES.dark.ink);
+    assert.equal(light.accent.stroke, GL_BRAND_ACCENT);
+    assert.equal(dark.accent.stroke, GL_BRAND_ACCENT);
+    // Grid axes: centre-line dash-dot, muted per theme.
+    assert.ok((light['grid-axis'].dashPx?.length ?? 0) >= 3);
+    assert.equal(light['grid-axis'].stroke, GL_SHEET_THEMES.light.inkMuted);
+    assert.equal(dark['grid-axis'].stroke, GL_SHEET_THEMES.dark.inkMuted);
+    // Plain-concrete fill stays the symbolic 'plain' (renderers map to accent).
+    assert.equal(light['plain-concrete'].fill, 'plain');
+    assert.equal(dark['plain-concrete'].fill, 'plain');
+  });
+
+  it('maps text tones through the palette (ink, muted, accent, onAccent)', () => {
+    const palette = sheetPalette('dark');
+    assert.equal(sheetToneColor(palette, 'ink'), palette.ink);
+    assert.equal(sheetToneColor(palette, 'muted'), palette.inkMuted);
+    assert.equal(sheetToneColor(palette, 'accent'), GL_BRAND_ACCENT);
+    assert.equal(sheetToneColor(palette, 'onAccent'), palette.onAccent);
+    assert.ok(GL_SHEET_LAYOUT.bannerHeightMm > 0 && GL_SHEET_LAYOUT.gridBubbleRadiusMm > 0);
+    // Section pills carry accent ink.
+    assert.equal(GL_CHIP.inkByFamily.accent, GL_BRAND_ACCENT);
   });
 });

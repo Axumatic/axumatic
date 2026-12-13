@@ -45,6 +45,8 @@
   --ax-panel-2: #1b130f;
   --ax-panel-3: #231812;
   --ax-menu: #14100c;
+  /* Drawing sheet paper (mirrors GL_SHEET_THEMES.paper). */
+  --ax-sheet-paper: #0e0f11;
 
   /* Brand */
   --ax-clay: #df895e;
@@ -2108,6 +2110,7 @@ kbd {
   --ax-panel-2: #ffffff;
   --ax-panel-3: #f7f0e7;
   --ax-menu: #ece3d7;
+  --ax-sheet-paper: #f7f6f2;
 
   --ax-clay: #a85527;
   --ax-clay-light: #8f4620;
@@ -2487,6 +2490,7 @@ kbd {
   border-radius: 6px;
   overflow: hidden;
   outline: none;
+  background: var(--ax-sheet-paper);
 }
 
 .sheet-viewport:focus-visible {

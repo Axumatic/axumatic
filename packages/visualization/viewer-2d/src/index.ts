@@ -24,11 +24,13 @@ import {
 import {
   BAR_FAMILIES,
   GL_CHIP,
+  GL_SHEET_LAYOUT,
   GRAPHIC_LANGUAGE_VERSION,
   LAYER_GRAPHICS,
   barFamilyColor,
   type BarFamily,
   type GraphicLayer,
+  type SheetTextTone,
 } from '@axumatic/graphic-language';
 
 export {
@@ -96,6 +98,8 @@ export interface SheetCircle {
   readonly layer: SheetLayer;
   readonly centerMm: readonly [number, number];
   readonly radiusMm: number;
+  /** Outline-only circle (grid bubbles) — renderers stroke it without fill. */
+  readonly hollow?: boolean;
 }
 
 export interface SheetText {
@@ -109,6 +113,8 @@ export interface SheetText {
   /** Rotation in the model frame (degrees, counter-clockwise positive; e.g. 90 = vertical, reads bottom-to-top). */
   readonly rotationDeg?: number;
   readonly bold?: boolean;
+  /** Ink tone (default 'ink'); renderers resolve via the theme palette. */
+  readonly tone?: SheetTextTone;
 }
 
 /** Callout chip: rounded label + leader line to `targetMm` + junction dot. */
@@ -119,7 +125,7 @@ export interface SheetCallout {
   readonly targetMm: readonly [number, number];
   readonly label: string;
   readonly heightMm: number;
-  readonly family: BarFamily | 'ink';
+  readonly family: BarFamily | 'ink' | 'accent';
 }
 
 export type SheetPrimitive = SheetPolyline | SheetCircle | SheetText | SheetCallout;
@@ -143,6 +149,13 @@ export interface FootingSheetViewModel {
   readonly graphicLanguage: string;
   readonly views: readonly Sheet2DView[];
   readonly notes: readonly string[];
+}
+
+/** Sheet furniture context (banner + titles). Unknown values stay blank — never invented. */
+export interface FootingSheetOptions {
+  readonly projectName?: string;
+  /** Plot scale label shown under each view title and in the banner (default `1:25`). */
+  readonly sheetScaleLabel?: string;
 }
 
 export interface FootingDrawing2DPayloadV1 {
@@ -343,6 +356,58 @@ function chipWidthMm(label: string, heightMm: number): number {
   return textRunWidthMm(label, heightMm * GL_CHIP.textHeightRatio) + 2 * GL_CHIP.padXMm;
 }
 
+/**
+ * Split an axis-aligned line into segments that avoid existing text boxes —
+ * drafting practice: reference lines break around annotation, never strike it.
+ */
+function segmentsAvoidingTexts(
+  fromMm: readonly [number, number],
+  toMm: readonly [number, number],
+  existing: readonly SheetPrimitive[],
+): (readonly (readonly [number, number])[])[] {
+  const horizontal = Math.abs(toMm[1] - fromMm[1]) < 1e-6;
+  const t0 = horizontal ? Math.min(fromMm[0], toMm[0]) : Math.min(fromMm[1], toMm[1]);
+  const t1 = horizontal ? Math.max(fromMm[0], toMm[0]) : Math.max(fromMm[1], toMm[1]);
+  const fixed = horizontal ? fromMm[1] : fromMm[0];
+  const blocked: (readonly [number, number])[] = [];
+  for (const primitive of existing) {
+    if (primitive.kind !== 'text') continue;
+    const box = textBoxPoints(
+      primitive.positionMm,
+      primitive.text,
+      primitive.heightMm,
+      primitive.textAnchor,
+      primitive.rotationDeg,
+    );
+    const xs = box.map((q) => q[0]);
+    const ys = box.map((q) => q[1]);
+    const lo = horizontal ? Math.min(...ys) : Math.min(...xs);
+    const hi = horizontal ? Math.max(...ys) : Math.max(...xs);
+    if (fixed < lo - 24 || fixed > hi + 24) continue;
+    const bLo = horizontal ? Math.min(...xs) : Math.min(...ys);
+    const bHi = horizontal ? Math.max(...xs) : Math.max(...ys);
+    blocked.push([bLo - 48, bHi + 48]);
+  }
+  blocked.sort((a, b) => a[0] - b[0]);
+  const segments: (readonly (readonly [number, number])[])[] = [];
+  let cursor = t0;
+  for (const [b0, b1] of blocked) {
+    if (b1 <= cursor || b0 >= t1) continue;
+    if (b0 > cursor) {
+      segments.push(
+        horizontal
+          ? [[cursor, fixed], [Math.min(b0, t1), fixed]]
+          : [[fixed, cursor], [fixed, Math.min(b0, t1)]],
+      );
+    }
+    cursor = Math.max(cursor, b1);
+  }
+  if (cursor < t1) {
+    segments.push(horizontal ? [[cursor, fixed], [t1, fixed]] : [[fixed, cursor], [fixed, t1]]);
+  }
+  return segments;
+}
+
 /** Dash-dot (chain) line decomposed into plain polyline segments (section cuts). */
 function chainSegments(
   p1: readonly [number, number],
@@ -389,11 +454,167 @@ function arrowHeadPoints(
  * 2D graphic language: clean plan (solid fills + continuous family-coloured
  * rebar + chips) and cut sections (aggregate hatch, family-coloured cut dots).
  */
+/**
+ * Sheet furniture (the reviewed structural-sheet presentation, brand-adapted):
+ * top-left title + accent underline + scale subtitle, outer frame, and the
+ * bottom banner PROJECT | SHEET | SCALE | sheet code (accent box). Returns the
+ * outer view box that frames content + furniture.
+ */
+function pushSheetFurniture(
+  pushPrimitive: (primitive: SheetPrimitive) => void,
+  content: { minX: number; minY: number; width: number; height: number },
+  opts: {
+    title: string;
+    sheetName: string;
+    sheetCode: string;
+    scaleLabel: string;
+    projectName?: string;
+  },
+): { minX: number; minY: number; width: number; height: number } {
+  const L = GL_SHEET_LAYOUT;
+  const contentMaxX = content.minX + content.width;
+  const contentMaxY = content.minY + content.height;
+  const frameLeft = content.minX - L.frameMarginMm;
+  const frameRight = contentMaxX + L.frameMarginMm;
+  const frameWidth = frameRight - frameLeft;
+
+  // Title block (top-left): title, accent underline, scale subtitle.
+  const fit = (text: string, nominal: number, maxWidth: number): number =>
+    Math.min(nominal, maxWidth / Math.max(text.length * 0.68, 1));
+  const titleHeight = fit(opts.title, L.titleHeightMm, frameWidth - 720);
+  const titleX = frameLeft + 360;
+  const titleBaseY = contentMaxY + 640;
+  const underlineY0 = contentMaxY + 540;
+  pushPrimitive({
+    kind: 'text',
+    layer: 'annotation',
+    positionMm: [titleX, titleBaseY],
+    text: opts.title,
+    heightMm: titleHeight,
+    textAnchor: 'start',
+    rotationDeg: 0,
+    bold: true,
+    tone: 'ink',
+  });
+  const titleWidth = textRunWidthMm(opts.title, titleHeight);
+  pushPrimitive({
+    kind: 'polyline',
+    layer: 'accent',
+    pointsMm: [
+      [titleX, underlineY0],
+      [titleX + titleWidth, underlineY0],
+      [titleX + titleWidth, underlineY0 + L.underlineThicknessMm],
+      [titleX, underlineY0 + L.underlineThicknessMm],
+    ],
+    closed: true,
+  });
+  pushPrimitive({
+    kind: 'text',
+    layer: 'annotation',
+    positionMm: [titleX, contentMaxY + 300],
+    text: `SCALE ${opts.scaleLabel}`,
+    heightMm: L.subtitleHeightMm,
+    textAnchor: 'start',
+    rotationDeg: 0,
+    tone: 'muted',
+  });
+
+  const frameTop = contentMaxY + 1050;
+
+  // Banner (bottom strip): PROJECT | SHEET | SCALE | sheet code (accent box).
+  const bannerTop = content.minY - 700;
+  const bannerBottom = bannerTop - L.bannerHeightMm;
+  const textY = bannerTop - L.bannerHeightMm / 2 - L.bannerTextHeightMm * 0.35;
+  const codeBoxLeft = frameRight - L.codeBoxWidthMm;
+  const cellWidth = (codeBoxLeft - frameLeft) / 3;
+  const cells: readonly string[] = [
+    opts.projectName ? `PROJECT : ${opts.projectName}` : 'PROJECT :',
+    `SHEET : ${opts.sheetName}`,
+    `SCALE : ${opts.scaleLabel}`,
+  ];
+  cells.forEach((text, index) => {
+    const cellX = frameLeft + index * cellWidth;
+    if (index > 0) {
+      pushPrimitive({
+        kind: 'polyline',
+        layer: 'annotation',
+        pointsMm: [
+          [cellX, bannerTop],
+          [cellX, bannerBottom],
+        ],
+        closed: false,
+      });
+    }
+    pushPrimitive({
+      kind: 'text',
+      layer: 'annotation',
+      positionMm: [cellX + L.bannerCellPadMm, textY],
+      text,
+      heightMm: fit(text, L.bannerTextHeightMm, cellWidth - 2 * L.bannerCellPadMm),
+      textAnchor: 'start',
+      rotationDeg: 0,
+      tone: 'ink',
+    });
+  });
+  pushPrimitive({
+    kind: 'polyline',
+    layer: 'annotation',
+    pointsMm: [
+      [frameLeft, bannerTop],
+      [frameRight, bannerTop],
+    ],
+    closed: false,
+  });
+  pushPrimitive({
+    kind: 'polyline',
+    layer: 'accent',
+    pointsMm: [
+      [codeBoxLeft, bannerTop],
+      [frameRight, bannerTop],
+      [frameRight, bannerBottom],
+      [codeBoxLeft, bannerBottom],
+    ],
+    closed: true,
+  });
+  pushPrimitive({
+    kind: 'text',
+    layer: 'annotation',
+    positionMm: [(codeBoxLeft + frameRight) / 2, textY],
+    text: opts.sheetCode,
+    heightMm: fit(opts.sheetCode, L.bannerTextHeightMm + 15, L.codeBoxWidthMm - 2 * L.bannerCellPadMm),
+    textAnchor: 'middle',
+    rotationDeg: 0,
+    bold: true,
+    tone: 'onAccent',
+  });
+
+  // Outer frame around content + furniture (four open edges — never a fill).
+  const frameCorners: readonly (readonly [number, number])[] = [
+    [frameLeft, bannerBottom],
+    [frameRight, bannerBottom],
+    [frameRight, frameTop],
+    [frameLeft, frameTop],
+    [frameLeft, bannerBottom],
+  ];
+  for (let i = 0; i < frameCorners.length - 1; i += 1) {
+    pushPrimitive({
+      kind: 'polyline',
+      layer: 'annotation',
+      pointsMm: [frameCorners[i]!, frameCorners[i + 1]!],
+      closed: false,
+    });
+  }
+
+  return { minX: frameLeft, minY: bannerBottom, width: frameWidth, height: frameTop - bannerBottom };
+}
+
 export function buildFootingSheetViewModel(
   drawing: FootingDrawing2DPayloadV1,
   elementMark: string,
+  options: FootingSheetOptions = {},
 ): FootingSheetViewModel {
   const { plan } = drawing;
+  const scaleLabel = options.sheetScaleLabel ?? '1:25';
   const primitives: SheetPrimitive[] = [];
   const allPoints: (readonly [number, number])[] = [...plan.outlineMm];
 
@@ -425,15 +646,16 @@ export function buildFootingSheetViewModel(
     textAnchor: 'start' | 'middle' | 'end' = 'start',
     rotationDeg = 0,
     bold = false,
+    tone?: SheetTextTone,
   ): void => {
-    primitives.push({ kind: 'text', layer: 'annotation', positionMm, text, heightMm, textAnchor, rotationDeg, bold });
+    primitives.push({ kind: 'text', layer: 'annotation', positionMm, text, heightMm, textAnchor, rotationDeg, bold, tone });
     allPoints.push(...textBoxPoints(positionMm, text, heightMm, textAnchor, rotationDeg));
   };
   const pushCallout = (
     chipAt: readonly [number, number],
     targetMm: readonly [number, number],
     label: string,
-    family: BarFamily | 'ink',
+    family: BarFamily | 'ink' | 'accent',
     heightMm = 150,
   ): void => {
     primitives.push({ kind: 'callout', layer: 'annotation', chipAt, targetMm, label, heightMm, family });
@@ -457,6 +679,18 @@ export function buildFootingSheetViewModel(
               [positionMm - planLengthHalf(drawing), layerSpec.runEndMm],
             ];
       primitives.push({ kind: 'polyline', layer: family, pointsMm: run, closed: false });
+      // Bar end markers: family-coloured dots at both run ends (rule 4).
+      for (const endMm of [layerSpec.runStartMm, layerSpec.runEndMm]) {
+        primitives.push({
+          kind: 'circle',
+          layer: family,
+          centerMm:
+            layerSpec.direction === 'alongLength'
+              ? [endMm, positionMm - planWidthHalf(drawing)]
+              : [positionMm - planLengthHalf(drawing), endMm],
+          radiusMm: Math.max(layerSpec.barDiameterMm / 2, GL_SHEET_LAYOUT.barEndDotMinRadiusMm),
+        });
+      }
       if (layerSpec.hookHeightMm > 0) {
         for (const endMm of [layerSpec.runStartMm, layerSpec.runEndMm]) {
           const hook: (readonly [number, number])[] =
@@ -614,13 +848,44 @@ export function buildFootingSheetViewModel(
         closed: true,
       });
     }
-    pushText([outlineMinX - 300, cutY + 60], 'A', 120, 'middle', 0, true);
-    pushText([outlineMaxX + 300, cutY + 60], 'A', 120, 'middle', 0, true);
+    // Section-reference pills (accent): identify the cut and point at it.
+    pushCallout([outlineMinX - 1150, cutY + 1150], [outlineMinX - 240, cutY], 'A-A', 'accent', 170);
+    pushCallout([outlineMaxX + 1150, cutY + 1150], [outlineMaxX + 240, cutY], 'A-A', 'accent', 170);
   }
 
   // --- Callout chips (banded; leader + junction dot rendered per chip) ---
   const CHIP_H = 150;
   {
+    // Grid alignment language: centre-line axes through the column with hollow
+    // end bubbles (letter = vertical axis at the top, number = horizontal axis
+    // at the left — the bands the dimension chains never occupy). Lines break
+    // around text; opaque chips cover whatever crosses their boxes.
+    if (plan.gridReference) {
+      const [letterRef, numberRef] = plan.gridReference.split('/');
+      const colPoints = plan.column.outlineMm;
+      const colX = colPoints.reduce((s, p) => s + p[0], 0) / colPoints.length;
+      const colY = colPoints.reduce((s, p) => s + p[1], 0) / colPoints.length;
+      const bubbleR = GL_SHEET_LAYOUT.gridBubbleRadiusMm;
+      const pushBubble = (centerMm: readonly [number, number], label: string): void => {
+        primitives.push({ kind: 'circle', layer: 'grid-axis', centerMm, radiusMm: bubbleR, hollow: true });
+        pushText([centerMm[0], centerMm[1] - GL_SHEET_LAYOUT.gridBubbleTextHeightMm * 0.42], label, GL_SHEET_LAYOUT.gridBubbleTextHeightMm, 'middle', 0, true);
+        allPoints.push([centerMm[0] - bubbleR, centerMm[1] - bubbleR], [centerMm[0] + bubbleR, centerMm[1] + bubbleR]);
+      };
+      if (letterRef) {
+        const axisTop = geomMaxY + 340 + Math.max(chipLabelsX.length, 1) * 330 + 700;
+        for (const seg of segmentsAvoidingTexts([colX, outlineMinY], [colX, axisTop - bubbleR], primitives)) {
+          primitives.push({ kind: 'polyline', layer: 'grid-axis', pointsMm: seg, closed: false });
+        }
+        pushBubble([colX, axisTop], letterRef);
+      }
+      if (numberRef) {
+        const axisLeft = outlineMinX - 1050;
+        for (const seg of segmentsAvoidingTexts([outlineMaxX + 160, colY], [axisLeft + bubbleR, colY], primitives)) {
+          primitives.push({ kind: 'polyline', layer: 'grid-axis', pointsMm: seg, closed: false });
+        }
+        pushBubble([axisLeft, colY], numberRef);
+      }
+    }
     let row = 1;
     for (const entry of chipLabelsX) {
       pushCallout([geomMinX + chipWidthMm(entry.label, CHIP_H) / 2, geomMaxY + 340 + row * 330], entry.target, entry.label, entry.family, CHIP_H);
@@ -630,10 +895,6 @@ export function buildFootingSheetViewModel(
     for (const entry of chipLabelsY) {
       pushCallout([geomMaxX + 320 + chipWidthMm(entry.label, CHIP_H) / 2, geomMaxY - 220 - yRow * 330], entry.target, entry.label, entry.family, CHIP_H);
       yRow += 1;
-    }
-    if (plan.gridReference) {
-      const label = `GRID ${plan.gridReference}`;
-      pushCallout([geomMinX + chipWidthMm(label, CHIP_H) / 2, geomMaxY + 340], [geomMinX, geomMaxY], label, 'ink', CHIP_H);
     }
     const elementLabel = `RC FOOTING ${elementMark}`;
     pushCallout(
@@ -659,10 +920,22 @@ export function buildFootingSheetViewModel(
     }
   }
 
+  const planContentBox = paddedViewBox(allPoints);
+  const planViewBox = pushSheetFurniture(
+    (primitive) => primitives.push(primitive),
+    planContentBox,
+    {
+      title: `PLAN — ${elementMark} · ${plan.thicknessMm} mm · ${plan.concreteGradeId}`,
+      sheetName: 'PLAN',
+      sheetCode: `${elementMark} / PLAN`,
+      scaleLabel,
+      projectName: options.projectName,
+    },
+  );
   const planView: Sheet2DView = {
     id: 'PLAN',
     title: `PLAN — ${elementMark} · ${plan.thicknessMm} mm · ${plan.concreteGradeId}`,
-    viewBoxMm: paddedViewBox(allPoints),
+    viewBoxMm: planViewBox,
     primitives,
   };
 
@@ -722,8 +995,8 @@ export function buildFootingSheetViewModel(
 
     // Blinding (concrete in cut) + dashed construction outline over it.
     if (section.blindingProfileMm) {
-      sectionPrimitives.push({ kind: 'polyline', layer: 'concrete-cut', pointsMm: section.blindingProfileMm, closed: true });
-      sectionPrimitives.push({ kind: 'polyline', layer: 'construction', pointsMm: section.blindingProfileMm, closed: true });
+      // Plain (unreinforced) concrete poche — SOLID brand accent in cut.
+      sectionPrimitives.push({ kind: 'polyline', layer: 'plain-concrete', pointsMm: section.blindingProfileMm, closed: true });
     }
 
     // Cut concrete prism + pedestal + column stub.
@@ -807,6 +1080,19 @@ export function buildFootingSheetViewModel(
 
     const secMinU = Math.min(...points.map((p) => p[0]));
     const secMaxU = Math.max(...points.map((p) => p[0]));
+    const levelMarker = (xMm: number, zMm: number): void => {
+      const s = GL_SHEET_LAYOUT.levelMarkerSizeMm;
+      sectionPrimitives.push({
+        kind: 'polyline',
+        layer: 'annotation',
+        pointsMm: [
+          [xMm, zMm],
+          [xMm - s, zMm + 2 * s],
+          [xMm + s, zMm + 2 * s],
+        ],
+        closed: true,
+      });
+    };
     if (section.groundLevelZMm !== undefined) {
       sectionPrimitives.push({
         kind: 'polyline',
@@ -817,15 +1103,29 @@ export function buildFootingSheetViewModel(
         ],
         closed: false,
       });
-      pushSectionText([secMaxU + 150, section.groundLevelZMm], `GL ${section.groundLevelMm ?? ''}`.trim(), 85, 'start');
+      levelMarker(secMaxU + 150, section.groundLevelZMm);
+      pushSectionText([secMaxU + 340, section.groundLevelZMm + 40], `GL ${section.groundLevelMm ?? ''}`.trim(), 85, 'start');
     }
-    pushSectionText([secMinU, topZ + 420], `SECTION ${section.id}`, 125, 'start', 0, true);
+    levelMarker(secMaxU + 150, topZ);
+    pushSectionText([secMaxU + 340, topZ + 40], `TOF ${section.levels.topLevelMm}`, 85, 'start');
     pushSectionText([secMinU, -340], `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`, 85, 'start');
 
+    const sectionContentBox = paddedViewBox(points);
+    const sectionViewBox = pushSheetFurniture(
+      (primitive) => sectionPrimitives.push(primitive),
+      sectionContentBox,
+      {
+        title: `SECTION ${section.id}`,
+        sheetName: `SECTION ${section.id}`,
+        sheetCode: `${elementMark} / ${section.id}`,
+        scaleLabel,
+        projectName: options.projectName,
+      },
+    );
     return {
       id: `SECTION ${section.id}`,
       title: `SECTION ${section.id}`,
-      viewBoxMm: paddedViewBox(points),
+      viewBoxMm: sectionViewBox,
       primitives: sectionPrimitives,
     };
   });

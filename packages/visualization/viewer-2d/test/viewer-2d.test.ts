@@ -263,12 +263,16 @@ describe('@axumatic/viewer-2d optional feature coverage in the graphic language 
     const plan = model.views[0]!;
     const section = model.views[1]!;
 
-    // Construction (blinding outline), family starter dots, chips incl. GRID + TOP.
+    // Construction (blinding outline), family starter dots, chips incl. TOP.
     assert.ok(plan.primitives.some((p) => p.kind === 'polyline' && p.layer === 'construction'));
     assert.ok(plan.primitives.some((p) => p.kind === 'circle' && p.layer === 'rebar-starter'));
     const chips = plan.primitives.filter((p): p is SheetCallout => p.kind === 'callout');
     const labels = chips.map((c) => c.label).join('\n');
-    assert.match(labels, /GRID A\/1/);
+    // Grid alignment language: hollow end bubbles 'A' (vertical) + '1' (horizontal).
+    assert.equal(plan.primitives.filter((p) => p.kind === 'circle' && p.hollow === true).length, 2);
+    const planTexts = plan.primitives.flatMap((p) => (p.kind === 'text' ? [p.text] : []));
+    assert.ok(planTexts.includes('A'));
+    assert.ok(planTexts.includes('1'));
     assert.match(labels, /S1 · 4× Ø16/);
     assert.match(labels, /T1 · 3× Ø12.*TOP/);
     // Rule 4: starter family colour for starter chips, X/Y families per direction.
@@ -362,5 +366,102 @@ describe('@axumatic/viewer-2d annotation placement (no overlaps)', () => {
         assert.ok(!overlap, `annotations overlap: "${boxes[i]!.name}" vs "${boxes[j]!.name}"`);
       }
     }
+  });
+});
+
+describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', () => {
+  it('adds accent-underlined titles, banner + sheet-code box, bar end dots, grid bubbles, section pills and level markers', () => {
+    const drawing = {
+      plan: {
+        outlineMm: [[-1200, -900], [1200, -900], [1200, 900], [-1200, 900]],
+        orientationDeg: 0,
+        thicknessMm: 400,
+        topLevelMm: -150,
+        bottomLevelMm: -550,
+        concreteGradeId: 'C25',
+        gridReference: 'A/1',
+        column: { outlineMm: [[-200, -200], [200, -200], [200, 200], [-200, 200]], pedestalHeightMm: 300 },
+        blinding: { thicknessMm: 50, extensionMm: 100, outlineMm: [[-1300, -1000], [1300, -1000], [1300, 1000], [-1300, 1000]] },
+        groundLevelMm: -300,
+        covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+        matLayers: [
+          {
+            direction: 'alongLength', layer: 'lower', mat: 'bottom', barMark: '01', barDiameterMm: 16,
+            hookHeightMm: 0, count: 2, positionsMm: [600, 1200], runStartMm: -1150, runEndMm: 1150,
+          },
+          {
+            direction: 'alongWidth', layer: 'upper', mat: 'top', barMark: 'T1', barDiameterMm: 12,
+            hookHeightMm: 0, count: 2, positionsMm: [450, 1350], runStartMm: -850, runEndMm: 850,
+          },
+        ],
+        dimensions: [{ id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] }],
+        notes: [],
+      },
+      sections: [
+        {
+          id: 'A-A',
+          uAxis: 'y',
+          profileOutlineMm: [[-900, 0], [900, 0], [900, 400], [-900, 400]],
+          columnProfileMm: { centerUMm: 0, widthMm: 400, pedestalHeightMm: 300 },
+          blindingProfileMm: [[-1000, -50], [1000, -50], [1000, 0], [-1000, 0]],
+          groundLevelZMm: 250,
+          groundLevelMm: -300,
+          inPlaneBars: [],
+          piercingBars: [
+            { barMark: '01', direction: 'alongLength', layer: 'lower', mat: 'bottom', barDiameterMm: 16, zCenterMm: 58, uPositionMm: -400 },
+          ],
+          dowels: [],
+          levels: { topLevelMm: -150, bottomLevelMm: -550 },
+        },
+      ],
+    } as const;
+
+    const model = buildFootingSheetViewModel(drawing as never, 'F1', {
+      projectName: 'A-B-C-3',
+      sheetScaleLabel: '1:50',
+    });
+    const plan = model.views[0]!;
+    const section = model.views[1]!;
+
+    // Title with accent underline + scale subtitle.
+    const planTexts = plan.primitives.flatMap((p) => (p.kind === 'text' ? [{ text: p.text, tone: p.tone, bold: p.bold === true }] : []));
+    assert.ok(planTexts.some((t) => t.text.startsWith('PLAN — F1') && t.bold));
+    assert.ok(planTexts.some((t) => t.text === 'SCALE 1:50' && t.tone === 'muted'));
+
+    // Banner: PROJECT | SHEET | SCALE cells + accent sheet-code box.
+    assert.ok(planTexts.some((t) => t.text === 'PROJECT : A-B-C-3'));
+    assert.ok(planTexts.some((t) => t.text === 'SHEET : PLAN'));
+    assert.ok(planTexts.some((t) => t.text === 'SCALE : 1:50'));
+    assert.ok(planTexts.some((t) => t.text === 'F1 / PLAN' && t.tone === 'onAccent'));
+    assert.ok(plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'accent' && p.closed).length >= 2);
+
+    // Bar end dots: family-coloured, one at each run end (rule 4).
+    assert.equal(
+      plan.primitives.filter((p) => p.kind === 'circle' && (p.layer === 'rebar-x' || p.layer === 'rebar-y')).length,
+      8,
+    );
+
+    // Grid bubbles: hollow circles + letter/number labels.
+    assert.equal(plan.primitives.filter((p) => p.kind === 'circle' && p.hollow === true).length, 2);
+    assert.ok(planTexts.some((t) => t.text === 'A'));
+    assert.ok(planTexts.some((t) => t.text === '1'));
+
+    // Section-reference pills on the plan cut (accent chips).
+    const pills = plan.primitives.filter((p) => p.kind === 'callout' && p.family === 'accent');
+    assert.equal(pills.length, 2);
+    assert.ok(pills.every((p) => p.kind === 'callout' && p.label === 'A-A'));
+
+    // Section view: GL + TOF level markers (triangle + tag) and its own banner.
+    const sectionTexts = section.primitives.flatMap((p) => (p.kind === 'text' ? [{ text: p.text, tone: p.tone }] : []));
+    // Plain-concrete poche carries the brand accent in cut.
+    assert.ok(section.primitives.some((p) => p.kind === 'polyline' && p.layer === 'plain-concrete' && p.closed));
+    assert.ok(sectionTexts.some((t) => t.text === 'GL -300'));
+    assert.ok(sectionTexts.some((t) => t.text === 'TOF -150'));
+    assert.equal(
+      section.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'annotation' && p.closed && p.pointsMm.length === 3).length,
+      2,
+    );
+    assert.ok(sectionTexts.some((t) => t.text === 'SHEET : SECTION A-A'));
+    assert.ok(sectionTexts.some((t) => t.text === 'F1 / A-A' && t.tone === 'onAccent'));
   });
 });
