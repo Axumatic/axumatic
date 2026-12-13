@@ -12,14 +12,14 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-12, after P0.1)
+## Verification baseline (2026-12-12, after P1.1)
 
-- **15 packages · 124 / 124 tests · 0 failures** — desktop 33 · module 29 ·
-  application 12 · geometry 8 · database 7 · units 6 · dxf 4 · viewer-2d 4 ·
+- **15 packages · 125 / 125 tests · 0 failures** — desktop 33 · module 29 ·
+  application 12 · geometry 8 · database 7 · units 6 · dxf 5 · viewer-2d 4 ·
   pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 2 · contracts 2 ·
   graphic-language 4
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baseline (2026-12-11 audit tree): 118 / 118 / 0
+- Previous baselines: 124/124/0 (after P0.1) · 118/118/0 (2026-12-11 audit tree)
 
 ## Current status (audit summary)
 
@@ -54,10 +54,10 @@ notice. Status honestly flagged `experimental-pending-target-cad-verification`.
 
 | Item | Screen sheets | DXF output |
 |---|---|---|
-| Dimension ticks + arrowheads, bold values | ✅ | ❌ exploded line + text only |
-| Bar mark callouts (chips: `01 · 4× Ø16 …`) | ✅ | ❌ edge labels only |
-| Cut hatching (concrete / soil) | ✅ | ❌ no HATCH entities |
-| Title block + sheet frame | planned | ✅ provenance title block on `S-TITL-BLCK` (project, element, revision, status, generation, build + notices); sheet frame still open (P2) |
+| Dimension ticks + arrowheads, bold values | ✅ | ✅ since P1.1: extension lines, filled-look arrowheads, value above the line, chained offsets |
+| Bar mark callouts (chips: `01 · 4× Ø16 …`) | ✅ | ✅ since P1.1: `01  4-%%c16 @ 150` on ISO 3766 reference lines (shoulder + inclined leader + arrowhead), placed clear of geometry |
+| Cut hatching (concrete / soil) | ✅ | ❌ no HATCH entities (open, P2) |
+| Title block + sheet frame | planned | ✅ since P1.1: ISO 7200 title block + sheet frame on `S-TITL-BLCK` |
 | Verified in real AutoCAD | — | ❌ pending target-CAD verification |
 | Export action in the app | — | ✅ since P0.1: File menu + sheet toolbar → real `.dxf` file, `{MARK}-plan-rev{N}.dxf` |
 
@@ -69,11 +69,18 @@ Keep it that way.
 - **B1 (blocker, mission): no deliverable export of any kind — RESOLVED for DXF
   by P0.1** (Export DXF… action → real `.dxf` file). PDF and Excel remain
   unwired (P0.2/P0.3).
-- **G1:** DXF content is thinner than the screen sheets (dimensions,
-  callouts, hatches, title block) — open, roadmap P1.1.
-- **G2:** DXF never verified in real AutoCAD (open input — needs a target-CAD
-  check on a real workstation) — open, roadmap P1.2; the export stays labelled
-  experimental until then.
+- **G1: DXF content thinner than the screen sheets — RESOLVED by P1.1** for
+  dimensions (extension lines, arrowheads, value above the line, chained
+  offsets), bar callouts (ISO 3766 reference lines with leaders + arrowheads,
+  placed clear of geometry) and the title block (ISO 7200 fields). Cut
+  hatching in DXF remains open (listed under P2).
+- **G2 (target-CAD verification) — PARTIAL by real AutoCAD use (2026-12-12):**
+  the exported file opens correctly in AutoCAD. Findings from that check —
+  Unicode punctuation (· × —) degrading to "?" in SHX text, overlapping
+  callouts, unprofessional proportions — are all addressed by P1.1 (ASCII +
+  %%c/%%d/%%p control-code text policy, collision-free professional layout,
+  1:25 annotation sizing). The experimental label stays until the fixed
+  export is re-checked on the workstation (P1.2).
 - **G3: FILE-005 export lifecycle unimplemented — RESOLVED for DXF by P0.1**
   (revision-stamped `{MARK}-plan-rev{N}.dxf`, provenance in the title block,
   export records persisted in the project, outdated marking when inputs change,
@@ -93,7 +100,7 @@ Keep it that way.
 | P0.1 | **DXF export end-to-end**: Export action → `.dxf` file, FILE-005 revision-stamped name, provenance, stale marking | ✅ shipped | PR #25 |
 | P0.2 | PDF export end-to-end (same lifecycle) | ☐ not started | |
 | P0.3 | BBS / schedules Excel export end-to-end (same lifecycle) | ☐ not started | |
-| P1.1 | DXF drafting quality: dimension ticks/arrowheads, bar mark callouts, title block content | ☐ not started | |
+| P1.1 | DXF drafting quality: dimension ticks/arrowheads, bar mark callouts, title block content | ✅ shipped | PR #26 |
 | P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ☐ not started | |
 | P2 | Sheet title block + frame on screen (Study-01 language) and PDF parity | ☐ not started | |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
@@ -105,6 +112,7 @@ Keep it that way.
 |---|---|---|---|---|
 | 2026-12-11 | System audit published; baseline recorded | this document | — | 15 pkgs · 118/118/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P0.1 DXF export end-to-end: File menu + sheet-toolbar Export DXF… action, save dialog with `{MARK}-plan-rev{N}.dxf` default, provenance title block (project/element/revision/status/generation/build + limitation & experimental notices), export records persisted per project with outdated marking in the properties panel, repositories metadata key/value accessors | shipped | #25 | 15 pkgs · 124/124/0 · typecheck 0 · build 0 |
+| 2026-12-12 | P1.1 professional DXF drafting quality (research-led per ISO 3766 marking, ISO 7200 title block, CADD dimensioning rules): target-CAD safe text (printable ASCII + %%c/%%d/%%p — fixes "?" characters in AutoCAD), bar callouts outside the plan on ISO 3766 reference lines with arrowheads, chained dimensions (small inside / overall outside, text above the line), grid axis bubbles, section cut marks with sight arrows, section level tags (TOF/GL/BOF/BLINDING), wrapped general notes + DO NOT SCALE, ISO 7200 title block (owner/dwg no/title/rev/scale/sheet/date/created/checked/approved/status/doc type); regression tests assert printable-ASCII-only entity text and zero text/plan or text/text overlaps | shipped | #26 | 15 pkgs · 125/125/0 · typecheck 0 · build 0 |
 
 ## Standing conventions
 

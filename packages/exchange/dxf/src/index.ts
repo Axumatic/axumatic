@@ -304,16 +304,118 @@ const REBAR_LAYER_BY_DIRECTION = {
   alongWidth: 'S-REBR-DIST',
 } as const;
 
-const SECTION_GAP_MM = 1200;
-const NOTE_LINE_MM = 400;
-const TEXT_NOTE_MM = 150;
-const TEXT_LABEL_MM = 200;
+// ============================================================================
+// PROFESSIONAL SHEET COMPOSITION (target-CAD drafting conventions).
+//
+// Layout follows standard structural detailing practice:
+// - ISO 3766 marking: bar callouts carry mark, quantity, diameter and spacing,
+//   attached to the bars by reference lines (leaders) when space is tight.
+// - Dimensioning rules: dimension text above the dimension line and centered,
+//   smaller dimensions closest to the object with overall dimensions outside,
+//   first chain >= 4x text height from the object, chains spaced 3x text height,
+//   extension lines gapped from the feature and overshooting the dimension line.
+// - Leader notes: horizontal shoulder from the text then one inclined segment
+//   terminating in a filled arrowhead at the feature.
+// - Section identifiers: short thick cut lines just outside the object with
+//   arrows showing the true direction of sight.
+// - ISO 7200 title block bottom-right: owner, drawing number, title, sheet,
+//   revision, date, creator, checked, approved, status, document type.
+// - Plan upper area, sections below in rows with level tags and titles,
+//   general notes above the title block band.
+// - Text is target-CAD safe: printable ASCII only, with diameter/degree/plus-
+//   minus written as the %%c / %%d / %%p control codes that SHX text fonts
+//   render correctly (plain Unicode punctuation degrades to "?" in target CAD).
+// ============================================================================
+
+const CHAR_WIDTH_FACTOR = 0.66;
+const T_TITLE_MM = 140;
+const T_VIEW_MM = 110;
+const T_LABEL_MM = 85;
+const T_DIM_MM = 75;
+const T_NOTE_MM = 75;
+const T_BUBBLE_MM = 90;
+
+const DIM_CHAIN_START_MM = 320;
+const DIM_CHAIN_STEP_MM = 240;
+const EXT_GAP_MM = 40;
+const EXT_OVERSHOOT_MM = 70;
+const ARROW_LEN_MM = 100;
+const ARROW_HALF_W_MM = 16;
+
+const BUBBLE_R_MM = 220;
+const GRID_TAIL_MM = 500;
+
+const CALLOUT_ROW_MM = 330;
+const CALLOUT_SHOULDER_MM = 250;
+const TOP_CALLOUT_Y0_MM = 700;
+const RIGHT_CALLOUT_X0_MM = 800;
+
+const CUT_MARK_GAP_MM = 40;
+const CUT_MARK_LEN_MM = 140;
+
+const SECTION_ROW0_DROP_MM = 3400;
+const SECTION_ROW_STEP_MM = 3200;
+const SECTION_TOP_DROP_MM = 1100;
+const LEVEL_TAG_X0_MM = 700;
+const LEVEL_TAG_ROW_MM = 340;
+
+const NOTES_LINE_MM = 160;
+const NOTES_WRAP_CHARS = 130;
+
+const TITLE_BLOCK_W_MM = 6200;
+const TITLE_BLOCK_H_MM = 2600;
+const FRAME_MARGIN_MM = 400;
+const TITLE_BLOCK_CLEAR_MM = 2900;
 
 /**
- * Renders the isolated-footing drawing-2d payload as an ASCII DXF drawing in model
- * space (1:1, `$INSUNITS` from unit preferences) on the standard structural CAD
- * layers: concrete outlines, rebar per direction, annotations, dimensions and a
- * title block carrying provenance and review status.
+ * Target-CAD safe text: printable ASCII only. Diameter, degree and plus/minus
+ * become the %%c / %%d / %%p control codes that every SHX text font renders.
+ */
+export function sanitizeDxfText(raw: string): string {
+  let text = raw.replace(/%/g, '%%%');
+  text = text.replace(/[Øø]/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p');
+  text = text.replace(/[—–−]/g, '-').replace(/[·•]/g, '-').replace(/[×✕]/g, 'X');
+  text = text.replace(/["“”«»]/g, '"').replace(/['‘’]/g, "'");
+  text = text.replace(/…/g, '...').replace(/≥/g, '>=').replace(/≤/g, '<=');
+  text = text.replace(/[^\x20-\x7E]/g, '-');
+  return text;
+}
+
+function estimateTextWidthMm(text: string, heightMm: number): number {
+  return text.length * CHAR_WIDTH_FACTOR * heightMm;
+}
+
+function spacingOfPositionsMm(positions: readonly number[]): number | null {
+  if (positions.length < 2) return null;
+  const step = (positions[positions.length - 1]! - positions[0]!) / (positions.length - 1);
+  for (let i = 1; i < positions.length; i += 1) {
+    if (Math.abs(positions[i]! - positions[i - 1]! - step) > 1) return null;
+  }
+  return Math.round(step);
+}
+
+function wrapNoteLines(text: string, maxChars: number): readonly string[] {
+  const words = text.split(/\s+/).filter((word) => word.length > 0);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (current.length === 0) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current.length > 0) lines.push(current);
+  return lines;
+}
+
+/**
+ * Renders the isolated-footing drawing-2d payload as a professional ASCII DXF
+ * sheet in model space (1:1, `$INSUNITS` from unit preferences). Annotation is
+ * sized for a 1:25 plot of the model (2.5-5.6 mm on paper).
  */
 export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfInput): {
   readonly dxfText: string;
@@ -321,15 +423,29 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
 } {
   const units = input.dxfInsertUnits;
   const drawing = createStructuralCadDrawing({
-    title: `${input.provenance.projectName} — ${input.provenance.elementMark}`,
+    title: sanitizeDxfText(`${input.provenance.projectName} - ${input.provenance.elementMark}`),
     dxfInsertUnits: units,
     revisionId: String(input.provenance.sourceObjectRevision),
   });
 
+  const bounds = {
+    minX: Number.POSITIVE_INFINITY,
+    minY: Number.POSITIVE_INFINITY,
+    maxX: Number.NEGATIVE_INFINITY,
+    maxY: Number.NEGATIVE_INFINITY,
+    add(x: number, y: number): void {
+      this.minX = Math.min(this.minX, x);
+      this.minY = Math.min(this.minY, y);
+      this.maxX = Math.max(this.maxX, x);
+      this.maxY = Math.max(this.maxY, y);
+    },
+  };
+
   const pt = (xMm: number, yMm: number) => scaleMmPointToDxfUnits({ x: xMm, y: yMm }, units);
   const p3 = (xMm: number, yMm: number) => ({ ...pt(xMm, yMm), z: 0 });
   const len = (valueMm: number) => fromCanonicalMm(valueMm, units);
-  const pushLine = (layer: string, x1: number, y1: number, x2: number, y2: number) => {
+
+  const pushLine = (layer: string, x1: number, y1: number, x2: number, y2: number): void => {
     drawing.entities.push({
       type: 'line',
       layer,
@@ -337,8 +453,14 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
       start: p3(x1, y1),
       end: p3(x2, y2),
     } satisfies Entity);
+    bounds.add(x1, y1);
+    bounds.add(x2, y2);
   };
-  const pushPolyline = (layer: string, points: readonly (readonly [number, number])[], closed: boolean) => {
+  const pushPolyline = (
+    layer: string,
+    points: readonly (readonly [number, number])[],
+    closed: boolean,
+  ): void => {
     drawing.entities.push({
       type: 'polyline',
       layer,
@@ -346,19 +468,35 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
       closed,
       vertices: points.map(([x, y]) => pt(x, y)),
     } satisfies Entity);
+    for (const [x, y] of points) bounds.add(x, y);
   };
-  const pushText = (layer: string, xMm: number, yMm: number, text: string, heightMm: number) => {
+  const pushText = (
+    layer: string,
+    xMm: number,
+    yMm: number,
+    text: string,
+    heightMm: number,
+    rotationDeg = 0,
+  ): void => {
     drawing.entities.push({
       type: 'text',
       layer,
       color: BY_LAYER,
       position: p3(xMm, yMm),
-      text,
+      text: sanitizeDxfText(text),
       height: len(heightMm),
-      rotation: 0,
+      rotation: rotationDeg,
     } satisfies Entity);
+    const width = estimateTextWidthMm(text, heightMm);
+    if (rotationDeg === 0) {
+      bounds.add(xMm, yMm - heightMm * 0.3);
+      bounds.add(xMm + width, yMm + heightMm * 1.1);
+    } else {
+      bounds.add(xMm - heightMm * 1.1, yMm);
+      bounds.add(xMm + heightMm * 0.3, yMm + width);
+    }
   };
-  const pushCircle = (layer: string, xMm: number, yMm: number, radiusMm: number) => {
+  const pushCircle = (layer: string, xMm: number, yMm: number, radiusMm: number): void => {
     drawing.entities.push({
       type: 'circle',
       layer,
@@ -366,13 +504,100 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
       center: p3(xMm, yMm),
       radius: len(radiusMm),
     } satisfies Entity);
+    bounds.add(xMm - radiusMm, yMm - radiusMm);
+    bounds.add(xMm + radiusMm, yMm + radiusMm);
+  };
+
+  /** Filled-look triangular arrowhead (two oblique segments) at a leader/dimension end. */
+  const pushArrowhead = (
+    layer: string,
+    tipX: number,
+    tipY: number,
+    fromX: number,
+    fromY: number,
+  ): void => {
+    const dx = tipX - fromX;
+    const dy = tipY - fromY;
+    const magnitude = Math.hypot(dx, dy) || 1;
+    const ux = dx / magnitude;
+    const uy = dy / magnitude;
+    const baseX = tipX - ux * ARROW_LEN_MM;
+    const baseY = tipY - uy * ARROW_LEN_MM;
+    const px = -uy * ARROW_HALF_W_MM;
+    const py = ux * ARROW_HALF_W_MM;
+    pushLine(layer, tipX, tipY, baseX + px, baseY + py);
+    pushLine(layer, tipX, tipY, baseX - px, baseY - py);
+  };
+
+  /** Professional dimension: extension lines, arrowheads, value above the line. */
+  const pushDimension = (args: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    normalX: number;
+    normalY: number;
+    offsetMm: number;
+    text: string;
+  }): void => {
+    const { x1, y1, x2, y2, normalX: nx, normalY: ny, offsetMm, text } = args;
+    const d1x = x1 + nx * offsetMm;
+    const d1y = y1 + ny * offsetMm;
+    const d2x = x2 + nx * offsetMm;
+    const d2y = y2 + ny * offsetMm;
+    pushLine('S-ANNO-DIMS', x1 + nx * EXT_GAP_MM, y1 + ny * EXT_GAP_MM, d1x + nx * EXT_OVERSHOOT_MM, d1y + ny * EXT_OVERSHOOT_MM);
+    pushLine('S-ANNO-DIMS', x2 + nx * EXT_GAP_MM, y2 + ny * EXT_GAP_MM, d2x + nx * EXT_OVERSHOOT_MM, d2y + ny * EXT_OVERSHOOT_MM);
+    pushLine('S-ANNO-DIMS', d1x, d1y, d2x, d2y);
+    pushArrowhead('S-ANNO-DIMS', d1x, d1y, d2x, d2y);
+    pushArrowhead('S-ANNO-DIMS', d2x, d2y, d1x, d1y);
+    const rotated = Math.abs(nx) > Math.abs(ny);
+    const textWidth = estimateTextWidthMm(text, T_DIM_MM);
+    if (rotated) {
+      // Vertical dimension line: text parallel to the line, reading from the right.
+      pushText('S-ANNO-DIMS', d1x - T_DIM_MM * 0.35 - 25, (d1y + d2y) / 2 - textWidth / 2, text, T_DIM_MM, 90);
+    } else {
+      pushText('S-ANNO-DIMS', (d1x + d2x) / 2 - textWidth / 2, d1y + 25, text, T_DIM_MM, 0);
+    }
+  };
+
+  /** Reference-line callout (ISO 3766 marking): text, shoulder, inclined leader, arrowhead. */
+  const pushCallout = (
+    text: string,
+    textX: number,
+    textBaselineY: number,
+    anchor: 'start' | 'end',
+    targetX: number,
+    targetY: number,
+  ): void => {
+    pushText('S-ANNO-TEXT', textX, textBaselineY, text, T_LABEL_MM);
+    const width = estimateTextWidthMm(text, T_LABEL_MM);
+    const midY = textBaselineY + T_LABEL_MM * 0.35;
+    const shoulderX = anchor === 'start' ? textX : textX + width;
+    const elbowX = shoulderX + (anchor === 'start' ? -CALLOUT_SHOULDER_MM : CALLOUT_SHOULDER_MM);
+    pushLine('S-ANNO-DIMS', shoulderX, midY, elbowX, midY);
+    pushLine('S-ANNO-DIMS', elbowX, midY, targetX, targetY);
+    pushArrowhead('S-ANNO-DIMS', targetX, targetY, elbowX, midY);
+  };
+
+  /** Datum level marker: triangle on the true level; label fans out when levels are close. */
+  const pushLevelTag = (xMm: number, zMm: number, labelZ: number, text: string): void => {
+    pushLine('S-ANNO-DIMS', xMm - 240, zMm, xMm, zMm);
+    pushLine('S-ANNO-DIMS', xMm, zMm, xMm - 90, zMm + 150);
+    pushLine('S-ANNO-DIMS', xMm - 90, zMm + 150, xMm + 90, zMm + 150);
+    pushLine('S-ANNO-DIMS', xMm + 90, zMm + 150, xMm, zMm);
+    if (Math.abs(labelZ - zMm) > 20) {
+      pushLine('S-ANNO-DIMS', xMm + 120, zMm, xMm + 120, labelZ);
+    }
+    pushText('S-ANNO-TEXT', xMm + 180, labelZ - 35, text, T_NOTE_MM);
   };
 
   const { plan } = input.drawing;
   const planLengthMm = plan.outlineMm[2]![0] - plan.outlineMm[0]![0];
   const planWidthMm = plan.outlineMm[2]![1] - plan.outlineMm[0]![1];
+  const halfL = planLengthMm / 2;
+  const halfW = planWidthMm / 2;
 
-  // --- Plan ---
+  // --- Plan geometry ---
   pushPolyline('S-CONC-OTLN', plan.outlineMm, true);
   if (plan.blinding) {
     pushPolyline('S-CONC-BLND', plan.blinding.outlineMm, true);
@@ -381,65 +606,155 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     pushPolyline('S-CONC-OTLN', plan.pedestal.outlineMm, true);
   }
   pushPolyline('S-CONC-OTLN', plan.column.outlineMm, true);
-  if (plan.gridReference) {
-    pushText('S-ANNO-TEXT', plan.outlineMm[2]![0] - 600, plan.outlineMm[2]![1] + 350, `GRID ${plan.gridReference}`, TEXT_LABEL_MM);
-  }
+
   if (plan.starterBars) {
     for (const [x, y] of plan.starterBars.positionsMm) {
       pushCircle('S-REBR-DOWL', x, y, plan.starterBars.barDiameterMm / 2);
     }
-    const anchor = plan.starterBars.positionsMm[0] ?? [0, 0];
-    pushText(
-      'S-ANNO-TEXT',
-      anchor[0] + 250,
-      anchor[1] + 250,
-      `${plan.starterBars.barMark} · ${plan.starterBars.callout}`,
-      TEXT_NOTE_MM,
-    );
   }
 
   for (const layerSpec of plan.matLayers) {
     const rebarLayer = rebarLayerFor(layerSpec.mat, layerSpec.direction);
     for (const positionMm of layerSpec.positionsMm) {
       if (layerSpec.direction === 'alongLength') {
-        const y = positionMm - planWidthMm / 2;
+        const y = positionMm - halfW;
         pushLine(rebarLayer, layerSpec.runStartMm, y, layerSpec.runEndMm, y);
       } else {
-        const x = positionMm - planLengthMm / 2;
+        const x = positionMm - halfL;
         pushLine(rebarLayer, x, layerSpec.runStartMm, x, layerSpec.runEndMm);
       }
     }
-    // Group mark callout near the first bar (all bars of the group share the mark).
-    const first = layerSpec.positionsMm[0] ?? 0;
-    const mid = (layerSpec.runStartMm + layerSpec.runEndMm) / 2;
-    const label = `${layerSpec.barMark} · ${layerSpec.count}× Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ` U-hooks ${layerSpec.hookHeightMm}` : ''}${layerSpec.mat === 'top' ? ' (TOP)' : ''}`;
-    if (layerSpec.direction === 'alongLength') {
-      pushText('S-ANNO-TEXT', mid, first - planWidthMm / 2 + 250, label, TEXT_LABEL_MM);
+  }
+
+  // --- Grid axes with bubbles at one end of each axis (A vertical, 1 horizontal) ---
+  if (plan.gridReference) {
+    pushLine('S-GRID-AXIS', 0, -halfW - 1730, 0, halfW + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM + 80);
+    pushCircle('S-GRID-AXIS', 0, -halfW - 1950, BUBBLE_R_MM);
+    pushText('S-ANNO-TEXT', -estimateTextWidthMm('A', T_BUBBLE_MM) / 2, -halfW - 1950 - T_BUBBLE_MM * 0.35, 'A', T_BUBBLE_MM);
+    pushLine('S-GRID-AXIS', -halfL - 2230, 0, halfL + GRID_TAIL_MM, 0);
+    pushCircle('S-GRID-AXIS', -halfL - 2450, 0, BUBBLE_R_MM);
+    pushText('S-ANNO-TEXT', -halfL - 2450 - estimateTextWidthMm('1', T_BUBBLE_MM) / 2, -T_BUBBLE_MM * 0.35, '1', T_BUBBLE_MM);
+  }
+
+  // --- Dimension chains: bottom (lengths) and left (widths), small dims inside ---
+  const horizontalDims = plan.dimensions
+    .filter((d) => Math.abs(d.toMm[0] - d.fromMm[0]) >= Math.abs(d.toMm[1] - d.fromMm[1]))
+    .slice()
+    .sort((a, b) => Math.abs(a.toMm[0] - a.fromMm[0]) - Math.abs(b.toMm[0] - b.fromMm[0]));
+  horizontalDims.forEach((dimension, index) => {
+    pushDimension({
+      x1: dimension.fromMm[0],
+      y1: dimension.fromMm[1],
+      x2: dimension.toMm[0],
+      y2: dimension.toMm[1],
+      normalX: 0,
+      normalY: -1,
+      offsetMm: dimension.fromMm[1] + halfW + DIM_CHAIN_START_MM + index * DIM_CHAIN_STEP_MM,
+      text: dimension.label,
+    });
+  });
+  const verticalDims = plan.dimensions
+    .filter((d) => Math.abs(d.toMm[0] - d.fromMm[0]) < Math.abs(d.toMm[1] - d.fromMm[1]))
+    .slice()
+    .sort((a, b) => Math.abs(a.toMm[1] - a.fromMm[1]) - Math.abs(b.toMm[1] - b.fromMm[1]));
+  verticalDims.forEach((dimension, index) => {
+    pushDimension({
+      x1: dimension.fromMm[0],
+      y1: dimension.fromMm[1],
+      x2: dimension.toMm[0],
+      y2: dimension.toMm[1],
+      normalX: -1,
+      normalY: 0,
+      offsetMm: dimension.fromMm[0] + halfL + DIM_CHAIN_START_MM + index * DIM_CHAIN_STEP_MM,
+      text: dimension.label,
+    });
+  });
+
+  // --- Bar callouts (ISO 3766 reference lines): above for along-length, right for along-width ---
+  const matCalloutText = (g: (typeof plan.matLayers)[number]): string => {
+    const spacing = spacingOfPositionsMm(g.positionsMm);
+    return `${g.barMark}  ${g.count}-Ø${g.barDiameterMm}${spacing !== null ? ` @ ${spacing}` : ''}${g.hookHeightMm > 0 ? ` U-HOOKS ${g.hookHeightMm}` : ''}${g.mat === 'top' ? ' (TOP)' : ''}`;
+  };
+  const topGroups = plan.matLayers
+    .filter((g) => g.direction === 'alongLength')
+    .slice()
+    .sort((a, b) => (a.mat === 'top' ? 1 : 0) - (b.mat === 'top' ? 1 : 0));
+  const TARGET_FRACTIONS: readonly number[] = [-0.4, 0.3, -0.2, 0.4, -0.32];
+  topGroups.forEach((group, index) => {
+    const rowY = halfW + TOP_CALLOUT_Y0_MM + index * CALLOUT_ROW_MM;
+    const targetX = (TARGET_FRACTIONS[index % TARGET_FRACTIONS.length] ?? 0) * planLengthMm;
+    const targetY = Math.max(...group.positionsMm.map((p) => p)) - halfW;
+    pushCallout(matCalloutText(group), -halfL, rowY, 'end', targetX, targetY);
+  });
+  const rightGroups: readonly {
+    text: string;
+    targetX: number;
+    targetY: number;
+  }[] = [
+    ...plan.matLayers
+      .filter((g) => g.direction === 'alongWidth')
+      .slice()
+      .sort((a, b) => (a.mat === 'top' ? 1 : 0) - (b.mat === 'top' ? 1 : 0))
+      .map((group, index) => ({
+        text: matCalloutText(group),
+        targetX: Math.max(...group.positionsMm.map((p) => p)) - halfL,
+        targetY: halfW - ((index + 1) * planWidthMm) / (plan.matLayers.filter((g) => g.direction === 'alongWidth').length + (plan.starterBars ? 2 : 1)),
+      })),
+    ...(plan.starterBars
+      ? [
+          {
+            text: `${plan.starterBars.barMark}  ${plan.starterBars.quantity}-Ø${plan.starterBars.barDiameterMm} STARTER BARS${plan.starterBars.shape === 'bent-90-bottom' ? ' WITH BENT FEET' : ''}`,
+            targetX: plan.starterBars.positionsMm[0]?.[0] ?? 0,
+            targetY: plan.starterBars.positionsMm[0]?.[1] ?? 0,
+          },
+        ]
+      : []),
+  ];
+  rightGroups.forEach((entry, index) => {
+    const rowY = halfW - 100 - index * CALLOUT_ROW_MM;
+    pushCallout(entry.text, halfL + RIGHT_CALLOUT_X0_MM, rowY, 'start', entry.targetX, entry.targetY);
+  });
+
+  // --- View title over the plan ---
+  const topStackTop = halfW + TOP_CALLOUT_Y0_MM + Math.max(0, topGroups.length - 1) * CALLOUT_ROW_MM + T_LABEL_MM;
+  pushText('S-ANNO-TEXT', -estimateTextWidthMm('PLAN', T_VIEW_MM) / 2, topStackTop + 500, 'PLAN', T_VIEW_MM);
+  pushText(
+    'S-ANNO-TEXT',
+    -estimateTextWidthMm('SCALE 1:25', T_NOTE_MM) / 2,
+    topStackTop + 220,
+    'SCALE 1:25',
+    T_NOTE_MM,
+  );
+
+  // --- Section cut marks just outside the plan, arrows show the true sight direction ---
+  for (const section of input.drawing.sections) {
+    const letter = (section.id.split('-')[0] ?? section.id.slice(0, 1)) || 'A';
+    if (section.uAxis === 'x') {
+      // Cut plane along x at y = 0; views drawn below, sight downward.
+      for (const sideX of [-halfL - CUT_MARK_GAP_MM - CUT_MARK_LEN_MM, halfL + CUT_MARK_GAP_MM] as const) {
+        pushLine('S-ANNO-DIMS', sideX, 0, sideX + CUT_MARK_LEN_MM, 0);
+      }
+      for (const arrowX of [-halfL - CUT_MARK_GAP_MM - CUT_MARK_LEN_MM, halfL + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM] as const) {
+        pushArrowhead('S-ANNO-DIMS', arrowX, 0, arrowX, 240);
+        pushText('S-ANNO-TEXT', arrowX - 70, 180, letter, T_LABEL_MM);
+      }
     } else {
-      pushText('S-ANNO-TEXT', first - planLengthMm / 2 + 250, mid, label, TEXT_LABEL_MM);
+      // Cut plane along y at x = 0; sight toward +x, view orientation retained below.
+      for (const sideY of [halfW + CUT_MARK_GAP_MM, -halfW - CUT_MARK_GAP_MM - CUT_MARK_LEN_MM] as const) {
+        pushLine('S-ANNO-DIMS', 0, sideY, 0, sideY + CUT_MARK_LEN_MM);
+      }
+      for (const arrowY of [halfW + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM, -halfW - CUT_MARK_GAP_MM - CUT_MARK_LEN_MM] as const) {
+        pushArrowhead('S-ANNO-DIMS', 0, arrowY, -240, arrowY);
+        pushText('S-ANNO-TEXT', 260, arrowY - 30, letter, T_LABEL_MM);
+      }
     }
   }
 
-  // Dimensions (explicit dimension geometry + text labels on the annotation layers).
-  for (const dimension of plan.dimensions) {
-    const [x1, y1] = dimension.fromMm;
-    const [x2, y2] = dimension.toMm;
-    pushLine('S-ANNO-DIMS', x1, y1, x2, y2);
-    const horizontal = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
-    const offsetX = horizontal ? 0 : 300;
-    const offsetY = horizontal ? 300 : 0;
-    pushText(
-      'S-ANNO-DIMS',
-      (x1 + x2) / 2 + offsetX,
-      (y1 + y2) / 2 + offsetY,
-      dimension.label,
-      TEXT_NOTE_MM,
-    );
-  }
-
-  // --- Sections (below the plan, u-axis horizontal, z up from the footing bottom face) ---
-  let sectionBaseY = -(planWidthMm / 2) - SECTION_GAP_MM - plan.thicknessMm;
+  // --- Section views below the plan (orientation retained), with titles and level tags ---
+  let rowTopY = -halfW - SECTION_ROW0_DROP_MM;
   for (const section of input.drawing.sections) {
+    const topZ = rowTopY - SECTION_TOP_DROP_MM;
+    const sectionBaseY = topZ - plan.thicknessMm;
     const profileShifted = section.profileOutlineMm.map(
       ([u, z]) => [u, z + sectionBaseY] as const,
     );
@@ -451,9 +766,7 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
         true,
       );
     }
-    // Pedestal prism + column stub above its support.
     const colHalf = section.columnProfileMm.widthMm / 2;
-    const topZ = sectionBaseY + plan.thicknessMm;
     let supportTopZ = topZ;
     if (section.pedestalProfileMm) {
       const pedHalf = section.pedestalProfileMm.widthMm / 2;
@@ -514,74 +827,163 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
         );
       }
     }
+
+    const uHalf = section.profileOutlineMm.reduce((max, [u]) => Math.max(max, Math.abs(u)), 0);
+
+    // Ground level line + datum level tags on the section's right side.
+    const levelTags: readonly { z: number; text: string }[] = [
+      { z: topZ, text: `TOF  ${section.levels.topLevelMm}` },
+      { z: sectionBaseY, text: `BOF  ${section.levels.bottomLevelMm}` },
+      ...(section.groundLevelZMm !== undefined
+        ? [{ z: sectionBaseY + section.groundLevelZMm, text: `GL  ${section.groundLevelMm ?? ''}`.trim() }]
+        : []),
+      ...(section.blindingProfileMm
+        ? [
+            {
+              z: sectionBaseY + Math.min(...section.blindingProfileMm.map(([, z]) => z)),
+              text: `BLINDING  ${section.levels.bottomLevelMm + Math.min(...section.blindingProfileMm.map(([, z]) => z))}`,
+            },
+          ]
+        : []),
+    ].slice().sort((a, b) => b.z - a.z);
     if (section.groundLevelZMm !== undefined) {
-      const uHalfG = Math.abs(section.profileOutlineMm[0]![0]) + 300;
-      pushLine(
-        'S-CONC-BLND',
-        -uHalfG,
-        sectionBaseY + section.groundLevelZMm,
-        uHalfG,
-        sectionBaseY + section.groundLevelZMm,
-      );
-      pushText(
-        'S-ANNO-TEXT',
-        uHalfG + 100,
-        sectionBaseY + section.groundLevelZMm,
-        `GL ${section.groundLevelMm ?? ''}`.trim(),
-        TEXT_NOTE_MM,
-      );
+      const uHalfG = uHalf + 400;
+      pushLine('S-ANNO-DIMS', -uHalfG, sectionBaseY + section.groundLevelZMm, uHalfG, sectionBaseY + section.groundLevelZMm);
     }
-    const uHalf = Math.abs(section.profileOutlineMm[0]![0]);
-    pushText(
-      'S-ANNO-TEXT',
-      -uHalf,
-      topZ + 300,
-      `SECTION ${section.id}  (Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm)`,
-      TEXT_LABEL_MM,
-    );
-    sectionBaseY -= SECTION_GAP_MM + plan.thicknessMm;
+    let lastLabelZ = Number.POSITIVE_INFINITY;
+    for (const tag of levelTags) {
+      const labelZ = Math.min(tag.z, lastLabelZ - LEVEL_TAG_ROW_MM);
+      pushLevelTag(uHalf + LEVEL_TAG_X0_MM, tag.z, labelZ, tag.text);
+      lastLabelZ = labelZ;
+    }
+
+    // Thickness dimension on the section's left.
+    pushDimension({
+      x1: -uHalf,
+      y1: sectionBaseY,
+      x2: -uHalf,
+      y2: topZ,
+      normalX: -1,
+      normalY: 0,
+      offsetMm: 500,
+      text: `${plan.thicknessMm}`,
+    });
+
+    // View titles.
+    const titleText = `SECTION ${section.id}`;
+    pushText('S-ANNO-TEXT', -estimateTextWidthMm(titleText, T_VIEW_MM) / 2, rowTopY, titleText, T_VIEW_MM);
+    const subtitle = 'SCALE 1:25   LEVELS IN mm';
+    pushText('S-ANNO-TEXT', -estimateTextWidthMm(subtitle, T_NOTE_MM) / 2, rowTopY - 320, subtitle, T_NOTE_MM);
+
+    rowTopY -= SECTION_ROW_STEP_MM;
   }
 
-  // --- Notes block ---
-  const notes: string[] = [
-    AXUMATIC_ENGINEERING_LIMITATION_NOTICE,
-    DXF_EXPERIMENTAL_NOTICE,
-    ...plan.notes,
-    `Cut-length method: ${input.bbsMethodLabel}`,
-    `Rule pack: ${input.provenance.rulePackLabel}`,
-    `Source object revision: ${input.provenance.sourceObjectRevision} — input fingerprint ${input.provenance.inputFingerprint}`,
-  ];
-  let noteY = sectionBaseY - SECTION_GAP_MM;
-  for (const note of notes) {
-    pushText('S-ANNO-TEXT', -(planLengthMm / 2), noteY, note, TEXT_NOTE_MM);
-    noteY -= NOTE_LINE_MM;
+  // --- General notes above the title block band ---
+  const notesX = -halfL - 2450;
+  let notesY = rowTopY - 700;
+  const noteLines: string[] = [];
+  const pushNote = (text: string): void => {
+    noteLines.push(...wrapNoteLines(text, NOTES_WRAP_CHARS));
+  };
+  noteLines.push('NOTES:');
+  pushNote('DO NOT SCALE DRAWING. ALL DIMENSIONS ARE IN MILLIMETRES UNLESS NOTED OTHERWISE.');
+  if (plan.gridReference) {
+    pushNote(`GRID REFERENCE: ${plan.gridReference}`);
   }
+  for (const note of plan.notes) {
+    pushNote(note);
+  }
+  pushNote(AXUMATIC_ENGINEERING_LIMITATION_NOTICE);
+  pushNote(DXF_EXPERIMENTAL_NOTICE);
+  pushNote(`CUT-LENGTH METHOD: ${input.bbsMethodLabel}`);
+  pushNote(`RULE PACK: ${input.provenance.rulePackLabel}`);
+  pushNote(
+    `SOURCE OBJECT REVISION: ${input.provenance.sourceObjectRevision} - INPUT FINGERPRINT ${input.provenance.inputFingerprint}`,
+  );
+  for (const line of noteLines) {
+    pushText('S-ANNO-TEXT', notesX, notesY, line, line === 'NOTES:' ? T_LABEL_MM : T_NOTE_MM);
+    notesY -= line === 'NOTES:' ? 380 : NOTES_LINE_MM;
+  }
+  const notesBottom = notesY + NOTES_LINE_MM;
 
-  // --- Title block (S-TITL-BLCK) ---
-  const titleWidthMm = Math.max(planLengthMm, 6000);
-  const titleHeightMm = 1600;
-  const titleY = noteY - 400 - titleHeightMm;
+  // --- Sheet frame + ISO 7200 title block (bottom-right) ---
+  const frameRight = bounds.maxX + FRAME_MARGIN_MM;
+  const frameTop = bounds.maxY + FRAME_MARGIN_MM;
+  const frameBottom = notesBottom - TITLE_BLOCK_CLEAR_MM;
+  const tbRight = frameRight;
+  const tbLeft = tbRight - TITLE_BLOCK_W_MM;
+  const frameLeft = Math.min(bounds.minX, tbLeft) - FRAME_MARGIN_MM;
   pushPolyline(
     'S-TITL-BLCK',
     [
-      [-(planLengthMm / 2), titleY],
-      [-(planLengthMm / 2) + titleWidthMm, titleY],
-      [-(planLengthMm / 2) + titleWidthMm, titleY + titleHeightMm],
-      [-(planLengthMm / 2), titleY + titleHeightMm],
+      [frameLeft, frameBottom],
+      [frameRight, frameBottom],
+      [frameRight, frameTop],
+      [frameLeft, frameTop],
     ],
     true,
   );
-  const titleLines = [
-    `PROJECT: ${input.provenance.projectName}`,
-    `DRAWING: ${input.provenance.elementMark} — ISOLATED FOOTING PLAN & SECTIONS`,
-    `REVISION: ${input.provenance.sourceObjectRevision}   UNITS: mm (canonical) / $INSUNITS ${units}`,
-    `STATUS: ${input.provenance.reviewStatus}`,
-    `GENERATED: ${input.provenance.generatedAtIso}   BUILD: ${input.provenance.engineBuild}`,
-    AXUMATIC_ENGINEERING_LIMITATION_NOTICE,
-  ];
-  titleLines.forEach((line, index) => {
-    pushText('S-TITL-BLCK', -(planLengthMm / 2) + 250, titleY + titleHeightMm - 350 - index * 250, line, TEXT_NOTE_MM);
-  });
+
+  const tbBottom = frameBottom;
+  const tbTop = tbBottom + TITLE_BLOCK_H_MM;
+  pushPolyline(
+    'S-TITL-BLCK',
+    [
+      [tbLeft, tbBottom],
+      [tbRight, tbBottom],
+      [tbRight, tbTop],
+      [tbLeft, tbTop],
+    ],
+    true,
+  );
+
+  // Row heights (top to bottom) sized to their content.
+  const rowHeights: readonly number[] = [440, 600, 380, 380, 380, 420];
+  const rowTopYs: number[] = [];
+  let cursorY = tbTop;
+  for (const height of rowHeights) {
+    rowTopYs.push(cursorY);
+    cursorY -= height;
+    pushLine('S-TITL-BLCK', tbLeft, cursorY, tbRight, cursorY);
+  }
+  const pad = 160;
+  const dividerX = tbLeft + TITLE_BLOCK_W_MM * 0.62;
+  pushLine('S-TITL-BLCK', dividerX, rowTopYs[0]!, dividerX, rowTopYs[0]! - rowHeights[0]!);
+  pushLine('S-TITL-BLCK', dividerX, rowTopYs[2]!, dividerX, rowTopYs[2]! - rowHeights[2]!);
+  pushLine('S-TITL-BLCK', dividerX, rowTopYs[3]!, dividerX, rowTopYs[3]! - rowHeights[3]!);
+
+  const dateIso = input.provenance.generatedAtIso.slice(0, 10);
+  const revIndex = input.provenance.sourceObjectRevision;
+  /** Baseline sits so the text is vertically centred in its row. */
+  const tbText = (rowIndex: number, xMm: number, text: string, heightMm: number): void => {
+    const rowTop = rowTopYs[rowIndex]!;
+    const rowBottom = rowTop - rowHeights[rowIndex]!;
+    const baselineY = (rowTop + rowBottom) / 2 - heightMm * 0.35;
+    pushText('S-TITL-BLCK', xMm, baselineY, text, heightMm);
+  };
+
+  tbText(0, tbLeft + pad, 'AXUMATIC', T_TITLE_MM);
+  tbText(0, dividerX + pad, `PROJECT: ${input.provenance.projectName}`, T_NOTE_MM);
+  tbText(1, tbLeft + pad, `ISOLATED FOOTING ${input.provenance.elementMark}`, T_VIEW_MM);
+  pushText(
+    'S-TITL-BLCK',
+    tbLeft + pad,
+    rowTopYs[1]! - rowHeights[1]! + 120,
+    'PLAN, SECTIONS & REINFORCEMENT',
+    T_NOTE_MM,
+  );
+  tbText(2, tbLeft + pad, `DWG NO: ${input.provenance.elementMark}-PLAN-REV${revIndex}`, T_LABEL_MM);
+  tbText(2, dividerX + pad, `REV ${revIndex}   SCALE 1:25   SHEET 1/1`, T_LABEL_MM);
+  tbText(3, tbLeft + pad, 'CREATED BY: AXUMATIC ENGINE', T_LABEL_MM);
+  tbText(3, dividerX + pad, `DATE: ${dateIso}`, T_LABEL_MM);
+  tbText(4, tbLeft + pad, 'CHECKED: FOR ENGINEERING REVIEW', T_LABEL_MM);
+  tbText(4, dividerX + pad, 'APPROVED: FOR ENGINEERING REVIEW', T_LABEL_MM);
+  tbText(
+    5,
+    tbLeft + pad,
+    `STATUS: ${input.provenance.reviewStatus}   DOC TYPE: DETAIL DRAWING   BUILD: ${input.provenance.engineBuild}`,
+    T_NOTE_MM,
+  );
 
   return serializeDrawingToAsciiDxf(drawing);
 }

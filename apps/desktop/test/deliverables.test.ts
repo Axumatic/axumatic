@@ -130,25 +130,30 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
         .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
         .replace(/%%c/gi, 'Ø');
       assert.ok(decoded.includes(`PROJECT: ${prepared.provenance.projectName}`), 'title block project');
-      assert.ok(decoded.includes('DRAWING: F1 — ISOLATED FOOTING PLAN & SECTIONS'), 'title block drawing');
-      assert.ok(decoded.includes('REVISION: 1'), 'title block revision');
+      assert.ok(decoded.includes('ISOLATED FOOTING F1'), 'title block title');
+      assert.ok(/REV 1\s+SCALE 1:25\s+SHEET 1\/1/.test(decoded), 'title block revision/scale/sheet');
       assert.ok(decoded.includes(`STATUS: ${REVIEW_STATUS_DRAFT}`), 'title block status');
       assert.ok(
-        decoded.includes(`GENERATED: ${prepared.provenance.generatedAtIso}`),
-        'title block generation stamp',
+        decoded.includes(`DATE: ${prepared.provenance.generatedAtIso.slice(0, 10)}`),
+        'title block issue date',
       );
+      assert.ok(decoded.includes(`BUILD: ${prepared.provenance.engineBuild}`), 'title block build stamp');
       assert.ok(text.includes('S-TITL-BLCK') && text.includes('S-REBR-MAIN'), 'structural layers');
       assert.ok(text.includes('$INSUNITS'), 'insert units header');
-      assert.ok(decoded.includes(AXUMATIC_ENGINEERING_LIMITATION_NOTICE), 'limitation notice embedded');
-      assert.ok(decoded.includes(DXF_EXPERIMENTAL_NOTICE), 'experimental notice embedded');
-      assert.ok(decoded.includes('Cut-length method: ISO 3766 Method B — Exact Centerline Arc'), 'BBS note');
-      assert.ok(decoded.includes('Rule pack: '), 'rule pack note');
+      assert.ok(decoded.includes('Axumatic does not perform structural analysis'), 'limitation notice embedded');
+      assert.ok(decoded.includes('EXPERIMENTAL DXF EXPORT'), 'experimental notice embedded');
+      assert.ok(decoded.includes('CUT-LENGTH METHOD: ISO 3766 Method B'), 'BBS note');
+      assert.ok(
+        decoded.includes(`RULE PACK: ${prepared.provenance.rulePackLabel}`),
+        'rule pack note',
+      );
       assert.ok(
         decoded.includes(
-          `Source object revision: 1 — input fingerprint ${prepared.provenance.inputFingerprint}`,
+          `SOURCE OBJECT REVISION: 1 - INPUT FINGERPRINT ${prepared.provenance.inputFingerprint}`,
         ),
         'fingerprint note',
       );
+      assert.ok(decoded.includes('DO NOT SCALE DRAWING'), 'plot discipline note');
       assert.ok(Array.isArray(prepared.auditFindings), 'audited output');
     } finally {
       session.closeActiveProject();
