@@ -134,6 +134,10 @@ export interface Sheet2DView {
   /** `PLAN`, `SECTION A-A`, `SECTION B-B`, … */
   readonly id: string;
   readonly title: string;
+  /** Scale line shown with the view title (e.g. `SCALE 1:25`). */
+  readonly scaleText: string;
+  /** Materials line shown with the view title (grades + standard). */
+  readonly materialsLabel: string;
   readonly viewBoxMm: {
     readonly minX: number;
     readonly minY: number;
@@ -151,11 +155,12 @@ export interface FootingSheetViewModel {
   readonly notes: readonly string[];
 }
 
-/** Sheet furniture context (banner + titles). Unknown values stay blank — never invented. */
+/** Sheet presentation context (view titles). Unknown values stay blank — never invented. */
 export interface FootingSheetOptions {
-  readonly projectName?: string;
-  /** Plot scale label shown under each view title and in the banner (default `1:25`). */
+  /** Plot scale label shown with each view title (default `1:25`). */
   readonly sheetScaleLabel?: string;
+  /** Reinforcing-steel grade shown on the materials line (e.g. `B500BWR`). */
+  readonly steelGradeId?: string;
 }
 
 export interface FootingDrawing2DPayloadV1 {
@@ -454,160 +459,6 @@ function arrowHeadPoints(
  * 2D graphic language: clean plan (solid fills + continuous family-coloured
  * rebar + chips) and cut sections (aggregate hatch, family-coloured cut dots).
  */
-/**
- * Sheet furniture (the reviewed structural-sheet presentation, brand-adapted):
- * top-left title + accent underline + scale subtitle, outer frame, and the
- * bottom banner PROJECT | SHEET | SCALE | sheet code (accent box). Returns the
- * outer view box that frames content + furniture.
- */
-function pushSheetFurniture(
-  pushPrimitive: (primitive: SheetPrimitive) => void,
-  content: { minX: number; minY: number; width: number; height: number },
-  opts: {
-    title: string;
-    sheetName: string;
-    sheetCode: string;
-    scaleLabel: string;
-    projectName?: string;
-  },
-): { minX: number; minY: number; width: number; height: number } {
-  const L = GL_SHEET_LAYOUT;
-  const contentMaxX = content.minX + content.width;
-  const contentMaxY = content.minY + content.height;
-  const frameLeft = content.minX - L.frameMarginMm;
-  const frameRight = contentMaxX + L.frameMarginMm;
-  const frameWidth = frameRight - frameLeft;
-
-  // Title block (top-left): title, accent underline, scale subtitle.
-  const fit = (text: string, nominal: number, maxWidth: number): number =>
-    Math.min(nominal, maxWidth / Math.max(text.length * 0.68, 1));
-  const titleHeight = fit(opts.title, L.titleHeightMm, frameWidth - 720);
-  const titleX = frameLeft + 360;
-  const titleBaseY = contentMaxY + 640;
-  const underlineY0 = contentMaxY + 540;
-  pushPrimitive({
-    kind: 'text',
-    layer: 'annotation',
-    positionMm: [titleX, titleBaseY],
-    text: opts.title,
-    heightMm: titleHeight,
-    textAnchor: 'start',
-    rotationDeg: 0,
-    bold: true,
-    tone: 'ink',
-  });
-  const titleWidth = textRunWidthMm(opts.title, titleHeight);
-  pushPrimitive({
-    kind: 'polyline',
-    layer: 'accent',
-    pointsMm: [
-      [titleX, underlineY0],
-      [titleX + titleWidth, underlineY0],
-      [titleX + titleWidth, underlineY0 + L.underlineThicknessMm],
-      [titleX, underlineY0 + L.underlineThicknessMm],
-    ],
-    closed: true,
-  });
-  pushPrimitive({
-    kind: 'text',
-    layer: 'annotation',
-    positionMm: [titleX, contentMaxY + 300],
-    text: `SCALE ${opts.scaleLabel}`,
-    heightMm: L.subtitleHeightMm,
-    textAnchor: 'start',
-    rotationDeg: 0,
-    tone: 'muted',
-  });
-
-  const frameTop = contentMaxY + 1050;
-
-  // Banner (bottom strip): PROJECT | SHEET | SCALE | sheet code (accent box).
-  const bannerTop = content.minY - 700;
-  const bannerBottom = bannerTop - L.bannerHeightMm;
-  const textY = bannerTop - L.bannerHeightMm / 2 - L.bannerTextHeightMm * 0.35;
-  const codeBoxLeft = frameRight - L.codeBoxWidthMm;
-  const cellWidth = (codeBoxLeft - frameLeft) / 3;
-  const cells: readonly string[] = [
-    opts.projectName ? `PROJECT : ${opts.projectName}` : 'PROJECT :',
-    `SHEET : ${opts.sheetName}`,
-    `SCALE : ${opts.scaleLabel}`,
-  ];
-  cells.forEach((text, index) => {
-    const cellX = frameLeft + index * cellWidth;
-    if (index > 0) {
-      pushPrimitive({
-        kind: 'polyline',
-        layer: 'annotation',
-        pointsMm: [
-          [cellX, bannerTop],
-          [cellX, bannerBottom],
-        ],
-        closed: false,
-      });
-    }
-    pushPrimitive({
-      kind: 'text',
-      layer: 'annotation',
-      positionMm: [cellX + L.bannerCellPadMm, textY],
-      text,
-      heightMm: fit(text, L.bannerTextHeightMm, cellWidth - 2 * L.bannerCellPadMm),
-      textAnchor: 'start',
-      rotationDeg: 0,
-      tone: 'ink',
-    });
-  });
-  pushPrimitive({
-    kind: 'polyline',
-    layer: 'annotation',
-    pointsMm: [
-      [frameLeft, bannerTop],
-      [frameRight, bannerTop],
-    ],
-    closed: false,
-  });
-  pushPrimitive({
-    kind: 'polyline',
-    layer: 'accent',
-    pointsMm: [
-      [codeBoxLeft, bannerTop],
-      [frameRight, bannerTop],
-      [frameRight, bannerBottom],
-      [codeBoxLeft, bannerBottom],
-    ],
-    closed: true,
-  });
-  pushPrimitive({
-    kind: 'text',
-    layer: 'annotation',
-    positionMm: [(codeBoxLeft + frameRight) / 2, textY],
-    text: opts.sheetCode,
-    heightMm: fit(opts.sheetCode, L.bannerTextHeightMm + 15, L.codeBoxWidthMm - 2 * L.bannerCellPadMm),
-    textAnchor: 'middle',
-    rotationDeg: 0,
-    bold: true,
-    tone: 'onAccent',
-  });
-
-  // Outer frame around content + furniture (four open edges — never a fill).
-  const frameCorners: readonly (readonly [number, number])[] = [
-    [frameLeft, bannerBottom],
-    [frameRight, bannerBottom],
-    [frameRight, frameTop],
-    [frameLeft, frameTop],
-    [frameLeft, bannerBottom],
-  ];
-  for (let i = 0; i < frameCorners.length - 1; i += 1) {
-    pushPrimitive({
-      kind: 'polyline',
-      layer: 'annotation',
-      pointsMm: [frameCorners[i]!, frameCorners[i + 1]!],
-      closed: false,
-    });
-  }
-
-  return { minX: frameLeft, minY: bannerBottom, width: frameWidth, height: frameTop - bannerBottom };
-}
-
 export function buildFootingSheetViewModel(
   drawing: FootingDrawing2DPayloadV1,
   elementMark: string,
@@ -920,22 +771,15 @@ export function buildFootingSheetViewModel(
     }
   }
 
-  const planContentBox = paddedViewBox(allPoints);
-  const planViewBox = pushSheetFurniture(
-    (primitive) => primitives.push(primitive),
-    planContentBox,
-    {
-      title: `PLAN — ${elementMark} · ${plan.thicknessMm} mm · ${plan.concreteGradeId}`,
-      sheetName: 'PLAN',
-      sheetCode: `${elementMark} / PLAN`,
-      scaleLabel,
-      projectName: options.projectName,
-    },
-  );
+  const materialsLabel = options.steelGradeId
+    ? `CONCRETE ${plan.concreteGradeId} · REBAR ${options.steelGradeId} · ETHIOPIAN STANDARD`
+    : `CONCRETE ${plan.concreteGradeId} · ETHIOPIAN STANDARD`;
   const planView: Sheet2DView = {
     id: 'PLAN',
     title: `PLAN — ${elementMark} · ${plan.thicknessMm} mm · ${plan.concreteGradeId}`,
-    viewBoxMm: planViewBox,
+    scaleText: `SCALE ${scaleLabel}`,
+    materialsLabel,
+    viewBoxMm: paddedViewBox(allPoints),
     primitives,
   };
 
@@ -1082,6 +926,7 @@ export function buildFootingSheetViewModel(
     const secMaxU = Math.max(...points.map((p) => p[0]));
     const levelMarker = (xMm: number, zMm: number): void => {
       const s = GL_SHEET_LAYOUT.levelMarkerSizeMm;
+      points.push([xMm - s, zMm], [xMm + s, zMm + 2 * s]);
       sectionPrimitives.push({
         kind: 'polyline',
         layer: 'annotation',
@@ -1110,22 +955,12 @@ export function buildFootingSheetViewModel(
     pushSectionText([secMaxU + 340, topZ + 40], `TOF ${section.levels.topLevelMm}`, 85, 'start');
     pushSectionText([secMinU, -340], `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`, 85, 'start');
 
-    const sectionContentBox = paddedViewBox(points);
-    const sectionViewBox = pushSheetFurniture(
-      (primitive) => sectionPrimitives.push(primitive),
-      sectionContentBox,
-      {
-        title: `SECTION ${section.id}`,
-        sheetName: `SECTION ${section.id}`,
-        sheetCode: `${elementMark} / ${section.id}`,
-        scaleLabel,
-        projectName: options.projectName,
-      },
-    );
     return {
       id: `SECTION ${section.id}`,
       title: `SECTION ${section.id}`,
-      viewBoxMm: sectionViewBox,
+      scaleText: `SCALE ${scaleLabel}`,
+      materialsLabel,
+      viewBoxMm: paddedViewBox(points),
       primitives: sectionPrimitives,
     };
   });

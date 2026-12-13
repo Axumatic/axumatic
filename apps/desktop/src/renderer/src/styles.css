@@ -46,7 +46,7 @@
   --ax-panel-3: #231812;
   --ax-menu: #14100c;
   /* Drawing sheet paper (mirrors GL_SHEET_THEMES.paper). */
-  --ax-sheet-paper: #0e0f11;
+  --ax-sheet-paper: #17100c;
 
   /* Brand */
   --ax-clay: #df895e;
@@ -2459,6 +2459,7 @@ kbd {
   overflow: hidden;
 }
 
+/* Drawing area is full-bleed (no card/frame around the sheet). */
 .sheet-figure {
   margin: 0;
   flex: 1 1 340px;
@@ -2466,20 +2467,43 @@ kbd {
   max-width: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--ax-panel);
-  border: 1px solid var(--ax-line-soft);
-  border-radius: var(--ax-radius-sm);
-  padding: 10px;
+  background: var(--ax-sheet-paper);
 }
 
-.sheet-figure figcaption {
+/* Fixed UI title block at the pane's top-left (clay underline, scale, grades). */
+.sheet-header-overlay {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 60%;
+}
+
+.sheet-header-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.sheet-header-underline {
+  width: 96px;
+  height: 2px;
+  margin: 3px 0 2px;
+}
+
+.sheet-header-scale {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: var(--ax-muted);
-  padding-top: 6px;
-  border-top: 1px solid var(--ax-line-soft);
-  margin-top: 6px;
+}
+
+.sheet-header-materials {
+  font-size: 9px;
+  letter-spacing: 0.12em;
 }
 
 .sheet-viewport {
@@ -2487,7 +2511,6 @@ kbd {
   flex: 1;
   min-height: 220px;
   display: flex;
-  border-radius: 6px;
   overflow: hidden;
   outline: none;
   background: var(--ax-sheet-paper);

@@ -12,16 +12,16 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-12, after P0.3 Excel export)
+## Verification baseline (2026-12-13, after the plan-view sheet design clone)
 
 - **15 packages · 131 / 131 tests · 0 failures** — desktop 35 · module 29 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 5 · viewer-2d 5 ·
   pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 2 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 130/130/0 (after P0.2 PDF export) · 129/129/0 (after
-  sheet presentation) · 125/125/0 (after P1.1) · 124/124/0 (after P0.1) ·
-  118/118/0 (2026-12-11 audit tree)
+- Previous baselines: 131/131/0 (after P0.3 Excel export) · 130/130/0 (after
+  P0.2 PDF export) · 129/129/0 (after sheet presentation) · 125/125/0 (after
+  P1.1) · 124/124/0 (after P0.1) · 118/118/0 (2026-12-11 audit tree)
 
 ## Current status (audit summary)
 
@@ -39,8 +39,7 @@ with explicit non-certification notices in the UI and in every deliverable.
 Mission pipeline as built today:
 
 ```
-Enter details → Validate → Detail geometry → JSON artifacts → on-screen sheets ─╳→ FILE (.dxf for AutoCAD)
-                                                                          dead end
+Enter details → Validate → Detail geometry → JSON artifacts → on-screen sheets → FILE (.dxf / .pdf / .xlsx)
 ```
 
 ## DXF readiness (the AutoCAD deliverable)
@@ -104,8 +103,8 @@ Keep it that way.
 | P0.3 | BBS / schedules Excel export end-to-end (same lifecycle): File menu + toolbar action → `{MARK}-reinforcement-schedules-rev{N}.xlsx` (reinforcement schedule + BBS sheets, method + rounding notes, provenance), export records with outdated marking | ✅ shipped | PR #29 |
 | P1.1 | DXF drafting quality: dimension ticks/arrowheads, bar mark callouts, title block content | ✅ shipped | PR #26 |
 | P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ☐ not started | |
-| P2 | Sheet presentation on screen (sample-cloned sheet language, both themes): titles + accent underlines, banner + sheet-code box, grid bubbles, section pills, level markers, plain-concrete accent poche, bar end dots | ✅ shipped | PR #27 |
-| P2b | PDF parity of the sheet presentation (with P0.2) | ☐ not started | |
+| P2 | Sheet presentation on screen — clone of the plan-view UI design (`design-reviews/12-footing-plan-view.png`, archived), both themes: full-bleed drawing pane (no card/frame/caption, no banner — per review), fixed UI title block (title + clay underline + SCALE + materials line), design steels (clay main / warm-white distribution + starters), aggregate-speckle plan poche, cream callout chips, clay section pills, grid bubbles, level markers | ✅ shipped | PR #27, reworked per design in PR #30 |
+| P2b | PDF parity with the current design-cloned sheet presentation | ☐ not started | |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
@@ -118,6 +117,7 @@ Keep it that way.
 | 2026-12-12 | P1.1 professional DXF drafting quality (research-led per ISO 3766 marking, ISO 7200 title block, CADD dimensioning rules): target-CAD safe text (printable ASCII + %%c/%%d/%%p — fixes "?" characters in AutoCAD), bar callouts outside the plan on ISO 3766 reference lines with arrowheads, chained dimensions (small inside / overall outside, text above the line), grid axis bubbles, section cut marks with sight arrows, section level tags (TOF/GL/BOF/BLINDING), wrapped general notes + DO NOT SCALE, ISO 7200 title block (owner/dwg no/title/rev/scale/sheet/date/created/checked/approved/status/doc type); regression tests assert printable-ASCII-only entity text and zero text/plan or text/text overlaps | shipped | #26 | 15 pkgs · 125/125/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P2 sheet presentation cloned from the reviewed structural-sheet sample (`design-reviews/2d-structural-plan-sample.png`, archived with this change), selectively adapted with brand clay as the single accent: theme palettes in graphic-language (light/dark paper + ink, accent `#DF895E` identical in both, resolver keeps bar families theme-invariant), sheet furniture (top-left title + accent underline + SCALE subtitle, outer frame, banner PROJECT/SHEET/SCALE + accent sheet-code box with auto-fit cells), grid centre-line axes with hollow end bubbles (reference lines break around text), accent section-reference pills, ▽ level markers (GL/TOF) in cut views, plain-concrete = SOLID accent poche in cut, family-coloured bar end dots; viewer-2d no-overlap law extended over all new annotation; `DESIGN_RULES.md` restored (design law + sheet vocabulary) | shipped | #27 | 15 pkgs · 129/129/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P0.2 PDF export end-to-end (same FILE-005 lifecycle as DXF): `deliverables:export-pdf` → save dialog `{MARK}-plan-rev{N}.pdf` → drawing sheet + reinforcement/BBS schedules PDF via `@axumatic/exchange-pdf` (provenance title block, BBS method + rounding disclosure from preferences), export records (`kind: dxf \| pdf` coexist) persisted per project with outdated marking on input change, File menu + sheet-toolbar "Export PDF" actions, format label in the records panel | shipped | #28 | 15 pkgs · 130/130/0 · typecheck 0 · build 0 |
+| 2026-12-13 | Workspace sheet cloned to the plan-view UI design (`design-reviews/12-footing-plan-view.png` + review screenshot `image-12.png`, archived): removed the box (card/frame/caption) and the PROJECT/SHEET/SCALE banner per review; design object language — main bars clay `#DF895E` (light `#B85F38`), distribution + starter steel warm white `#DFD2C8` (light ink `#2B2724`), aggregate-speckle plan poche over pane paper `#17100C`, cream callout chips with dark ink, clay section pills with dark fill, white column marks and family bar-end dots; fixed UI header at the pane top-left (title + clay underline + SCALE + `CONCRETE … · REBAR … · ETHIOPIAN STANDARD`); viewer-2d sheet furniture removed (title fields moved to UI); family colours resolve per theme with the dark token canonical; light theme adapted on paper; regression tests updated (no banner/frame furniture) | shipped | #30 | 15 pkgs · 131/131/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P0.3 Excel export end-to-end (same FILE-005 lifecycle): `deliverables:export-xlsx` → save dialog `{MARK}-reinforcement-schedules-rev{N}.xlsx` → 3-sheet reinforcement-schedule + BBS workbook via `@axumatic/exchange-excel` (cut-length method label, summary + rounding notes from preferences and row totals, provenance in the workbook), export records `kind: dxf \| pdf \| xlsx` in one persisted list with outdated marking, File menu + sheet-toolbar "Export Excel" actions | shipped | #29 | 15 pkgs · 131/131/0 · typecheck 0 · build 0 |
 
 ## Standing conventions

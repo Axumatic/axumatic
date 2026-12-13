@@ -44,17 +44,17 @@ export interface BarFamilyGraphics {
 
 export const BAR_FAMILIES: Readonly<Record<BarFamily, BarFamilyGraphics>> = Object.freeze({
   'rebar-x': Object.freeze({
-    color: '#F97316',
+    color: '#DF895E',
     label: 'X-direction reinforcement (runs parallel to X)',
     monoStroke: '#4A4A4A',
   }),
   'rebar-y': Object.freeze({
-    color: '#2563EB',
+    color: '#DFD2C8',
     label: 'Y-direction reinforcement (runs parallel to Y)',
     monoStroke: '#7A7A7A',
   }),
   'rebar-starter': Object.freeze({
-    color: '#B98415',
+    color: '#DFD2C8',
     label: 'Starter bars / column dowels',
     monoStroke: '#2E2E2E',
   }),
@@ -254,38 +254,62 @@ export interface SheetThemePalette {
   readonly soilFill: string;
   readonly soilLine: string;
   readonly chipFill: string;
+  /** Callout chip label ink (dark on the cream chip). */
+  readonly chipText: string;
+  /** Chip hairline edge. */
+  readonly chipStroke: string;
   /** Plain-concrete poche — SOLID accent in both themes. */
   readonly plainConcreteFill: string;
+  /** Main-family steel (runs along X) — brand clay. */
+  readonly rebarX: string;
+  /** Distribution-family steel (runs along Y) — high-contrast against paper. */
+  readonly rebarY: string;
+  /** Starter bars / dowels. */
+  readonly rebarStarter: string;
+  /** Bright structural marks (column outline, UI sheet title). */
+  readonly marker: string;
 }
 
 export const GL_SHEET_THEMES: Readonly<Record<SheetTheme, SheetThemePalette>> = Object.freeze({
   light: Object.freeze({
     paper: '#F7F6F2',
-    ink: '#1F2A37',
-    inkMuted: '#6E7A87',
+    ink: '#2B2724',
+    inkMuted: '#6E675F',
     accent: GL_BRAND_ACCENT,
     onAccent: '#FFFFFF',
-    planConcreteFill: '#D9DCDE',
-    cutConcreteFill: '#DEE1E3',
-    cutAggregate: '#5A6470',
+    planConcreteFill: 'url(#gl-aggregate-plan)',
+    cutConcreteFill: '#EAE3D9',
+    cutAggregate: '#8A8178',
     soilFill: '#F6E7C8',
     soilLine: '#C9A86B',
     chipFill: '#FFFFFF',
+    chipText: '#2B2724',
+    chipStroke: '#D8D3CC',
     plainConcreteFill: GL_BRAND_ACCENT,
+    rebarX: '#B85F38',
+    rebarY: '#2B2724',
+    rebarStarter: '#2B2724',
+    marker: '#1E2126',
   }),
   dark: Object.freeze({
-    paper: '#0E0F11',
-    ink: '#E8EAED',
-    inkMuted: '#9BA4AE',
+    paper: '#17100C',
+    ink: '#DFD2C8',
+    inkMuted: '#9E8C7E',
     accent: GL_BRAND_ACCENT,
     onAccent: '#FFFFFF',
-    planConcreteFill: '#23282D',
-    cutConcreteFill: '#262B31',
-    cutAggregate: '#C6CDD4',
+    planConcreteFill: 'url(#gl-aggregate-plan)',
+    cutConcreteFill: '#241C16',
+    cutAggregate: '#9E9087',
     soilFill: '#2A2519',
     soilLine: '#D9C08A',
-    chipFill: '#171A1D',
+    chipFill: '#F6EFE9',
+    chipText: '#47413E',
+    chipStroke: '#EDE3DB',
     plainConcreteFill: GL_BRAND_ACCENT,
+    rebarX: '#DF895E',
+    rebarY: '#DFD2C8',
+    rebarStarter: '#DFD2C8',
+    marker: '#FFFFFF',
   }),
 });
 
@@ -305,7 +329,10 @@ export function resolveSheetLayers(
   const palette = sheetPalette(theme);
   const strokeFor = (layer: GraphicLayer): string => {
     const style = LAYER_GRAPHICS[layer];
-    if (style.family) return style.stroke;
+    if (style.family === 'rebar-x') return palette.rebarX;
+    if (style.family === 'rebar-y') return palette.rebarY;
+    if (style.family === 'rebar-starter') return palette.rebarStarter;
+    if (style.family) return palette.ink;
     if (layer === 'accent') return palette.accent;
     if (layer === 'construction' || layer === 'grid-axis') return palette.inkMuted;
     return palette.ink;

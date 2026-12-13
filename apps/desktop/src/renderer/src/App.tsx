@@ -605,7 +605,12 @@ export function App() {
   const sheetModel = useMemo(() => {
     const drawing = workspace?.payloads['drawing-2d'];
     if (!drawing || !workspace) return null;
-    return buildFootingSheetViewModel(drawing as never, workspace.element.humanMark);
+    const scheduleRows = workspace.payloads['reinforcement-schedule'] as
+      | { rows?: readonly { steelGradeId?: string }[] }
+      | undefined;
+    return buildFootingSheetViewModel(drawing as never, workspace.element.humanMark, {
+      steelGradeId: scheduleRows?.rows?.[0]?.steelGradeId,
+    });
   }, [workspace]);
 
   // One drawing fills the canvas at a time (model-space behaviour) — section
@@ -2194,6 +2199,12 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
         aria-label={`${view.title} — pan and zoom view`}
         style={{ cursor: nav.cursor }}
       >
+      <header className="sheet-header-overlay">
+        <div className="sheet-header-title" style={{ color: palette.marker }}>{view.title}</div>
+        <div className="sheet-header-underline" style={{ background: palette.accent }} />
+        <div className="sheet-header-scale" style={{ color: palette.marker }}>{view.scaleText}</div>
+        <div className="sheet-header-materials" style={{ color: palette.inkMuted }}>{view.materialsLabel}</div>
+      </header>
       <svg
         className="sheet-svg"
         viewBox={viewBoxAttr}
@@ -2208,6 +2219,16 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
               [40, 55], [120, 30], [210, 70], [265, 140], [75, 150], [160, 130], [240, 230], [50, 250], [140, 215], [200, 175],
             ].map(([x, y]) => (
               <circle key={`d${x}-${y}`} cx={x} cy={y} r="3" fill={palette.cutAggregate} />
+            ))}
+            <polygon points="105,95 118,88 124,101 112,108" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
+            <polygon points="225,120 240,116 244,129 230,133" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
+            <polygon points="85,205 97,198 104,210 91,216" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
+          </pattern>
+          <pattern id="gl-aggregate-plan" patternUnits="userSpaceOnUse" width="300" height="300">
+            {[
+              [40, 55], [120, 30], [210, 70], [265, 140], [75, 150], [160, 130], [240, 230], [50, 250], [140, 215], [200, 175],
+            ].map(([x, y]) => (
+              <circle key={`pd${x}-${y}`} cx={x} cy={y} r="3" fill={palette.cutAggregate} />
             ))}
             <polygon points="105,95 118,88 124,101 112,108" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
             <polygon points="225,120 240,116 244,129 230,133" fill="none" stroke={palette.cutAggregate} strokeWidth="1.6" />
@@ -2272,7 +2293,12 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
             const textH = primitive.heightMm * GL_CHIP.textHeightRatio;
             const w = primitive.label.length * textH * 0.68 + 2 * GL_CHIP.padXMm;
             const h = primitive.heightMm + 2 * GL_CHIP.padYMm;
-            const ink = GL_CHIP.inkByFamily[primitive.family];
+            // Callout chips are cream labels with dark ink; section pills are
+            // dark chips with accent ink + accent edge (the design's F1 mark).
+            const isPill = primitive.family === 'accent';
+            const chipFill = isPill ? palette.paper : palette.chipFill;
+            const chipInk = isPill ? palette.accent : palette.chipText;
+            const chipEdge = isPill ? palette.accent : palette.chipStroke;
             return (
               <g key={key}>
                 <line
@@ -2291,8 +2317,8 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
                   width={w}
                   height={h}
                   rx={GL_CHIP.radiusMm}
-                  fill={palette.chipFill}
-                  stroke={ink}
+                  fill={chipFill}
+                  stroke={chipEdge}
                   strokeWidth={GL_CHIP.strokeWidthPx}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -2302,7 +2328,7 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
                   y={-primitive.chipAt[1] - textH * 0.25}
                   fontSize={textH}
                   textAnchor="middle"
-                  fill={ink}
+                  fill={chipInk}
                 >
                   {primitive.label}
                 </text>
@@ -2332,7 +2358,6 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
       </svg>
       <Viewport2DControls nav={nav} />
       </div>
-      <figcaption>{view.title}</figcaption>
     </figure>
   );
 }
@@ -2663,8 +2688,13 @@ function FootingFormModal({
 
   const drawing = preview?.payloads['drawing-2d'] as never;
   const sheetModel = useMemo(
-    () => (drawing ? buildFootingSheetViewModel(drawing, values['footingMark'] || 'F1') : null),
-    [drawing, values['footingMark']],
+    () =>
+      drawing
+        ? buildFootingSheetViewModel(drawing, values['footingMark'] || 'F1', {
+            steelGradeId: values['steelGradeId'] || undefined,
+          })
+        : null,
+    [drawing, values['footingMark'], values['steelGradeId']],
   );
 
   const previewIssues = (issues.length > 0 ? issues : (preview?.issues ?? [])).filter(
