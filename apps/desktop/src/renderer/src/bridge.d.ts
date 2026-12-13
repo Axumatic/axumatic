@@ -91,6 +91,28 @@ export interface ModelingGenerateOutcome {
   readonly element: ModelingElementSummary | null;
 }
 
+export interface DeliverableExportView {
+  readonly id: string;
+  readonly kind: 'dxf';
+  readonly fileName: string;
+  readonly filePath: string;
+  readonly elementObjectId: string;
+  readonly elementMark: string;
+  readonly sourceObjectRevision: number;
+  readonly inputFingerprint: string;
+  readonly exportedAtIso: string;
+  readonly outdated: boolean;
+}
+
+export interface DeliverableExportResult {
+  readonly ok: boolean;
+  readonly canceled?: boolean;
+  readonly filePath?: string;
+  readonly fileName?: string;
+  readonly record?: DeliverableExportView;
+  readonly message?: string;
+}
+
 export interface ModelingWorkspace {
   readonly element: ModelingElementSummary;
   readonly payloads: Readonly<Record<string, unknown>>;
@@ -133,6 +155,8 @@ declare global {
       modelingPreviewFooting(input: unknown): Promise<ModelingPreviewResult>;
       modelingGenerate(objectId: string): Promise<ModelingGenerateOutcome>;
       modelingGetWorkspace(objectId: string): Promise<ModelingWorkspace | null>;
+      deliverablesExportDxf(objectId: string): Promise<DeliverableExportResult>;
+      deliverablesListExports(): Promise<readonly DeliverableExportView[]>;
       onCommand(callback: (command: string) => void): () => void;
     };
   }

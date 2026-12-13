@@ -13,11 +13,21 @@ import { ProjectDomainRepository } from '@axumatic/data-repositories';
 import type { GenerationJobRunner } from '@axumatic/platform-application';
 import { DesktopModelingService } from './modeling-service.ts';
 import {
+  createDeliverableExportRecord,
+  isExportOutdated,
+  prepareFootingDxfExport,
+  type DeliverableExportRecord,
+  type PreparedDxfExport,
+} from './deliverables.ts';
+import {
   UNIT_AND_DRAFTING_PRESETS,
   validateUnitAndDraftingPreferences,
   type UnitAndDraftingPreferences,
 } from '@axumatic/engineering-units';
 import { validateOpenProjectPathIpcPayload } from '@axumatic/platform-contracts';
+
+/** Project metadata key holding the deliverable export records (FILE-005 lifecycle). */
+const DELIVERABLE_EXPORTS_METADATA_KEY = 'deliverable-exports';
 
 export interface TrustedIpcEventLike {
   readonly sender: unknown;
@@ -335,6 +345,89 @@ export class DesktopProjectSessionController {
       throw new Error('Open or create a project before using the modeling workspace.');
     }
     return this.#activeModeling;
+  }
+
+  /**
+   * Composes the DXF deliverable for a generated footing drawing: FILE-005 revision-stamped
+   * file name, provenance-stamped title block (experimental export — pending target-CAD
+   * compatibility verification).
+   */
+  prepareFootingDxfExport(objectId: string): PreparedDxfExport {
+    const repo = this.#activeRepository;
+    if (!repo) {
+      throw new Error('Open or create a project before exporting deliverables.');
+    }
+    const project = repo.ensureProjectHydrated();
+    const element = this.modeling.getElement(objectId);
+    if (!element) {
+      throw new Error('Unknown structural object.');
+    }
+    const drawingPayload = this.modeling.getWorkspace(objectId)?.payloads['drawing-2d'] ?? null;
+    const slot = repo
+      .listArtifactSlotsForObject(objectId as never)
+      .find((entry) => entry.kind === 'drawing-2d');
+    const revision = slot?.currentRevisionId
+      ? repo
+          .listArtifactRevisions(slot.artifactId as never)
+          .find((entry) => entry.revisionId === slot.currentRevisionId)
+      : undefined;
+    if (!drawingPayload || !revision) {
+      throw new Error('Generate artifacts before exporting the drawing.');
+    }
+    return prepareFootingDxfExport({
+      projectName: project.name,
+      elementMark: element.humanMark,
+      elementInputFingerprint: element.inputFingerprint,
+      dxfInsertUnits: project.preferences.dxfInsertUnits,
+      bbsCutLengthMethod: project.preferences.bbsCutLengthMethod,
+      drawingPayload,
+      drawingProvenance: revision.provenance,
+    });
+  }
+
+  /** Lifecycle records of deliverable files exported from this project (FILE-005). */
+  listDeliverableExports(): readonly DeliverableExportRecord[] {
+    const repo = this.#activeRepository;
+    if (!repo) return Object.freeze([]);
+    try {
+      const raw = repo.readProjectMetadata(DELIVERABLE_EXPORTS_METADATA_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Object.freeze(
+        Array.isArray(parsed) ? (parsed as DeliverableExportRecord[]) : [],
+      );
+    } catch {
+      return Object.freeze([]);
+    }
+  }
+
+  /** Registers an exported deliverable file so its lifecycle can be tracked. */
+  registerDeliverableExport(record: DeliverableExportRecord): void {
+    const repo = this.#activeRepository;
+    if (!repo) {
+      throw new Error('Open or create a project before registering deliverable exports.');
+    }
+    const next = [...this.listDeliverableExports().filter((entry) => entry.id !== record.id), record];
+    repo.writeProjectMetadata(DELIVERABLE_EXPORTS_METADATA_KEY, JSON.stringify(next));
+  }
+
+  /** An export is outdated when the element's inputs changed since the exported revision. */
+  isDeliverableExportOutdated(record: DeliverableExportRecord): boolean {
+    const element = this.#activeModeling?.getElement(record.elementObjectId) ?? null;
+    return isExportOutdated(record, element?.inputFingerprint ?? null);
+  }
+
+  /** Builds the lifecycle record for a prepared export once its file path is known. */
+  newDeliverableExportRecord(
+    prepared: PreparedDxfExport,
+    objectId: string,
+    filePath: string,
+  ): DeliverableExportRecord {
+    return createDeliverableExportRecord({
+      fileName: prepared.fileName,
+      filePath,
+      provenance: prepared.provenance,
+      elementObjectId: objectId,
+    });
   }
 
   #setActive(

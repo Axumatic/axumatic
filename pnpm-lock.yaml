@@ -25,6 +25,9 @@ importers:
       '@axumatic/engineering-units':
         specifier: workspace:*
         version: link:../../packages/engineering/units
+      '@axumatic/exchange-dxf':
+        specifier: workspace:*
+        version: link:../../packages/exchange/dxf
       '@axumatic/graphic-language':
         specifier: workspace:*
         version: link:../../packages/visualization/graphic-language

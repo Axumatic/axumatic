@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import type { UnitAndDraftingPreferences } from '@axumatic/engineering-units';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import {
   assertTrustedRendererEvent,
@@ -396,6 +396,47 @@ function registerIpcHandlers(): void {
       throw new Error('Select a structural element before generating artifacts.');
     }
     return ensureSession(sessionController).modeling.generate(objectId);
+  });
+
+  ipcMain.handle('deliverables:export-dxf', async (event, objectId: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof objectId !== 'string' || !objectId.trim()) {
+      throw new Error('Select a structural element before exporting.');
+    }
+    const session = ensureSession(sessionController);
+    try {
+      const prepared = session.prepareFootingDxfExport(objectId);
+      if (!mainWindow) {
+        return Object.freeze({ ok: false, message: 'No active window.' });
+      }
+      const chosen = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export DXF',
+        defaultPath: prepared.fileName,
+        filters: [{ name: 'AutoCAD DXF (experimental)', extensions: ['dxf'] }],
+      });
+      if (chosen.canceled || !chosen.filePath) {
+        return Object.freeze({ ok: false, canceled: true });
+      }
+      await writeFile(chosen.filePath, prepared.dxfText, 'utf8');
+      const record = session.newDeliverableExportRecord(prepared, objectId, chosen.filePath);
+      session.registerDeliverableExport(record);
+      return Object.freeze({ ok: true, filePath: chosen.filePath, fileName: prepared.fileName, record });
+    } catch (error) {
+      return Object.freeze({
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  ipcMain.handle('deliverables:list-exports', (event) => {
+    assertTrustedRenderer(event);
+    const session = ensureSession(sessionController);
+    return Object.freeze(
+      session.listDeliverableExports().map((record) =>
+        Object.freeze({ ...record, outdated: session.isDeliverableExportOutdated(record) }),
+      ),
+    );
   });
 
   ipcMain.handle('modeling:get-workspace', (event, objectId: unknown) => {
