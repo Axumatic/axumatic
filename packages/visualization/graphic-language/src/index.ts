@@ -89,6 +89,8 @@ export const GL_MATERIALS = Object.freeze({
 export const GL_LINE_WEIGHTS_PX = Object.freeze({
   /** Reinforcement is the most prominent linework on the sheet. */
   rebar: 2.4,
+  /** The column support outline is its own bright mark (marker tone). */
+  column: 2.8,
   outline: 2.0,
   construction: 1.3,
   annotation: 1.1,
@@ -109,6 +111,7 @@ export type GraphicFill = 'none' | 'ink' | 'plan' | 'cut' | 'soil' | 'family' | 
 
 export type GraphicLayer =
   | 'concrete-plan'
+  | 'column-outline'
   | 'concrete-cut'
   | 'plain-concrete'
   | 'soil-cut'
@@ -133,6 +136,13 @@ export const LAYER_GRAPHICS: Readonly<Record<GraphicLayer, GraphicLayerStyle>> =
   'concrete-plan': Object.freeze({
     stroke: GL_MATERIALS.outline,
     strokeWidthPx: GL_LINE_WEIGHTS_PX.outline,
+    fill: 'plan',
+    family: null,
+  }),
+  'column-outline': Object.freeze({
+    /** Resolved to the theme's `marker` tone (bright structural mark). */
+    stroke: GL_MATERIALS.outline,
+    strokeWidthPx: GL_LINE_WEIGHTS_PX.column,
     fill: 'plan',
     family: null,
   }),
@@ -329,6 +339,7 @@ export function resolveSheetLayers(
   const palette = sheetPalette(theme);
   const strokeFor = (layer: GraphicLayer): string => {
     const style = LAYER_GRAPHICS[layer];
+    if (layer === 'column-outline') return palette.marker;
     if (style.family === 'rebar-x') return palette.rebarX;
     if (style.family === 'rebar-y') return palette.rebarY;
     if (style.family === 'rebar-starter') return palette.rebarStarter;

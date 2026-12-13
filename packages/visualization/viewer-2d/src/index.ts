@@ -589,10 +589,12 @@ export function buildFootingSheetViewModel(
   }
 
   // Opaque supports over the bars (Study 01: the column hides what passes under).
+  // The column carries its own bright mark tone (marker) so its lines stay
+  // clearly visible against the bar grid in every theme.
   if (plan.pedestal) {
     primitives.push({ kind: 'polyline', layer: 'concrete-plan', pointsMm: plan.pedestal.outlineMm, closed: true });
   }
-  primitives.push({ kind: 'polyline', layer: 'concrete-plan', pointsMm: plan.column.outlineMm, closed: true });
+  primitives.push({ kind: 'polyline', layer: 'column-outline', pointsMm: plan.column.outlineMm, closed: true });
 
   // --- Dimensions: extension ticks + arrow heads + centred bold values ---
   for (const dimension of plan.dimensions) {
@@ -767,12 +769,11 @@ export function buildFootingSheetViewModel(
         closed: true,
       });
     }
-    // Section-reference pills (accent): high on the plan's sides, tied to the
-    // cut-line ends by short direct stubs — never long diagonal leaders
-    // sweeping across the chip and dimension bands.
-    const pillY = geomMaxY + 500;
-    pushCallout([outlineMinX - 440, pillY], [outlineMinX - 240, cutY], 'A-A', 'accent', 170);
-    pushCallout([outlineMaxX + 440, pillY], [outlineMaxX + 240, cutY], 'A-A', 'accent', 170);
+    // Section-reference pills (accent): just above the cut-line ends, tied to
+    // them by short steep stubs — never long diagonal leaders sweeping across
+    // the chip and dimension bands, and clear of the dimension value texts.
+    pushCallout([outlineMinX - 300, cutY + 560], [outlineMinX - 240, cutY], 'A-A', 'accent', 170);
+    pushCallout([outlineMaxX + 300, cutY + 560], [outlineMaxX + 240, cutY], 'A-A', 'accent', 170);
   }
 
   // --- Callout chips (banded; leader + junction dot rendered per chip) ---
@@ -815,7 +816,7 @@ export function buildFootingSheetViewModel(
     }
     let yRow = 0;
     for (const entry of chipLabelsY) {
-      pushCallout([geomMaxX + 320 + chipWidthMm(entry.label, CHIP_H) / 2, geomMaxY - 220 - yRow * 330], entry.target, entry.label, entry.family, CHIP_H);
+      pushCallout([geomMaxX + 640 + chipWidthMm(entry.label, CHIP_H) / 2, geomMaxY - 220 - yRow * 330], entry.target, entry.label, entry.family, CHIP_H);
       yRow += 1;
     }
     const elementLabel = `RC FOOTING ${elementMark}`;
@@ -827,9 +828,15 @@ export function buildFootingSheetViewModel(
       CHIP_H,
     );
     const columnLabel = plan.pedestal ? 'COLUMN / PEDESTAL' : 'COLUMN';
+    const colXs = plan.column.outlineMm.map((p) => p[0]);
+    const colYs = plan.column.outlineMm.map((p) => p[1]);
+    const colCenterY2 = colYs.reduce((a, b) => a + b, 0) / colYs.length;
+    // Leader targets the nearest column edge (right face), not the centre —
+    // short direct leaders only.
+    const columnTarget: readonly [number, number] = [Math.max(...colXs), colCenterY2];
     pushCallout(
-      [geomMaxX + 320 + chipWidthMm(columnLabel, CHIP_H) / 2, geomMaxY - 220 - yRow * 330],
-      [plan.column.outlineMm.reduce((s, p) => s + p[0], 0) / plan.column.outlineMm.length, plan.column.outlineMm.reduce((s, p) => s + p[1], 0) / plan.column.outlineMm.length],
+      [geomMaxX + 640 + chipWidthMm(columnLabel, CHIP_H) / 2, geomMaxY - 220 - yRow * 330],
+      columnTarget,
       columnLabel,
       'ink',
       CHIP_H,

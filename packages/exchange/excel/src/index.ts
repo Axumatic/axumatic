@@ -12,12 +12,218 @@ import {
   type UnitAndDraftingPreferences,
 } from '@axumatic/engineering-units';
 import ExcelJS from 'exceljs';
+import { deflateSync } from 'node:zlib';
+
+// ---------------------------------------------------------------------------
+// Brand presentation tokens (mirrors the sheet palette by VALUE only — adapter
+// isolation, ADR-0003) + a minimal PNG encoder for the schedule shape glyphs.
+// ---------------------------------------------------------------------------
+
+const BRAND = Object.freeze({
+  ink: 'FF2B2724',
+  paper: 'FFF7F6F2',
+  accent: 'FFDF895E',
+  onAccent: 'FFFFFFFF',
+  muted: 'FF6E675F',
+  chipStroke: 'FFD8D3CC',
+  zebra: 'FFEFEAE3',
+  totalsFill: 'FFF6E7C8',
+  glyphInk: 'FFB85F38',
+});
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const typeBuf = Buffer.from(type, 'latin1');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])));
+  return Buffer.concat([len, typeBuf, data, crc]);
+}
+
+/** Minimal RGBA PNG encoder (no dependencies — icon-sized images only). */
+function encodePng(width: number, height: number, rgba: Buffer): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const raw = Buffer.alloc(height * (1 + width * 4));
+  for (let y = 0; y < height; y += 1) {
+    raw[y * (1 + width * 4)] = 0; // filter: none
+    rgba.copy(raw, y * (1 + width * 4) + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function setPixel(rgba: Buffer, w: number, x: number, y: number, r: number, g: number, b: number): void {
+  if (x < 0 || y < 0 || x >= w) return;
+  const idx = (y * w + x) * 4;
+  if (idx < 0 || idx + 3 >= rgba.length) return;
+  rgba[idx] = r;
+  rgba[idx + 1] = g;
+  rgba[idx + 2] = b;
+  rgba[idx + 3] = 255;
+}
+
+function drawThickLine(
+  rgba: Buffer,
+  w: number,
+  h: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  thickness: number,
+): void {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1) * 2;
+  for (let i = 0; i <= steps; i += 1) {
+    const x = x0 + ((x1 - x0) * i) / steps;
+    const y = y0 + ((y1 - y0) * i) / steps;
+    for (let dy = -thickness; dy <= thickness; dy += 1) {
+      for (let dx = -thickness; dx <= thickness; dx += 1) {
+        if (dx * dx + dy * dy <= thickness * thickness) {
+          setPixel(rgba, w, Math.round(x + dx), Math.round(y + dy), 0xb8, 0x5f, 0x38);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * BS 8666-style shape sketch PNG (00 straight / 11 L / 21 U) derived from the
+ * bar's own outer legs + bend angles — the same geometry the PDF schedule draws.
+ */
+function shapeGlyphPng(
+  outerLegLengthsMm: readonly number[],
+  bendAnglesDeg: readonly number[],
+): Buffer {
+  const W = 56;
+  const H = 32;
+  const rgba = Buffer.alloc(W * H * 4);
+  const sorted = [...outerLegLengthsMm].sort((a, b) => b - a);
+  const main = sorted[0] ?? 1;
+  const hook = sorted[1] ?? 0;
+  const hookRatio = main > 0 ? Math.min(Math.max(hook / main, 0.2), 0.6) : 0;
+  const bendCount = bendAnglesDeg.length;
+  const x0 = 8;
+  const x1 = W - 8;
+  const midY = H / 2;
+  const hookPx = (H - 12) * hookRatio;
+  const t = 2;
+  if (bendCount >= 2 && hookPx > 0) {
+    drawThickLine(rgba, W, H, x0, midY - hookPx / 2, x0, midY + hookPx / 2, t);
+    drawThickLine(rgba, W, H, x0, midY + hookPx / 2, x1, midY + hookPx / 2, t);
+    drawThickLine(rgba, W, H, x1, midY + hookPx / 2, x1, midY - hookPx / 2, t);
+  } else if (bendCount === 1 && hookPx > 0) {
+    drawThickLine(rgba, W, H, x0, midY - hookPx / 2, x1, midY - hookPx / 2, t);
+    drawThickLine(rgba, W, H, x1, midY - hookPx / 2, x1, midY + hookPx / 2, t);
+  } else {
+    drawThickLine(rgba, W, H, x0, midY, x1, midY, t);
+  }
+  return encodePng(W, H, rgba);
+}
+
+function shapeGlyphFor(row: {
+  readonly shapeCode?: string;
+  readonly outerLegLengthsMm?: readonly number[];
+  readonly bendAnglesDeg?: readonly number[];
+  readonly shapeDescription?: string;
+}): { legs: readonly number[]; bends: readonly number[] } {
+  let legs = row.outerLegLengthsMm ?? [];
+  let bends = row.bendAnglesDeg ?? [];
+  if (legs.length === 0) {
+    const desc = row.shapeDescription ?? '';
+    if (row.shapeCode === '21' || /U[- ]?bar|U[- ]?hooks/i.test(desc)) {
+      legs = [150, 1000, 150];
+      bends = [90, 90];
+    } else if (row.shapeCode === '11' || /L[- ]?bar|L[- ]?leg/i.test(desc)) {
+      legs = [150, 1000];
+      bends = [90];
+    }
+  }
+  return { legs, bends };
+}
+
+type CellStyle = Partial<ExcelJS.Style>;
+
+const headerFill: CellStyle = {
+  fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.ink } },
+  font: { bold: true, color: { argb: BRAND.onAccent }, size: 10, name: 'Calibri' },
+  alignment: { vertical: 'middle', wrapText: false },
+  border: {
+    bottom: { style: 'thin', color: { argb: BRAND.ink } },
+  },
+};
+
+const zebraFill = (index: number): CellStyle =>
+  index % 2 === 1
+    ? { fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.zebra } } }
+    : {};
+
+const bodyBorder: CellStyle = {
+  border: {
+    bottom: { style: 'hair', color: { argb: BRAND.chipStroke } },
+  },
+};
+
+const totalsStyle: CellStyle = {
+  fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.totalsFill } },
+  font: { bold: true, color: { argb: BRAND.ink }, size: 10, name: 'Calibri' },
+  border: {
+    top: { style: 'medium', color: { argb: BRAND.accent } },
+    bottom: { style: 'thin', color: { argb: BRAND.accent } },
+  },
+};
+
+function styleHeaderRow(row: ExcelJS.Row, widths: readonly number[]): void {
+  row.eachCell({ includeEmpty: true }, (cell, col) => {
+    cell.style = { ...headerFill };
+    cell.alignment = { vertical: 'middle', horizontal: col === 1 ? 'left' : 'center', wrapText: false };
+  });
+  row.height = 18;
+  widths.forEach((w, i) => {
+    row.worksheet.getColumn(i + 1).width = w;
+  });
+}
+
+function styleBodyCell(cell: ExcelJS.Cell, rowIndex: number, align: 'left' | 'center' | 'right'): void {
+  cell.style = { ...zebraFill(rowIndex), ...bodyBorder };
+  cell.alignment = { vertical: 'middle', horizontal: align, wrapText: false };
+  cell.font = { name: 'Calibri', size: 10, color: { argb: BRAND.ink } };
+}
 
 export const EXCEL_ENGINEERING_LIMITATION_NOTICE =
-  'Draft for engineering review — Generated from engineer-approved inputs. Axumatic does not perform structural analysis or certify structural adequacy.';
+  'Draft for engineering review — Model-generated structural drawing for coordination and construction use. Axumatic does not perform structural analysis or certify structural adequacy.';
 
 export interface BbsWorkbookRow {
   readonly barMark: string;
+  /** BS 8666 shape code ('00' / '21' / '11') when the payload carries it. */
+  readonly shapeCode?: string;
+  /** Outer leg lengths (`mm`) — drives the schedule shape sketch. */
+  readonly outerLegLengthsMm?: readonly number[];
+  /** Interior bend angles (`deg`) — drives the schedule shape sketch. */
+  readonly bendAnglesDeg?: readonly number[];
   readonly diameterMm: number;
   readonly spacingMm?: number;
   readonly countPerMember: number;
@@ -52,18 +258,34 @@ export async function generateBbsWorkbookBuffer(
 
   const methodLabel = describeBbsCutLengthMethod(prefs.bbsCutLengthMethod);
 
-  sheet.addRow([`Project: ${input.projectName}`, `Element: ${input.elementMark}`, `Revision: ${input.revisionId}`]);
-  sheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
-  sheet.addRow([
+  // --- Brand presentation block ---
+  const titleRow = sheet.addRow([`Axumatic — Bar Bending Schedule`, ``, ``, ``, ``]);
+  titleRow.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 14, color: { argb: BRAND.ink }, name: 'Calibri' };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.paper } };
+    cell.border = { bottom: { style: 'medium', color: { argb: BRAND.accent } } };
+  });
+  const metaRow = sheet.addRow([`Project: ${input.projectName}`, `Element: ${input.elementMark}`, `Revision: ${input.revisionId}`]);
+  metaRow.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 10, color: { argb: BRAND.muted }, name: 'Calibri' };
+  });
+  const noticeRow = sheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
+  noticeRow.getCell(1).font = { italic: true, size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
+  const methodRow = sheet.addRow([
     `Cut-Length Method: ${methodLabel}`,
     `Mandrel Rule: ${input.mandrelRuleLabel}`,
     `Cut-Length Unit: ${prefs.bbsCutLengthUnit} (step ${prefs.bbsCutLengthRoundingStepMm} mm)`,
     `Stock Length: ${(prefs.stockBarLengthMm / 1000).toFixed(2)} m`,
   ]);
+  methodRow.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
+  });
   sheet.addRow([]);
 
-  sheet.addRow([
+  const headerRow = sheet.addRow([
     'Bar Mark',
+    'Shape',
+    '',
     'Dia (mm)',
     'Bars / Member',
     'Members',
@@ -74,16 +296,23 @@ export async function generateBbsWorkbookBuffer(
     'Total Mass (kg)',
     'Shape / Dimensions',
   ]);
+  // The glyph sits in its own narrow column (2); column 3 carries the name.
+  headerRow.getCell(2).value = 'Sketch';
+  styleHeaderRow(headerRow, [10, 9, 24, 9, 13, 9, 10, 15, 14, 15, 14, 34]);
+  sheet.views = [{ state: 'frozen', ySplit: headerRow.number }];
 
   let grandTotalMassKg = 0;
-  for (const row of input.rows) {
+  input.rows.forEach((row, index) => {
     const totalBars = row.countPerMember * row.memberCount;
     const totalLengthM = (totalBars * row.cutLengthMm) / 1000;
     const totalMassKg = totalLengthM * row.unitMassKgPerM;
     grandTotalMassKg += totalMassKg;
 
-    sheet.addRow([
+    const { legs, bends } = shapeGlyphFor(row);
+    const dataRow = sheet.addRow([
       row.barMark,
+      '',
+      row.shapeDescription,
       row.diameterMm,
       row.countPerMember,
       row.memberCount,
@@ -94,16 +323,34 @@ export async function generateBbsWorkbookBuffer(
       Number(totalMassKg.toFixed(2)),
       row.shapeDescription,
     ]);
-  }
+    dataRow.height = 22;
+    const alignments: readonly ('left' | 'center' | 'right')[] = [
+      'left', 'center', 'left', 'center', 'center', 'center', 'center', 'right', 'right', 'right', 'right', 'left',
+    ];
+    dataRow.eachCell({ includeEmpty: true }, (cell, col) => {
+      styleBodyCell(cell, index, alignments[col - 1] ?? 'left');
+    });
+    const imageId = workbook.addImage({ buffer: // exceljs .d.ts pins a legacy non-generic Buffer type; never-cast bridges the two.
+      Buffer.from(shapeGlyphPng(legs, bends)) as unknown as never, extension: 'png' });
+    sheet.addImage(imageId, {
+      tl: { col: 1.15, row: dataRow.number - 1 + 0.15 },
+      ext: { width: 46, height: 26 },
+    });
+  });
 
   const massSummary = summarizeMassKg(grandTotalMassKg);
   sheet.addRow([]);
-  sheet.addRow(['Total Steel Mass (kg)', Number(massSummary.kg.toFixed(2))]);
-  if (prefs.showWeightInQuintals) {
-    sheet.addRow(['Total Steel Mass (Quintal, 100 kg)', Number(massSummary.quintals.toFixed(3))]);
-  }
-  if (prefs.showWeightInTons) {
-    sheet.addRow(['Total Steel Mass (Metric Ton, 1000 kg)', Number(massSummary.tons.toFixed(3))]);
+  const totals: readonly (readonly [string, number])[] = [
+    ['Total Steel Mass (kg)', massSummary.kg],
+    ...(prefs.showWeightInQuintals ? ([['Total Steel Mass (Quintal, 100 kg)', massSummary.quintals]] as const) : []),
+    ...(prefs.showWeightInTons ? ([['Total Steel Mass (Metric Ton, 1000 kg)', massSummary.tons]] as const) : []),
+  ];
+  for (const [label, value] of totals) {
+    const totalRow = sheet.addRow([label, '', '', '', '', '', '', '', '', '', Number(value.toFixed(3))]);
+    totalRow.eachCell({ includeEmpty: true }, (cell) => {
+      cell.style = { ...totalsStyle };
+    });
+    totalRow.getCell(11).numFmt = '0.000';
   }
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();
@@ -121,6 +368,12 @@ export async function generateBbsWorkbookBuffer(
 export interface DeliverableScheduleRow {
   readonly barMark: string;
   readonly shapeDescription: string;
+  /** BS 8666 shape code ('00' / '21' / '11') when the payload carries it. */
+  readonly shapeCode?: string;
+  /** Outer leg lengths (`mm`) — drives the schedule shape sketch. */
+  readonly outerLegLengthsMm?: readonly number[];
+  /** Interior bend angles (`deg`) — drives the schedule shape sketch. */
+  readonly bendAnglesDeg?: readonly number[];
   readonly barDiameterMm: number;
   readonly steelGradeId: string;
   readonly quantity: number;
@@ -200,16 +453,28 @@ export async function generateDeliverablesWorkbookBuffer(
   const scheduleSheet = workbook.addWorksheet('Reinforcement Schedule', {
     pageSetup: { paperSize: 9, orientation: 'landscape' },
   });
-  scheduleSheet.addRow([
+  const s1Title = scheduleSheet.addRow([`Axumatic — Reinforcement Schedule`, '', '', '']);
+  s1Title.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 14, color: { argb: BRAND.ink }, name: 'Calibri' };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.paper } };
+    cell.border = { bottom: { style: 'medium', color: { argb: BRAND.accent } } };
+  });
+  const s1Meta = scheduleSheet.addRow([
     `Project: ${provenance.projectName}`,
     `Element: ${provenance.elementMark}`,
     `Object Revision: ${provenance.sourceObjectRevision}`,
   ]);
-  scheduleSheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
-  scheduleSheet.addRow([`Review Status: ${provenance.reviewStatus}`]);
+  s1Meta.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 10, color: { argb: BRAND.muted }, name: 'Calibri' };
+  });
+  const s1Notice = scheduleSheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
+  s1Notice.getCell(1).font = { italic: true, size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
+  const s1Status = scheduleSheet.addRow([`Review Status: ${provenance.reviewStatus}`]);
+  s1Status.getCell(1).font = { size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
   scheduleSheet.addRow([]);
-  scheduleSheet.addRow([
+  const s1Header = scheduleSheet.addRow([
     'Bar Mark',
+    'Sketch',
     'Shape',
     'Dia (mm)',
     'Steel Grade',
@@ -221,10 +486,14 @@ export async function generateDeliverablesWorkbookBuffer(
     'Total Mass (Quintal)',
     'Total Mass (Ton)',
   ]);
-  for (const row of input.scheduleRows) {
+  styleHeaderRow(s1Header, [10, 9, 30, 9, 12, 9, 17, 20, 14, 13, 15, 13]);
+  scheduleSheet.views = [{ state: 'frozen', ySplit: s1Header.number }];
+  input.scheduleRows.forEach((row, index) => {
     const mass = summarizeMassKg(row.totalMassKg);
-    scheduleSheet.addRow([
+    const { legs, bends } = shapeGlyphFor(row);
+    const dataRow = scheduleSheet.addRow([
       row.barMark,
+      '',
       row.shapeDescription,
       row.barDiameterMm,
       row.steelGradeId,
@@ -236,13 +505,27 @@ export async function generateDeliverablesWorkbookBuffer(
       Number(mass.quintals.toFixed(3)),
       Number(mass.tons.toFixed(4)),
     ]);
-  }
+    dataRow.height = 22;
+    const alignments: readonly ('left' | 'center' | 'right')[] = [
+      'left', 'center', 'left', 'center', 'left', 'center', 'right', 'right', 'right', 'right', 'right', 'right',
+    ];
+    dataRow.eachCell({ includeEmpty: true }, (cell, col) => {
+      styleBodyCell(cell, index, alignments[col - 1] ?? 'left');
+    });
+    const imageId = workbook.addImage({ buffer: // exceljs .d.ts pins a legacy non-generic Buffer type; never-cast bridges the two.
+      Buffer.from(shapeGlyphPng(legs, bends)) as unknown as never, extension: 'png' });
+    scheduleSheet.addImage(imageId, {
+      tl: { col: 1.15, row: dataRow.number - 1 + 0.15 },
+      ext: { width: 46, height: 26 },
+    });
+  });
   const totalMassKg = summarizeMassKg(
     input.scheduleRows.reduce((sum, row) => sum + row.totalMassKg, 0),
   );
   scheduleSheet.addRow([]);
-  scheduleSheet.addRow([
+  const s1Totals = scheduleSheet.addRow([
     'TOTALS',
+    '',
     '',
     '',
     '',
@@ -254,21 +537,37 @@ export async function generateDeliverablesWorkbookBuffer(
     Number(totalMassKg.quintals.toFixed(3)),
     Number(totalMassKg.tons.toFixed(4)),
   ]);
+  s1Totals.eachCell({ includeEmpty: true }, (cell) => {
+    cell.style = { ...totalsStyle };
+  });
 
   // --- Sheet 2: Bar bending schedule ---
   const bbsSheet = workbook.addWorksheet('Bar Bending Schedule', {
     pageSetup: { paperSize: 9, orientation: 'landscape' },
   });
-  bbsSheet.addRow([
+  const s2Title = bbsSheet.addRow([`Axumatic — Bar Bending Schedule`, '', '', '']);
+  s2Title.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 14, color: { argb: BRAND.ink }, name: 'Calibri' };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.paper } };
+    cell.border = { bottom: { style: 'medium', color: { argb: BRAND.accent } } };
+  });
+  const s2Meta = bbsSheet.addRow([
     `Project: ${provenance.projectName}`,
     `Element: ${provenance.elementMark}`,
     `Object Revision: ${provenance.sourceObjectRevision}`,
   ]);
-  bbsSheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
-  bbsSheet.addRow([`Cut-Length Method: ${input.cutLengthMethodLabel}`]);
+  s2Meta.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 10, color: { argb: BRAND.muted }, name: 'Calibri' };
+  });
+  const s2Notice = bbsSheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
+  s2Notice.getCell(1).font = { italic: true, size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
+  const s2Method = bbsSheet.addRow([`Cut-Length Method: ${input.cutLengthMethodLabel}`]);
+  s2Method.getCell(1).font = { size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
   bbsSheet.addRow([]);
-  bbsSheet.addRow([
+  const s2Header = bbsSheet.addRow([
     'Bar Mark',
+    'Sketch',
+    'Shape',
     'Dia (mm)',
     'Steel Grade',
     'Quantity',
@@ -282,12 +581,16 @@ export async function generateDeliverablesWorkbookBuffer(
     `Cut Length (${prefs.bbsCutLengthUnit}, rounded to ${step} mm)`,
     'Total Length (m)',
     'Total Mass (kg)',
-    'Shape',
   ]);
-  for (const row of input.bbsRows) {
+  styleHeaderRow(s2Header, [10, 9, 30, 9, 12, 9, 18, 11, 15, 15, 14, 17, 17, 20, 14, 13]);
+  bbsSheet.views = [{ state: 'frozen', ySplit: s2Header.number }];
+  input.bbsRows.forEach((row, index) => {
     const breakdown = row.cutLengthBreakdownMm;
-    bbsSheet.addRow([
+    const { legs, bends } = shapeGlyphFor(row);
+    const dataRow = bbsSheet.addRow([
       row.barMark,
+      '',
+      row.shapeDescription,
       row.barDiameterMm,
       row.steelGradeId,
       row.quantity,
@@ -303,14 +606,30 @@ export async function generateDeliverablesWorkbookBuffer(
       Number(fromCanonicalMm(roundToStep(row.cutLengthMm, step), prefs.bbsCutLengthUnit).toFixed(3)),
       Number((row.totalLengthMm / 1000).toFixed(3)),
       Number(row.totalMassKg.toFixed(2)),
-      row.shapeDescription,
     ]);
-  }
+    dataRow.height = 22;
+    const alignments: readonly ('left' | 'center' | 'right')[] = [
+      'left', 'center', 'left', 'center', 'left', 'center', 'left', 'center', 'center', 'right', 'right', 'right', 'right', 'right', 'right', 'right',
+    ];
+    dataRow.eachCell({ includeEmpty: true }, (cell, col) => {
+      styleBodyCell(cell, index, alignments[col - 1] ?? 'left');
+    });
+    const imageId = workbook.addImage({ buffer: // exceljs .d.ts pins a legacy non-generic Buffer type; never-cast bridges the two.
+      Buffer.from(shapeGlyphPng(legs, bends)) as unknown as never, extension: 'png' });
+    bbsSheet.addImage(imageId, {
+      tl: { col: 1.15, row: dataRow.number - 1 + 0.15 },
+      ext: { width: 46, height: 26 },
+    });
+  });
 
   // --- Sheet 3: Notes & provenance ---
   const notesSheet = workbook.addWorksheet('Notes & Provenance');
-  notesSheet.addRow(['Axumatic Export — Notes & Provenance']);
-  notesSheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
+  const nTitle = notesSheet.addRow(['Axumatic Export — Notes & Provenance']);
+  nTitle.getCell(1).font = { bold: true, size: 14, color: { argb: BRAND.ink }, name: 'Calibri' };
+  nTitle.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.paper } };
+  nTitle.getCell(1).border = { bottom: { style: 'medium', color: { argb: BRAND.accent } } };
+  const nNotice = notesSheet.addRow([EXCEL_ENGINEERING_LIMITATION_NOTICE]);
+  nNotice.getCell(1).font = { italic: true, size: 9, color: { argb: BRAND.muted }, name: 'Calibri' };
   notesSheet.addRow([]);
   notesSheet.addRow(['Review Status', provenance.reviewStatus]);
   notesSheet.addRow(['Project', provenance.projectName]);
