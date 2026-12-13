@@ -16,9 +16,12 @@ import {
   createDeliverableExportRecord,
   isExportOutdated,
   prepareFootingDxfExport,
+  prepareFootingPdfExport,
   type DeliverableExportRecord,
   type PreparedDxfExport,
+  type PreparedPdfExport,
 } from './deliverables.ts';
+import type { DeliverableBbsRow } from '@axumatic/exchange-pdf';
 import {
   UNIT_AND_DRAFTING_PRESETS,
   validateUnitAndDraftingPreferences,
@@ -385,6 +388,52 @@ export class DesktopProjectSessionController {
     });
   }
 
+  /**
+   * Composes the PDF deliverable (drawing sheet + schedules) for a generated footing:
+   * FILE-005 revision-stamped file name and provenance-stamped title block.
+   */
+  async prepareFootingPdfExport(objectId: string): Promise<PreparedPdfExport> {
+    const repo = this.#activeRepository;
+    if (!repo) {
+      throw new Error('Open or create a project before exporting deliverables.');
+    }
+    const project = repo.ensureProjectHydrated();
+    const element = this.modeling.getElement(objectId);
+    if (!element) {
+      throw new Error('Unknown structural object.');
+    }
+    const workspace = this.modeling.getWorkspace(objectId);
+    const drawingPayload = workspace?.payloads['drawing-2d'] ?? null;
+    const slot = repo
+      .listArtifactSlotsForObject(objectId as never)
+      .find((entry) => entry.kind === 'drawing-2d');
+    const revision = slot?.currentRevisionId
+      ? repo
+          .listArtifactRevisions(slot.artifactId as never)
+          .find((entry) => entry.revisionId === slot.currentRevisionId)
+      : undefined;
+    if (!drawingPayload || !revision) {
+      throw new Error('Generate artifacts before exporting the drawing.');
+    }
+    const schedulePayload = workspace?.payloads['bar-bending-schedule'] as
+      | { rows?: unknown }
+      | undefined;
+    const scheduleRows = schedulePayload?.rows;
+    if (!Array.isArray(scheduleRows)) {
+      throw new Error('Generate artifacts before exporting the schedules.');
+    }
+    return prepareFootingPdfExport({
+      projectName: project.name,
+      elementMark: element.humanMark,
+      elementInputFingerprint: element.inputFingerprint,
+      bbsCutLengthMethod: project.preferences.bbsCutLengthMethod,
+      drawingPayload,
+      drawingProvenance: revision.provenance,
+      preferences: project.preferences,
+      scheduleRows: scheduleRows as readonly DeliverableBbsRow[],
+    });
+  }
+
   /** Lifecycle records of deliverable files exported from this project (FILE-005). */
   listDeliverableExports(): readonly DeliverableExportRecord[] {
     const repo = this.#activeRepository;
@@ -418,11 +467,13 @@ export class DesktopProjectSessionController {
 
   /** Builds the lifecycle record for a prepared export once its file path is known. */
   newDeliverableExportRecord(
-    prepared: PreparedDxfExport,
+    prepared: PreparedDxfExport | PreparedPdfExport,
     objectId: string,
     filePath: string,
+    kind: 'dxf' | 'pdf',
   ): DeliverableExportRecord {
     return createDeliverableExportRecord({
+      kind,
       fileName: prepared.fileName,
       filePath,
       provenance: prepared.provenance,

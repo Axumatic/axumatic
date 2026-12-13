@@ -16,7 +16,12 @@ import {
   type DeliverableExportProvenance,
   type FootingDrawing2DPayloadV1,
 } from '@axumatic/exchange-dxf';
-import type { LengthUnit } from '@axumatic/engineering-units';
+import {
+  defaultDeliverablePdfFileName,
+  generateFootingDeliverablePdfBytes,
+  type DeliverableBbsRow,
+} from '@axumatic/exchange-pdf';
+import type { LengthUnit, UnitAndDraftingPreferences } from '@axumatic/engineering-units';
 
 /** Review status stamped into exported deliverables (non-certification wording). */
 export const REVIEW_STATUS_DRAFT = 'Draft for engineering review';
@@ -24,7 +29,7 @@ export const REVIEW_STATUS_DRAFT = 'Draft for engineering review';
 /** Lifecycle record of an exported deliverable file (FILE-005: revision-stamped, never silently reissued). */
 export type DeliverableExportRecord = {
   readonly id: string;
-  readonly kind: 'dxf';
+  readonly kind: 'dxf' | 'pdf';
   readonly fileName: string;
   readonly filePath: string;
   readonly elementObjectId: string;
@@ -69,6 +74,24 @@ export type PreparedDxfExport = {
   readonly provenance: DeliverableExportProvenance;
 };
 
+export type PdfExportSource = {
+  readonly projectName: string;
+  readonly elementMark: string;
+  readonly elementInputFingerprint: string;
+  readonly bbsCutLengthMethod: string;
+  readonly drawingPayload: unknown;
+  readonly drawingProvenance: DxfExportDrawingProvenance;
+  readonly preferences: UnitAndDraftingPreferences;
+  /** Schedule/BBS rows as emitted by the element module (full BBS row shape). */
+  readonly scheduleRows: readonly DeliverableBbsRow[];
+};
+
+export type PreparedPdfExport = {
+  readonly fileName: string;
+  readonly pdfBytes: Uint8Array;
+  readonly provenance: DeliverableExportProvenance;
+};
+
 const BBS_METHOD_LABELS: Readonly<Record<string, string>> = Object.freeze({
   'mandrel-centerline-arc': 'ISO 3766 Method B — Exact Centerline Arc',
   'bend-deduction-2d': 'Detailing Convention — 2Ø Deduction (90°)',
@@ -107,6 +130,7 @@ export function isExportOutdated(
 
 /** Builds the lifecycle record for a prepared export once its file path is known. */
 export function createDeliverableExportRecord(args: {
+  readonly kind: 'dxf' | 'pdf';
   readonly fileName: string;
   readonly filePath: string;
   readonly provenance: DeliverableExportProvenance;
@@ -114,7 +138,7 @@ export function createDeliverableExportRecord(args: {
 }): DeliverableExportRecord {
   return Object.freeze({
     id: randomUUID(),
-    kind: 'dxf',
+    kind: args.kind,
     fileName: args.fileName,
     filePath: args.filePath,
     elementObjectId: args.elementObjectId,
@@ -122,6 +146,25 @@ export function createDeliverableExportRecord(args: {
     sourceObjectRevision: args.provenance.sourceObjectRevision,
     inputFingerprint: args.provenance.inputFingerprint,
     exportedAtIso: new Date().toISOString(),
+  });
+}
+
+/** Composes the deliverable provenance shared by every export format (title blocks, records). */
+export function composeDeliverableProvenance(source: {
+  readonly projectName: string;
+  readonly elementMark: string;
+  readonly bbsCutLengthMethod: string;
+  readonly drawingProvenance: DxfExportDrawingProvenance;
+}): DeliverableExportProvenance {
+  return Object.freeze({
+    projectName: source.projectName,
+    elementMark: source.elementMark,
+    sourceObjectRevision: source.drawingProvenance.sourceObjectRevision,
+    inputFingerprint: source.drawingProvenance.canonicalInputFingerprint,
+    rulePackLabel: rulePackLabel(source.drawingProvenance.rulePack),
+    engineBuild: source.drawingProvenance.engineBuild,
+    generatedAtIso: source.drawingProvenance.generatedAtIso,
+    reviewStatus: REVIEW_STATUS_DRAFT,
   });
 }
 
@@ -133,16 +176,7 @@ export function prepareFootingDxfExport(source: DxfExportSource): PreparedDxfExp
   if (!source.drawingPayload || typeof source.drawingPayload !== 'object') {
     throw new Error('Generate artifacts before exporting the drawing.');
   }
-  const provenance: DeliverableExportProvenance = Object.freeze({
-    projectName: source.projectName,
-    elementMark: source.elementMark,
-    sourceObjectRevision: source.drawingProvenance.sourceObjectRevision,
-    inputFingerprint: source.drawingProvenance.canonicalInputFingerprint,
-    rulePackLabel: rulePackLabel(source.drawingProvenance.rulePack),
-    engineBuild: source.drawingProvenance.engineBuild,
-    generatedAtIso: source.drawingProvenance.generatedAtIso,
-    reviewStatus: REVIEW_STATUS_DRAFT,
-  });
+  const provenance = composeDeliverableProvenance(source);
   const rendered = generateFootingDeliverableDxfText({
     provenance,
     dxfInsertUnits: source.dxfInsertUnits,
@@ -153,6 +187,33 @@ export function prepareFootingDxfExport(source: DxfExportSource): PreparedDxfExp
     fileName: defaultDeliverableDxfFileName(provenance),
     dxfText: rendered.dxfText,
     auditFindings: rendered.auditFindings,
+    provenance,
+  });
+}
+
+/**
+ * Composes the PDF deliverable (drawing sheet + reinforcement/BBS schedules):
+ * FILE-005 revision-stamped file name and provenance-stamped title block.
+ */
+export async function prepareFootingPdfExport(source: PdfExportSource): Promise<PreparedPdfExport> {
+  if (!source.drawingPayload || typeof source.drawingPayload !== 'object') {
+    throw new Error('Generate artifacts before exporting the drawing.');
+  }
+  const provenance = composeDeliverableProvenance(source);
+  const pdfBytes = await generateFootingDeliverablePdfBytes({
+    provenance,
+    preferences: source.preferences,
+    drawing: source.drawingPayload as FootingDrawing2DPayloadV1,
+    bbsMethodLabel: bbsMethodLabel(source.bbsCutLengthMethod),
+    scheduleRows: source.scheduleRows,
+    bbsRows: source.scheduleRows,
+    roundingNotes: [
+      `Cut lengths exact to 0.001 mm; presentation rounding step ${source.preferences.bbsCutLengthRoundingStepMm} mm per BBS preference.`,
+    ],
+  });
+  return Object.freeze({
+    fileName: defaultDeliverablePdfFileName(provenance),
+    pdfBytes,
     provenance,
   });
 }

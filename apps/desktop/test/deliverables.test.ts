@@ -84,6 +84,7 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
 
   it('marks an export outdated exactly when the element inputs changed again (FILE-005)', () => {
     const record = createDeliverableExportRecord({
+      kind: 'dxf',
       fileName: 'F1-plan-rev1.dxf',
       filePath: '/tmp/F1-plan-rev1.dxf',
       elementObjectId: '00000000-0000-4000-8000-000000000000',
@@ -187,6 +188,7 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
         prepared,
         element.objectId,
         join(dir, prepared.fileName),
+        'dxf',
       );
       session.registerDeliverableExport(record);
 
@@ -220,6 +222,62 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
         session.listDeliverableExports()[0]!.inputFingerprint,
         prepared2.provenance.inputFingerprint,
       );
+    } finally {
+      session.closeActiveProject();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('composes the PDF deliverable with FILE-005 name, full provenance and tracked lifecycle', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const element = session.modeling.createFooting(
+        structuredClone(VALID_FOOTING_INPUT) as Record<string, any>,
+      );
+      const outcome = await session.modeling.generate(element.objectId);
+      assert.equal(outcome.status, 'completed', outcome.errorMessage ?? '');
+
+      const prepared = await session.prepareFootingPdfExport(element.objectId);
+      assert.equal(prepared.fileName, 'F1-plan-rev1.pdf');
+      assert.equal(String.fromCharCode(...prepared.pdfBytes.subarray(0, 5)), '%PDF-');
+      assert.equal(prepared.provenance.elementMark, 'F1');
+      assert.equal(prepared.provenance.sourceObjectRevision, 1);
+      assert.equal(prepared.provenance.reviewStatus, REVIEW_STATUS_DRAFT);
+      assert.match(prepared.provenance.rulePackLabel, /@\d+\.\d+\.\d+$/);
+
+      const record = session.newDeliverableExportRecord(
+        prepared,
+        element.objectId,
+        join(dir, prepared.fileName),
+        'pdf',
+      );
+      assert.equal(record.kind, 'pdf');
+      session.registerDeliverableExport(record);
+
+      // DXF and PDF records coexist in one lifecycle list.
+      const preparedDxf = session.prepareFootingDxfExport(element.objectId);
+      const dxfRecord = session.newDeliverableExportRecord(
+        preparedDxf,
+        element.objectId,
+        join(dir, preparedDxf.fileName),
+        'dxf',
+      );
+      session.registerDeliverableExport(dxfRecord);
+
+      let records = session.listDeliverableExports();
+      assert.equal(records.length, 2);
+      assert.deepEqual(
+        records.map((entry) => entry.kind).sort(),
+        ['dxf', 'pdf'],
+      );
+      assert.ok(records.every((entry) => !session.isDeliverableExportOutdated(entry)));
+
+      // Inputs change: both exports are outdated exactly like any deliverable (FILE-005).
+      const edited = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      edited['planLengthMm'] = 2600;
+      session.modeling.updateElementInput(element.objectId, edited);
+      records = session.listDeliverableExports();
+      assert.ok(records.every((entry) => session.isDeliverableExportOutdated(entry)), 'outdated after edit');
     } finally {
       session.closeActiveProject();
       await rm(dir, { recursive: true, force: true });

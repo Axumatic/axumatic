@@ -28,6 +28,9 @@ importers:
       '@axumatic/exchange-dxf':
         specifier: workspace:*
         version: link:../../packages/exchange/dxf
+      '@axumatic/exchange-pdf':
+        specifier: workspace:*
+        version: link:../../packages/exchange/pdf
       '@axumatic/graphic-language':
         specifier: workspace:*
         version: link:../../packages/visualization/graphic-language
