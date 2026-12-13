@@ -253,7 +253,8 @@ describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedule
     assert.match(textLayer, /BARBENDINGSCHEDULE/);
     assert.match(textLayer, /LEGEND/);
     assert.match(textLayer, /2300\.0/);
-    assert.match(textLayer, /1:(50|25|20|10|100)/);
+    assert.match(textLayer, /TOTALLLENGTH|TOTALL/);
+    assert.match(textLayer, /1:(50|25|20|15|10|100)/);
 
     // 2. Independent pdf-lib verification: 2 pages, A3 landscape, full notice in metadata.
     const parsedDoc = await PDFDocument.load(pdfBytes);

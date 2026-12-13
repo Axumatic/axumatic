@@ -695,6 +695,44 @@ describe('@axumatic/module-isolated-footing (Form Workflow: optional configurati
     assert.equal((plainDrawing['sections'] as Record<string, any>[])[0]['dowels'], undefined);
   });
 
+  it('carries shape sketch data (code, outer legs, bends) on every schedule row', async () => {
+    const raw = structuredClone(VALID_INPUT) as Record<string, any>;
+    raw['reinforcement'] = {
+      coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50,
+      bottomMatLowerDirection: 'alongLength',
+      bottomMat: {
+        alongLength: { barDiameterMm: 16, spacingMm: 150, hookHeightMm: 250, barShape: 'u-bar' },
+        alongWidth: { barDiameterMm: 12, spacingMm: 150, hookHeightMm: 200, barShape: 'l-bar' },
+      },
+    };
+    const generated = await ISOLATED_FOOTING_MODULE.generateArtifacts(normalizedOf(raw), makeContext());
+    assert.equal(generated.validation.status, 'valid');
+
+    const schedule = payloadOfKind(generated.artifacts, 'reinforcement-schedule');
+    // Rows may sit at the payload root or inside a `schedule` block.
+    let rows = (schedule['rows'] ?? schedule['schedule']?.['rows']) as Record<string, any>[] | undefined;
+    if (!rows) {
+      for (const value of Object.values(schedule)) {
+        if (value && typeof value === 'object' && Array.isArray((value as any).rows)) rows = (value as any).rows;
+      }
+    }
+    assert.ok(rows && rows.length >= 2, `schedule rows present (payload keys: ${Object.keys(schedule).join(', ')})`);
+    const uRow = rows!.find((r) => r['shapeCode'] === '21')!;
+    const lRow = rows!.find((r) => r['shapeCode'] === '11')!;
+    assert.ok(uRow, 'U-bar row carries its BS 8666 shape code');
+    assert.ok(lRow, 'L-bar row carries its BS 8666 shape code');
+    // Sketch contract: outer legs in bar order [hook, main, hook] / [hook, main];
+    // bend angles: two per U-bar, one per L-bar. Consumers derive the sketch
+    // from legs + bends (main leg = longest).
+    const uLegs = uRow['outerLegLengthsMm'] as number[];
+    const lLegs = lRow['outerLegLengthsMm'] as number[];
+    assert.ok(Array.isArray(uLegs) && uLegs.length === 3, `U-bar outer legs present (row keys: ${Object.keys(uRow).join(', ')})`);
+    assert.ok(Array.isArray(lLegs) && lLegs.length === 2, 'L-bar outer legs present');
+    assert.equal(Math.max(...uLegs), uLegs[1], 'U-bar main leg between the hooks');
+    assert.equal((uRow['bendAnglesDeg'] as number[]).length, 2);
+    assert.equal((lRow['bendAnglesDeg'] as number[]).length, 1);
+  });
+
   it('labels the plan with the grid reference and validates starter bars against cover and bounds (§8)', async () => {
     const raw = structuredClone(VALID_INPUT) as Record<string, any>;
     raw['gridReference'] = 'A/1';

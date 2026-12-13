@@ -2240,7 +2240,9 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
             <line x1="95" y1="85" x2="135" y2="125" stroke={palette.soilLine} strokeWidth="3" />
           </pattern>
         </defs>
-        {view.primitives.map((primitive, index) => {
+        {view.primitives
+          .filter((primitive) => primitive.kind !== 'callout')
+          .map((primitive, index) => {
           const key = `${index}`;
           const style = layers[primitive.layer];
           const dash = style.dashPx ? style.dashPx.join(' ') : undefined;
@@ -2288,8 +2290,47 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
               />
             );
           }
-          if (primitive.kind === 'callout') {
-            // Chip + leader + junction dot (the callout form of the language).
+          return (
+            <text
+              key={key}
+              className="sheet-annotation"
+              x={primitive.positionMm[0]}
+              y={-primitive.positionMm[1] - primitive.heightMm * 0.25}
+              fontSize={primitive.heightMm}
+              textAnchor={primitive.textAnchor ?? 'start'}
+              fontWeight={primitive.bold ? 700 : 400}
+              fill={sheetToneColor(palette, primitive.tone ?? 'ink')}
+              transform={
+                primitive.rotationDeg
+                  ? `rotate(${-primitive.rotationDeg} ${primitive.positionMm[0]} ${-primitive.positionMm[1] - primitive.heightMm * 0.25})`
+                  : undefined
+              }
+            >
+              {primitive.text}
+            </text>
+          );
+        })}
+        {/* Callout leaders + junction dots first … */}
+        {view.primitives
+          .filter((primitive) => primitive.kind === 'callout')
+          .map((primitive, index) => (
+            <g key={`cl-${index}`}>
+              <line
+                x1={primitive.chipAt[0]}
+                y1={-primitive.chipAt[1]}
+                x2={primitive.targetMm[0]}
+                y2={-primitive.targetMm[1]}
+                stroke={palette.ink}
+                strokeWidth={GL_CHIP.strokeWidthPx}
+                vectorEffect="non-scaling-stroke"
+              />
+              <circle cx={primitive.targetMm[0]} cy={-primitive.targetMm[1]} r={GL_CHIP.dotRadiusMm} fill={palette.ink} />
+            </g>
+          ))}
+        {/* … then the opaque chips, so every chip covers the lines it crosses. */}
+        {view.primitives
+          .filter((primitive) => primitive.kind === 'callout')
+          .map((primitive, index) => {
             const textH = primitive.heightMm * GL_CHIP.textHeightRatio;
             const w = primitive.label.length * textH * 0.68 + 2 * GL_CHIP.padXMm;
             const h = primitive.heightMm + 2 * GL_CHIP.padYMm;
@@ -2300,17 +2341,7 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
             const chipInk = isPill ? palette.accent : palette.chipText;
             const chipEdge = isPill ? palette.accent : palette.chipStroke;
             return (
-              <g key={key}>
-                <line
-                  x1={primitive.chipAt[0]}
-                  y1={-primitive.chipAt[1]}
-                  x2={primitive.targetMm[0]}
-                  y2={-primitive.targetMm[1]}
-                  stroke={palette.ink}
-                  strokeWidth={GL_CHIP.strokeWidthPx}
-                  vectorEffect="non-scaling-stroke"
-                />
-                <circle cx={primitive.targetMm[0]} cy={-primitive.targetMm[1]} r={GL_CHIP.dotRadiusMm} fill={palette.ink} />
+              <g key={`cc-${index}`}>
                 <rect
                   x={primitive.chipAt[0] - w / 2}
                   y={-primitive.chipAt[1] - h / 2}
@@ -2334,27 +2365,7 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
                 </text>
               </g>
             );
-          }
-          return (
-            <text
-              key={key}
-              className="sheet-annotation"
-              x={primitive.positionMm[0]}
-              y={-primitive.positionMm[1] - primitive.heightMm * 0.25}
-              fontSize={primitive.heightMm}
-              textAnchor={primitive.textAnchor ?? 'start'}
-              fontWeight={primitive.bold ? 700 : 400}
-              fill={sheetToneColor(palette, primitive.tone ?? 'ink')}
-              transform={
-                primitive.rotationDeg
-                  ? `rotate(${-primitive.rotationDeg} ${primitive.positionMm[0]} ${-primitive.positionMm[1] - primitive.heightMm * 0.25})`
-                  : undefined
-              }
-            >
-              {primitive.text}
-            </text>
-          );
-        })}
+          })}
       </svg>
       <Viewport2DControls nav={nav} />
       </div>
@@ -2391,6 +2402,49 @@ function Footing3DView({ scene, theme }: { scene: unknown; theme: string }) {
   );
 }
 
+/**
+ * Small BS 8666-style shape sketch for a scheduled bar (shape codes 00/21/11),
+ * drawn from its outer legs + bend angles so the diagram always matches the
+ * scheduled geometry. Straight = 00, one bend = L (11), two bends = U (21).
+ */
+function ShapeGlyph({ row }: { row: Record<string, unknown> }) {
+  const legs = (row['outerLegLengthsMm'] as number[] | undefined) ?? [];
+  const bends = (row['bendAnglesDeg'] as number[] | undefined) ?? [];
+  const shapeCode = String(row['shapeCode'] ?? '');
+  const bendCount = bends.length || (shapeCode === '21' ? 2 : shapeCode === '11' ? 1 : 0);
+  const sorted = [...legs].sort((a, b) => b - a);
+  const main = sorted[0] ?? 1;
+  const hook = sorted[1] ?? 0;
+  const hookRatio = main > 0 ? Math.min(Math.max(hook / main, 0.12), 0.4) : 0;
+  let points: string;
+  if (bendCount >= 2 && hookRatio > 0) {
+    points = `0,0 0,${hookRatio} 1,${hookRatio} 1,0`;
+  } else if (bendCount === 1 && hookRatio > 0) {
+    points = `0,0 1,0 1,${hookRatio}`;
+  } else {
+    points = `0,0 1,0`;
+  }
+  return (
+    <svg
+      width="26"
+      height="16"
+      viewBox="-0.08 -0.12 1.16 0.62"
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden="true"
+      style={{ verticalAlign: 'middle', marginRight: 6 }}
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="0.055"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function ScheduleTable({
   rows,
   withBreakdown,
@@ -2419,7 +2473,10 @@ function ScheduleTable({
           {rows.map((row) => (
             <tr key={String(row['barMark'])}>
               <td className="mono">{String(row['barMark'])}</td>
-              <td>{String(row['shapeDescription'])}</td>
+              <td>
+                <ShapeGlyph row={row} />
+                {String(row['shapeDescription'])}
+              </td>
               <td className="mono">Ø{String(row['barDiameterMm'])}</td>
               <td>{String(row['steelGradeId'])}</td>
               <td className="mono">{String(row['quantity'])}</td>

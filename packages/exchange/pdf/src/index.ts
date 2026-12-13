@@ -13,7 +13,7 @@ import { PDFDocument as PdfLibDocument } from 'pdf-lib';
 import PDFDocument from 'pdfkit';
 
 export const PDF_ENGINEERING_LIMITATION_NOTICE =
-  'Draft for engineering review — Generated from engineer-approved inputs. Axumatic does not perform structural analysis or certify structural adequacy.';
+  'Draft for engineering review — Model-generated structural drawing for coordination and construction use. Axumatic does not perform structural analysis or certify structural adequacy.';
 
 /** Landscape ISO A-series dimensions in PostScript points (`1 pt = 1/72 in`, `1 mm = 72 / 25.4 pt`). */
 export const ISO_LANDSCAPE_SHEET_MM: Readonly<
@@ -257,6 +257,12 @@ export interface FootingDrawing2DPayloadV1 {
 export interface DeliverableScheduleRow {
   readonly barMark: string;
   readonly shapeDescription: string;
+  /** BS 8666 shape code ('00' straight, '21' U, '11' L) when the payload carries it. */
+  readonly shapeCode?: string;
+  /** Outer leg lengths (`mm`) — drives the schedule shape glyph. */
+  readonly outerLegLengthsMm?: readonly number[];
+  /** Interior bend angles (`deg`) — drives the schedule shape glyph. */
+  readonly bendAnglesDeg?: readonly number[];
   readonly barDiameterMm: number;
   readonly steelGradeId: string;
   readonly quantity: number;
@@ -291,7 +297,7 @@ export function defaultDeliverablePdfFileName(
   return `${safeMark}-plan-rev${provenance.sourceObjectRevision}.pdf`;
 }
 
-const STANDARD_SHEET_SCALES = [10, 20, 25, 50, 100] as const;
+const STANDARD_SHEET_SCALES = [10, 15, 20, 25, 50, 100] as const;
 
 /**
  * Design-cloned sheet presentation, light (print) variant. These values mirror
@@ -318,42 +324,158 @@ const SHEET = Object.freeze({
 
 type PdfDoc = InstanceType<typeof PDFDocument>;
 
+/** Shape glyph cell: a small BS 8666-style sketch alongside its name. */
+export interface ShapeGlyphCell {
+  readonly glyph: true;
+  readonly outerLegLengthsMm: readonly number[];
+  readonly bendAnglesDeg: readonly number[];
+  /** Shape name drawn to the right of the sketch. */
+  readonly text?: string;
+}
+
+export interface ScheduleColumn {
+  readonly header: string;
+  /** Optional unit line drawn under the header INSIDE the header cell. */
+  readonly unit?: string;
+  readonly width: number;
+  readonly align?: 'left' | 'center' | 'right';
+}
+
+/** Fit a single text line into `maxWpt`, ellipsising rather than ever wrapping. */
+function fitLine(doc: PdfDoc, text: string, maxWpt: number): string {
+  if (doc.widthOfString(text) <= maxWpt) return text;
+  let t = text;
+  while (t.length > 1 && doc.widthOfString(`${t}...`) > maxWpt) t = t.slice(0, -1);
+  return `${t}...`;
+}
+
+/**
+ * BS 8666-style shape sketch (shape codes 00 straight / 11 L / 21 U) drawn
+ * from the bar's own outer legs + bend angles inside the cell box.
+ */
+function drawShapeGlyph(
+  doc: PdfDoc,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  outerLegLengthsMm: readonly number[],
+  bendAnglesDeg: readonly number[],
+  color: string,
+): void {
+  const sorted = [...outerLegLengthsMm].sort((a, b) => b - a);
+  const main = sorted[0] ?? 1;
+  const hook = sorted[1] ?? 0;
+  const hookRatio = main > 0 ? Math.min(Math.max(hook / main, 0.18), 0.55) : 0;
+  const bendCount = bendAnglesDeg.length;
+  const pad = 1;
+  const gw = w - 2 * pad;
+  const gh = h - 2 * pad;
+  const px = x + pad;
+  const py = y + pad;
+  const hookPx = gh * hookRatio;
+  const midY = py + gh / 2;
+  doc.lineWidth(1).strokeColor(color);
+  if (bendCount >= 2 && hookPx > 0) {
+    doc
+      .moveTo(px, midY - hookPx / 2)
+      .lineTo(px, midY + hookPx / 2)
+      .lineTo(px + gw, midY + hookPx / 2)
+      .lineTo(px + gw, midY - hookPx / 2)
+      .stroke();
+  } else if (bendCount === 1 && hookPx > 0) {
+    doc.moveTo(px, midY - hookPx / 2).lineTo(px + gw, midY - hookPx / 2).lineTo(px + gw, midY + hookPx / 2).stroke();
+  } else {
+    doc.moveTo(px, midY).lineTo(px + gw, midY).stroke();
+  }
+}
+
 function drawTable(
   doc: PdfDoc,
   startX: number,
   startY: number,
-  columns: readonly { readonly header: string; readonly width: number }[],
-  rows: readonly (readonly string[])[],
+  columns: readonly ScheduleColumn[],
+  rows: readonly (readonly (string | ShapeGlyphCell)[])[],
   options: { readonly headerHeight: number; readonly rowHeight: number },
 ): number {
   let y = startY;
-  doc.lineWidth(0.5);
+  const totalW = columns.reduce((sum, c) => sum + c.width, 0);
+  // Branded header band: ink fill, paper text, unit line inside the cell.
+  doc.rect(startX, y, totalW, options.headerHeight).fill(SHEET.ink);
   let x = startX;
   for (const column of columns) {
-    doc.rect(x, y, column.width, options.headerHeight).stroke('#111827');
-    doc.font('Helvetica-Bold').fontSize(7).text(column.header, x + 2, y + 3, {
-      width: column.width - 4,
-      ellipsis: true,
-      lineBreak: false,
-    });
+    doc.font('Helvetica-Bold').fontSize(6.5).fillColor(SHEET.paper);
+    const headerY = column.unit ? y + 2.2 : y + options.headerHeight / 2 - 2.6;
+    doc.text(fitLine(doc, column.header, column.width - 6), x + 3, headerY, { lineBreak: false });
+    if (column.unit) {
+      doc.font('Helvetica').fontSize(5.5).fillColor(SHEET.chipStroke);
+      doc.text(fitLine(doc, column.unit, column.width - 6), x + 3, y + options.headerHeight - 5.5, { lineBreak: false });
+    }
     x += column.width;
   }
   y += options.headerHeight;
-  doc.font('Helvetica').fontSize(7);
+  let rowIndex = 0;
   for (const row of rows) {
     x = startX;
-    for (let c = 0; c < columns.length; c += 1) {
-      doc.rect(x, y, columns[c]!.width, options.rowHeight).stroke('#111827');
-      doc.text(row[c] ?? '', x + 2, y + 3, {
-        width: columns[c]!.width - 4,
-        ellipsis: true,
-        lineBreak: false,
-      });
-      x += columns[c]!.width;
+    // Zebra rows on the brand paper tint; hairline chip-stroke grid.
+    if (rowIndex % 2 === 1) {
+      doc.rect(startX, y, totalW, options.rowHeight).fill('#EFEAE3');
     }
+    for (let c = 0; c < columns.length; c += 1) {
+      const cell = row[c] ?? '';
+      const column = columns[c]!;
+      if (typeof cell === 'object' && cell !== null && 'glyph' in cell) {
+        const glyphW = 26;
+        drawShapeGlyph(doc, x + 3, y + 1.5, glyphW, options.rowHeight - 3, cell.outerLegLengthsMm, cell.bendAnglesDeg, SHEET.rebarX);
+        if (cell.text) {
+          doc.font('Helvetica').fontSize(7).fillColor(SHEET.ink);
+          const text = fitLine(doc, cell.text, column.width - glyphW - 10);
+          doc.text(text, x + 6 + glyphW, y + options.rowHeight / 2 - 2.7, { lineBreak: false });
+        }
+      } else {
+        doc.font('Helvetica').fontSize(7).fillColor(SHEET.ink);
+        const text = fitLine(doc, String(cell), column.width - 6);
+        const tw = doc.widthOfString(text);
+        const tx = column.align === 'right' ? x + column.width - 3 - tw : column.align === 'center' ? x + (column.width - tw) / 2 : x + 3;
+        doc.text(text, tx, y + options.rowHeight / 2 - 2.7, { lineBreak: false });
+      }
+      x += column.width;
+    }
+    doc.lineWidth(0.4).strokeColor(SHEET.chipStroke).rect(startX, y, totalW, options.rowHeight).stroke();
     y += options.rowHeight;
+    rowIndex += 1;
+  }
+  // Outer + vertical hairlines last so the zebra fills stay clean.
+  doc.lineWidth(0.6).strokeColor(SHEET.ink);
+  doc.rect(startX, startY, totalW, y - startY).stroke();
+  x = startX;
+  for (let c = 0; c < columns.length - 1; c += 1) {
+    x += columns[c]!.width;
+    doc.moveTo(x, startY).lineTo(x, y).stroke();
   }
   return y;
+}
+
+/** Derive a shape glyph cell from schedule-row shape fields (with text fallback). */
+function shapeGlyphFor(row: {
+  readonly shapeCode?: string;
+  readonly outerLegLengthsMm?: readonly number[];
+  readonly bendAnglesDeg?: readonly number[];
+  readonly shapeDescription?: string;
+}): ShapeGlyphCell {
+  let legs = row.outerLegLengthsMm ?? [];
+  let bends = row.bendAnglesDeg ?? [];
+  if (legs.length === 0) {
+    const desc = row.shapeDescription ?? '';
+    if (row.shapeCode === '21' || /U[- ]?bar|U[- ]?hooks/i.test(desc)) {
+      legs = [150, 1000, 150];
+      bends = [90, 90];
+    } else if (row.shapeCode === '11' || /L[- ]?bar|L[- ]?leg/i.test(desc)) {
+      legs = [150, 1000];
+      bends = [90];
+    }
+  }
+  return { glyph: true, outerLegLengthsMm: legs, bendAnglesDeg: bends, text: row.shapeDescription };
 }
 
 /**
@@ -385,7 +507,7 @@ export async function generateFootingDeliverablePdfBytes(
   const viewTopMm = 18;
   const viewBottomMm = dims.heightMm - 12 - 38 - 26;
   const leftX = 14;
-  const leftW = dims.widthMm * 0.56;
+  const leftW = dims.widthMm * 0.52;
   const rightX = leftX + leftW + 10;
   const rightW = dims.widthMm - rightX - 14;
 
@@ -496,10 +618,15 @@ export async function generateFootingDeliverablePdfBytes(
     };
 
     // Chips + leaders render LAST: opaque chips cover crossing lines and dots
-    // (the sheet's chip rule). Geometry draws first, annotations flush at the end.
-    const deferredAnnotations: (() => void)[] = [];
-    const deferAnnotation = (draw: () => void): void => {
-      deferredAnnotations.push(draw);
+    // (the sheet's chip rule). Geometry draws first; leaders and junction dots
+    // flush before the chips so every chip covers the lines it crosses.
+    const deferredLeaders: (() => void)[] = [];
+    const deferredChips: (() => void)[] = [];
+    const deferLeader = (draw: () => void): void => {
+      deferredLeaders.push(draw);
+    };
+    const deferChip = (draw: () => void): void => {
+      deferredChips.push(draw);
     };
     /** Callout chip (cream label, ink text) centred at sheet-mm coordinates. */
     const drawChip = (
@@ -656,10 +783,10 @@ export async function generateFootingDeliverablePdfBytes(
       }
     };
 
-    // Blinding (construction outline, dashed) around the footing.
+    // Blinding (construction outline, continuous light line) around the footing.
     if (plan.blinding) {
       const bl = plan.blinding.outlineMm;
-      doc.dash(3, { space: 2 }).lineWidth(0.5).strokeColor(SHEET.inkMuted);
+      doc.lineWidth(0.5).strokeColor(SHEET.inkMuted);
       doc
         .moveTo(planX(bl[0]![0]), planY(bl[0]![1]))
         .lineTo(planX(bl[1]![0]), planY(bl[1]![1]))
@@ -667,7 +794,6 @@ export async function generateFootingDeliverablePdfBytes(
         .lineTo(planX(bl[3]![0]), planY(bl[3]![1]))
         .closePath()
         .stroke();
-      doc.undash();
     }
 
     // Plan concrete: aggregate speckle poche clipped to the footing outline.
@@ -699,13 +825,11 @@ export async function generateFootingDeliverablePdfBytes(
       .closePath()
       .stroke();
 
-    // Rebar runs (family colours, dashed when top) + end-on leg dots + chips.
+    // Rebar runs (family colours, continuous lines) + end-on leg dots + chips.
     const chipRowsX: number[] = [];
     const chipRowsY: number[] = [];
     for (const layerSpec of plan.matLayers) {
       const color = layerSpec.direction === 'alongLength' ? SHEET.rebarX : SHEET.rebarY;
-      const isTop = layerSpec.mat === 'top' || layerSpec.layer === 'upper';
-      if (isTop) doc.dash(2.2, { space: 2.2 });
       doc.lineWidth(layerSpec.layer === 'lower' ? 1.1 : 0.7).strokeColor(color);
       for (const positionMm of layerSpec.positionsMm) {
         if (layerSpec.direction === 'alongLength') {
@@ -722,7 +846,6 @@ export async function generateFootingDeliverablePdfBytes(
             .stroke();
         }
       }
-      if (isTop) doc.undash();
       // End-on dots (the sheet's plan symbol): U-bar legs at both run ends,
       // L-bar one leg per bar staggered, straight bars none.
       const barShape = layerSpec.barShape ?? (layerSpec.hookHeightMm > 0 ? 'u-bar' : 'straight');
@@ -755,18 +878,26 @@ export async function generateFootingDeliverablePdfBytes(
         const targetY = near - planWidthMm / 2;
         const row = chipRowsX.length;
         chipRowsX.push(row);
-        const chipYmm = planSheetY(targetY) - 5 + row * 7;
-        deferAnnotation(() => {
+        // Band above the plan: one chip row per X family, clear of the geometry.
+        const chipYmm = planSheetY(planWidthMm / 2) - 7 - row * 8.5;
+        deferLeader(() => {
           drawLeader(planSheetX(mid), chipYmm + 2.6, planSheetX(mid), planSheetY(targetY));
+        });
+        deferChip(() => {
           drawChip(planSheetX(mid), chipYmm, label);
         });
       } else {
         const targetX = near - planLengthMm / 2;
         const row = chipRowsY.length;
         chipRowsY.push(row);
-        const chipXmm = planSheetX(targetX) + 14 + row * 5;
-        deferAnnotation(() => {
-          drawLeader(chipXmm - 6, planSheetY(mid), planSheetX(targetX), planSheetY(mid));
+        // Right band at a fixed sheet offset from the plan edge — clear of the
+        // section-pill zone at the cut height.
+        const chipHalfW = (doc.widthOfString(label) / mmToPdfPoints(1) + 3.4) / 2;
+        const chipXmm = planSheetX(planLengthMm / 2) + 38 + chipHalfW + row * 6;
+        deferLeader(() => {
+          drawLeader(chipXmm - chipHalfW - 1, planSheetY(mid), planSheetX(targetX), planSheetY(mid));
+        });
+        deferChip(() => {
           drawChip(chipXmm, planSheetY(mid) - 3.5 + row * 7, label);
         });
       }
@@ -782,8 +913,10 @@ export async function generateFootingDeliverablePdfBytes(
       const chipXmm = planSheetX(-planLengthMm / 2) + 22;
       const chipYmm = planSheetY(-planWidthMm / 2) - 7;
       const starterLabel = `${starterBars.barMark} · ${starterBars.callout}`;
-      deferAnnotation(() => {
+      deferLeader(() => {
         drawLeader(chipXmm + 4, chipYmm - 2.6, planSheetX(anchor[0]), planSheetY(anchor[1]));
+      });
+      deferChip(() => {
         drawChip(chipXmm, chipYmm, starterLabel);
       });
     }
@@ -796,7 +929,9 @@ export async function generateFootingDeliverablePdfBytes(
         .lineTo(planX(pts[2]![0]), planY(pts[2]![1]))
         .lineTo(planX(pts[3]![0]), planY(pts[3]![1]))
         .closePath();
-      doc.fillAndStroke(SHEET.paper, SHEET.marker);
+      // The column carries its own bright mark tone at a heavier weight so its
+      // lines stay clearly visible against the bar grid.
+      doc.lineWidth(1.4).fillAndStroke(SHEET.paper, SHEET.marker);
     };
     if (plan.pedestal) drawSupport(plan.pedestal.outlineMm);
     drawSupport(plan.column.outlineMm);
@@ -818,7 +953,7 @@ export async function generateFootingDeliverablePdfBytes(
           .text(label, mmToPdfPoints(xmm) - 6, mmToPdfPoints(ymm) - 2.2, { width: 12, align: 'center', lineBreak: false });
       };
       if (letterRef) {
-        const axisTopYmm = planSheetY(planWidthMm / 2) - 11;
+        const axisTopYmm = planSheetY(planWidthMm / 2) - 7 - chipRowsX.length * 8.5 - 12;
         doc.dash([5, 2, 1, 2]);
         doc
           .lineWidth(0.45)
@@ -830,7 +965,7 @@ export async function generateFootingDeliverablePdfBytes(
         pushBubble(planSheetX(colX), axisTopYmm - 3.5, letterRef);
       }
       if (numberRef) {
-        const axisLeftXmm = planSheetX(-planLengthMm / 2) - 11;
+        const axisLeftXmm = planSheetX(-planLengthMm / 2 - 1750);
         doc.dash([5, 2, 1, 2]);
         doc
           .lineWidth(0.45)
@@ -850,17 +985,25 @@ export async function generateFootingDeliverablePdfBytes(
     {
       const elementLabel = `RC FOOTING ${input.provenance.elementMark}`;
       const ex = planSheetX(planLengthMm / 2) - 18;
-      const ey = planSheetY(planWidthMm / 2) - 5;
-      deferAnnotation(() => {
+      const ey = planSheetY(planWidthMm / 2) - 7;
+      deferLeader(() => {
         drawLeader(ex - 4, ey + 2.6, planSheetX(planLengthMm / 2 - 260), planSheetY(planWidthMm / 2 - 260));
+      });
+      deferChip(() => {
         drawChip(ex, ey, elementLabel);
       });
       const columnLabel = plan.pedestal ? 'COLUMN / PEDESTAL' : 'COLUMN';
-      const cx = planSheetX(0) + 26;
-      const cy = planSheetY(0) - 14;
-      deferAnnotation(() => {
-        drawLeader(cx - 4, cy + 2.6, planSheetX(0), planSheetY(0));
-        drawChip(cx + 6, cy, columnLabel);
+      const colXs = plan.column.outlineMm.map((p) => p[0]!);
+      const colRight = Math.max(...colXs);
+      const colHalfW = (doc.widthOfString(columnLabel) / mmToPdfPoints(1) + 3.4) / 2;
+      const cx = planSheetX(planLengthMm / 2) + 38 + colHalfW;
+      const cy = planSheetY(0) - 3.5 + chipRowsY.length * 7 + 11;
+      // Short direct leader to the column's nearest edge — never across the plan.
+      deferLeader(() => {
+        drawLeader(cx - colHalfW - 1, cy + 2.6, planSheetX(colRight), planSheetY(0));
+      });
+      deferChip(() => {
+        drawChip(cx, cy, columnLabel);
       });
     }
 
@@ -891,19 +1034,26 @@ export async function generateFootingDeliverablePdfBytes(
           )
           .fill(SHEET.ink);
       }
-      const stubTargetL = planSheetX(-planLengthMm / 2 - 240);
-      const stubTargetR = planSheetX(planLengthMm / 2 + 240);
-      const pillYmm = planSheetY(planWidthMm / 2) - 9;
-      deferAnnotation(() => {
-        drawLeader(planSheetX(-planLengthMm / 2 - 300), pillYmm + 2.6, stubTargetL, planSheetY(cutY));
-        drawChip(planSheetX(-planLengthMm / 2 - 300), pillYmm, 'A-A', { pill: true });
-        drawLeader(planSheetX(planLengthMm / 2 + 300), pillYmm + 2.6, stubTargetR, planSheetY(cutY));
-        drawChip(planSheetX(planLengthMm / 2 + 300), pillYmm, 'A-A', { pill: true });
+      const stubTargetL = planSheetX(-planLengthMm / 2 - 200);
+      const stubTargetR = planSheetX(planLengthMm / 2 + 200);
+      // Pills sit at the cut height, capped by short horizontal stubs — no
+      // long diagonal leaders sweeping across the sheet.
+      const pillYmm = planSheetY(cutY);
+      const pillLX = stubTargetL - 9.5;
+      const pillRX = stubTargetR + 9.5;
+      deferLeader(() => {
+        drawLeader(pillLX + 7, pillYmm, stubTargetL, planSheetY(cutY));
+        drawLeader(pillRX - 7, pillYmm, stubTargetR, planSheetY(cutY));
+      });
+      deferChip(() => {
+        drawChip(pillLX, pillYmm, 'A-A', { pill: true });
+        drawChip(pillRX, pillYmm, 'A-A', { pill: true });
       });
     }
 
     // Flush the chip layer (opaque chips cover crossing lines and dots).
-    for (const draw of deferredAnnotations) draw();
+    for (const draw of deferredLeaders) draw();
+    for (const draw of deferredChips) draw();
 
     // --- Section views (cut language: aggregate poche, family dots, leg stubs) ---
     const sectionSlot = (viewBottomMm - viewTopMm) / Math.max(1, input.drawing.sections.length);
@@ -976,11 +1126,8 @@ export async function generateFootingDeliverablePdfBytes(
       // In-plane bars (family lines) + out-of-plane leg stubs (U/L semantics).
       for (const bar of section.inPlaneBars) {
         const color = bar.direction === 'alongLength' ? SHEET.rebarX : SHEET.rebarY;
-        const isTop = bar.mat === 'top' || bar.layer === 'upper';
-        if (isTop) doc.dash(2.2, { space: 2.2 });
         doc.lineWidth(1).strokeColor(color);
         doc.moveTo(secX(bar.uFromMm), secY(bar.zCenterMm)).lineTo(secX(bar.uToMm), secY(bar.zCenterMm)).stroke();
-        if (isTop) doc.undash();
         const barShape = bar.barShape ?? (bar.hookHeightMm > 0 ? 'u-bar' : 'straight');
         const legEnds =
           bar.legEnds ??
@@ -1017,47 +1164,56 @@ export async function generateFootingDeliverablePdfBytes(
             .stroke();
         }
       }
-      // Soil below the ground line (cut hatch) outside the member footprint.
-      if (section.groundLevelZMm !== undefined) {
-        const soilDepthMm = 320;
-        const groundZ = section.groundLevelZMm;
+      // Soil below the ground line (cut hatch) OUTSIDE the member footprint:
+      // side strips beside the footing and a full-width strip under the base —
+      // the hatch never runs under the member or under the level tags.
+      const drawSoilBand = (u1: number, u2: number, zTop: number, zBottom: number): void => {
+        const x1 = secX(u1);
+        const x2 = secX(u2);
+        const yTop = secY(zTop);
+        const yBot = secY(zBottom);
         doc.save();
-        doc.rect(mmToPdfPoints(rightX), secY(groundZ), mmToPdfPoints(rightW), secY(groundZ - soilDepthMm) - secY(groundZ)).clip();
-        doc.rect(mmToPdfPoints(rightX), secY(groundZ), mmToPdfPoints(rightW), secY(groundZ - soilDepthMm) - secY(groundZ)).fill(SHEET.soilFill);
+        doc.rect(x1, yTop, x2 - x1, yBot - yTop).clip();
+        doc.rect(x1, yTop, x2 - x1, yBot - yTop).fill(SHEET.soilFill);
         doc.lineWidth(0.35).strokeColor(SHEET.soilLine);
-        for (let hx = mmToPdfPoints(rightX); hx < mmToPdfPoints(rightX + rightW); hx += 5) {
-          doc.moveTo(hx, secY(groundZ)).lineTo(hx + 4, secY(groundZ - soilDepthMm)).stroke();
+        for (let hx = x1; hx < x2 + 6; hx += 5) {
+          doc.moveTo(hx, yTop).lineTo(hx + 4, yBot).stroke();
         }
         doc.restore();
+      };
+      const soilEdge = uSpan / 2 + 260;
+      /** Level tag: marker triangle + paper-backed label (covers any linework). */
+      const drawLevelTag = (zMm: number, label: string): void => {
+        const tx = secX(uSpan / 2 + 150);
+        const ty = secY(zMm);
+        doc.polygon([tx, ty], [tx - 3, ty - 4], [tx + 3, ty - 4]).fill(SHEET.marker);
+        doc.font('Helvetica').fontSize(6);
+        const w = doc.widthOfString(label) + 4;
+        doc.rect(tx + 5, ty - 8.5, w, 8).fill(SHEET.paper);
+        doc.fillColor(SHEET.ink).text(label, tx + 7, ty - 7);
+      };
+      if (section.groundLevelZMm !== undefined) {
+        const groundZ = section.groundLevelZMm;
+        drawSoilBand(-soilEdge, -uSpan / 2, groundZ, 0);
+        drawSoilBand(uSpan / 2, soilEdge, groundZ, 0);
+        drawSoilBand(-soilEdge, soilEdge, 0, -120);
         doc
           .lineWidth(0.5)
           .strokeColor(SHEET.inkMuted)
           .moveTo(secX(-uSpan / 2 - 200), secY(groundZ))
           .lineTo(secX(uSpan / 2 + 200), secY(groundZ))
           .stroke();
-        doc.polygon([secX(uSpan / 2 + 150), secY(groundZ)], [secX(uSpan / 2 + 130), secY(groundZ) - 4], [secX(uSpan / 2 + 170), secY(groundZ) - 4]).fill(SHEET.marker);
-        doc
-          .font('Helvetica')
-          .fontSize(6)
-          .fillColor(SHEET.ink)
-          .text(`GL ${section.groundLevelMm ?? ''}`.trim(), secX(uSpan / 2 + 210), secY(groundZ) - 6);
+        drawLevelTag(groundZ, `GL ${section.groundLevelMm ?? ''}`.trim());
       }
       // Level tags (the sheet's level marker language).
-      doc.polygon([secX(uSpan / 2 + 150), secY(plan.thicknessMm)], [secX(uSpan / 2 + 130), secY(plan.thicknessMm) - 4], [secX(uSpan / 2 + 170), secY(plan.thicknessMm) - 4]).fill(SHEET.marker);
-      doc
-        .font('Helvetica')
-        .fontSize(6)
-        .fillColor(SHEET.ink)
-        .text(`TOF ${section.levels.topLevelMm}`, secX(uSpan / 2 + 210), secY(plan.thicknessMm) - 6);
-      doc
-        .font('Helvetica')
-        .fontSize(6)
-        .fillColor(SHEET.inkMuted)
-        .text(
-          `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`,
-          secX(-uSpan / 2),
-          secY(0) + 4,
-        );
+      drawLevelTag(plan.thicknessMm, `TOF ${section.levels.topLevelMm}`);
+      {
+        const note = `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`;
+        doc.font('Helvetica').fontSize(6);
+        const nw = doc.widthOfString(note) + 4;
+        doc.rect(secX(-uSpan / 2), secY(0) + 1, nw, 8).fill(SHEET.paper);
+        doc.fillColor(SHEET.inkMuted).text(note, secX(-uSpan / 2) + 2, secY(0) + 2.5);
+      }
       doc.fillColor(SHEET.ink);
     });
 
@@ -1068,7 +1224,7 @@ export async function generateFootingDeliverablePdfBytes(
     doc.font('Helvetica').fontSize(6).fillColor(SHEET.ink);
     const legendLines = [
       plan.gridReference ? `GRID ${plan.gridReference}` : '',
-      `— Clay: main bars (alongLength) · Ink: distribution bars (alongWidth) · dashed = top mat · solid = bottom mat · filled dot = bar leg seen end-on`,
+      `— Clay: main bars (alongLength) · Ink: distribution bars (alongWidth) · filled dot = bar leg seen end-on`,
       `Covers: bottom ${plan.covers.coverBottomMm} / top ${plan.covers.coverTopMm} / side ${plan.covers.coverSideMm} mm — Thickness ${plan.thicknessMm} mm — Concrete ${plan.concreteGradeId ?? ''}${input.steelGradeId ? ` — Rebar ${input.steelGradeId}` : ''}`,
       `BBS cut-length method: ${input.bbsMethodLabel}`,
       PDF_ENGINEERING_LIMITATION_NOTICE,
@@ -1106,38 +1262,45 @@ export async function generateFootingDeliverablePdfBytes(
     });
 
     // ================= PAGE 2 — SCHEDULES =================
+    // Brand presentation (light / print): warm-white paper, ink table headers,
+    // clay accents, zebra rows, shape sketches alongside every shape name.
     doc.addPage({ size: [widthPt, heightPt], margin: marginPt });
-    doc.lineWidth(1).rect(marginPt, marginPt, widthPt - 2 * marginPt, heightPt - 2 * marginPt).stroke('#111827');
-    doc.font('Helvetica-Bold').fontSize(11).text(
-      `${input.provenance.elementMark} — REINFORCEMENT SCHEDULE & BAR BENDING SCHEDULE`,
-      marginPt + 10,
-      marginPt + 10,
-    );
-    doc.font('Helvetica').fontSize(7).text(
+    doc.rect(0, 0, widthPt, heightPt).fill(SHEET.paper);
+    doc.lineWidth(1).rect(marginPt, marginPt, widthPt - 2 * marginPt, heightPt - 2 * marginPt).stroke(SHEET.ink);
+    const p2Title = `${input.provenance.elementMark} — REINFORCEMENT SCHEDULE & BAR BENDING SCHEDULE`;
+    doc.font('Helvetica-Bold').fontSize(11).fillColor(SHEET.ink).text(p2Title, marginPt + 10, marginPt + 10);
+    doc
+      .lineWidth(1.4)
+      .strokeColor(SHEET.accent)
+      .moveTo(marginPt + 10, marginPt + 24)
+      .lineTo(marginPt + 10 + doc.widthOfString(p2Title), marginPt + 24)
+      .stroke();
+    doc.font('Helvetica').fontSize(7).fillColor(SHEET.ink).text(
       `Revision ${input.provenance.sourceObjectRevision} · ${input.provenance.reviewStatus} · Generator ${input.provenance.engineBuild}`,
       marginPt + 10,
-      marginPt + 24,
+      marginPt + 28,
     );
-    doc.font('Helvetica-Oblique').fontSize(6.5).text(PDF_ENGINEERING_LIMITATION_NOTICE, marginPt + 10, marginPt + 33);
+    doc.font('Helvetica-Oblique').fontSize(6.5).fillColor(SHEET.inkMuted).text(PDF_ENGINEERING_LIMITATION_NOTICE, marginPt + 10, marginPt + 37);
 
-    const scheduleCols = [
-      { header: 'Mark', width: 26 },
-      { header: 'Shape', width: 78 },
-      { header: 'Ø mm', width: 20 },
-      { header: 'Grade', width: 30 },
-      { header: 'Qty', width: 20 },
-      { header: 'Cut L (mm)', width: 32 },
-      { header: 'Total L (m)', width: 32 },
-      { header: 'Mass (kg)', width: 30 },
+    const scheduleCols: ScheduleColumn[] = [
+      { header: 'Mark', width: 30 },
+      { header: 'Shape', width: 150 },
+      { header: 'Dia', unit: 'mm', width: 30, align: 'center' },
+      { header: 'Grade', width: 48 },
+      { header: 'Qty', width: 28, align: 'center' },
+      { header: 'Cut L', unit: '(mm)', width: 48, align: 'right' },
+      { header: 'Total L', unit: '(m)', width: 48, align: 'right' },
+      { header: 'Mass', unit: '(kg)', width: 44, align: 'right' },
     ];
     let y = drawTable(
       doc,
       marginPt + 10,
-      marginPt + 44,
+      marginPt + 46,
       scheduleCols,
       input.scheduleRows.map((row) => [
         row.barMark,
-        row.shapeDescription,
+        // Shape: sketch alongside the name (the schedule's shape language).
+        shapeGlyphFor(row) as unknown as string,
         String(row.barDiameterMm),
         row.steelGradeId,
         String(row.quantity),
@@ -1145,29 +1308,42 @@ export async function generateFootingDeliverablePdfBytes(
         (row.totalLengthMm / 1000).toFixed(3),
         row.totalMassKg.toFixed(2),
       ]),
-      { headerHeight: 12, rowHeight: 9 },
-    );
-    doc.font('Helvetica-Bold').fontSize(7).text(
-      `TOTAL MASS ${input.scheduleRows.reduce((s, r) => s + r.totalMassKg, 0).toFixed(2)} kg   ·   TOTAL BARS ${input.scheduleRows.reduce((s, r) => s + r.quantity, 0)}`,
-      marginPt + 10,
-      y + 4,
+      { headerHeight: 15, rowHeight: 13 },
     );
 
-    y += 22;
-    doc.font('Helvetica-Bold').fontSize(9).text('BAR BENDING SCHEDULE', marginPt + 10, y);
-    y += 12;
-    doc.font('Helvetica-Oblique').fontSize(6.5).text(`Cut-length method: ${input.bbsMethodLabel}`, marginPt + 10, y);
+    const totalMass = input.scheduleRows.reduce((s, r) => s + r.totalMassKg, 0);
+    const totalBars = input.scheduleRows.reduce((s, r) => s + r.quantity, 0);
+    const totalLenM = input.scheduleRows.reduce((s, r) => s + r.totalLengthMm, 0) / 1000;
+    doc.lineWidth(1.2).strokeColor(SHEET.accent).moveTo(marginPt + 10, y + 2).lineTo(marginPt + 10 + 240, y + 2).stroke();
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(SHEET.ink).text(
+      `TOTAL MASS ${totalMass.toFixed(2)} kg   ·   TOTAL BARS ${totalBars}   ·   TOTAL LENGTH ${totalLenM.toFixed(3)} m`,
+      marginPt + 10,
+      y + 6,
+      { lineBreak: false },
+    );
+
+    y += 24;
+    doc.font('Helvetica-Bold').fontSize(9).fillColor(SHEET.ink).text('BAR BENDING SCHEDULE', marginPt + 10, y);
+    doc
+      .lineWidth(1.4)
+      .strokeColor(SHEET.accent)
+      .moveTo(marginPt + 10, y + 12)
+      .lineTo(marginPt + 10 + doc.widthOfString('BAR BENDING SCHEDULE'), y + 12)
+      .stroke();
+    y += 16;
+    doc.font('Helvetica-Oblique').fontSize(6.5).fillColor(SHEET.inkMuted).text(`Cut-length method: ${input.bbsMethodLabel}`, marginPt + 10, y);
     y += 10;
-    const bbsCols = [
-      { header: 'Mark', width: 24 },
-      { header: 'Ø mm', width: 18 },
-      { header: 'Qty', width: 18 },
-      { header: 'Outer Legs (mm)', width: 74 },
-      { header: 'Bends °', width: 30 },
-      { header: 'Mandrel Ø', width: 28 },
-      { header: 'Cut L (mm)', width: 32 },
-      { header: 'Total L (m)', width: 32 },
-      { header: 'Mass (kg)', width: 28 },
+    const bbsCols: ScheduleColumn[] = [
+      { header: 'Mark', width: 28 },
+      { header: 'Shape', width: 36 },
+      { header: 'Dia', unit: 'mm', width: 28, align: 'center' },
+      { header: 'Qty', width: 26, align: 'center' },
+      { header: 'Outer Legs', unit: '(mm)', width: 92 },
+      { header: 'Bends', unit: '(deg)', width: 42, align: 'center' },
+      { header: 'Mandrel', unit: 'dia (mm)', width: 50, align: 'center' },
+      { header: 'Cut L', unit: '(mm)', width: 48, align: 'right' },
+      { header: 'Total L', unit: '(m)', width: 48, align: 'right' },
+      { header: 'Mass', unit: '(kg)', width: 44, align: 'right' },
     ];
     y = drawTable(
       doc,
@@ -1176,22 +1352,24 @@ export async function generateFootingDeliverablePdfBytes(
       bbsCols,
       input.bbsRows.map((row) => [
         row.barMark,
+        // BBS sketch only — the legs/bends columns spell out the shape itself.
+        { ...shapeGlyphFor(row), text: undefined } as unknown as string,
         String(row.barDiameterMm),
         String(row.quantity),
-        row.outerLegLengthsMm.join('+'),
-        row.bendAnglesDeg.join(',') || '—',
+        row.outerLegLengthsMm.join(' + '),
+        row.bendAnglesDeg.map((d) => `${d}`).join(', ') || '—',
         String(row.innerMandrelDiameterMm),
         row.cutLengthMm.toFixed(1),
         (row.totalLengthMm / 1000).toFixed(3),
         row.totalMassKg.toFixed(2),
       ]),
-      { headerHeight: 12, rowHeight: 9 },
+      { headerHeight: 15, rowHeight: 13 },
     );
 
-    y += 8;
-    doc.font('Helvetica').fontSize(6.5);
+    y += 10;
+    doc.font('Helvetica').fontSize(6.5).fillColor(SHEET.inkMuted);
     for (const note of input.roundingNotes) {
-      doc.text(note, marginPt + 10, y, { width: widthPt - 2 * marginPt - 20 });
+      doc.text(note, marginPt + 10, y, { width: widthPt - 2 * marginPt - 20, lineBreak: true });
       y += 8;
     }
     doc.text(
@@ -1204,7 +1382,7 @@ export async function generateFootingDeliverablePdfBytes(
       marginPt + 10,
       y + 10,
     );
-    doc.font('Helvetica-Oblique').fontSize(6.5).text(PDF_ENGINEERING_LIMITATION_NOTICE, marginPt + 10, y + 18);
+    doc.font('Helvetica-Oblique').fontSize(6.5).fillColor(SHEET.inkMuted).text(PDF_ENGINEERING_LIMITATION_NOTICE, marginPt + 10, y + 18);
 
     doc.end();
   });

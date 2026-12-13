@@ -136,8 +136,12 @@ describe('@axumatic/viewer-2d (dxf-render 1.7.2 + three 0.187.0 integration)', (
 
     const plan = model.views[0]!;
     // Study 01: plan geometry = solid fill (footing + column), no hatch.
+    // The column carries its own bright mark layer (marker tone) so its lines
+    // stay clearly visible against the bar grid.
     const planFill = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'concrete-plan' && p.closed);
-    assert.equal(planFill.length, 2);
+    assert.equal(planFill.length, 1);
+    const columnOutline = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'column-outline' && p.closed);
+    assert.equal(columnOutline.length, 1, 'the column outline is its own mark tone');
     // Continuous family rebar: X orange family, Y blue family — every run a plain line.
     const xRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-x');
     const yRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-y');

@@ -16,6 +16,30 @@ import {
  * Independent zero-`exceljs` OOXML (`.xlsx` ZIP + XML) parser using only Node's built-in `node:zlib`.
  * Proves standard Office Open XML compliance without relying on `exceljs` reading its own output!
  */
+/** Lists every entry name in the OOXML ZIP (including binary parts such as images). */
+function listZipNames(zipBytes: Uint8Array): readonly string[] {
+  const buf = Buffer.from(zipBytes);
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  assert.ok(eocdOffset >= 0, 'Missing ZIP End-of-Central-Directory record in .xlsx');
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  let ptr = buf.readUInt32LE(eocdOffset + 16);
+  const names: string[] = [];
+  for (let n = 0; n < totalEntries; n += 1) {
+    const fileNameLen = buf.readUInt16LE(ptr + 28);
+    const extraLen = buf.readUInt16LE(ptr + 30);
+    const commentLen = buf.readUInt16LE(ptr + 32);
+    names.push(buf.subarray(ptr + 46, ptr + 46 + fileNameLen).toString('utf8'));
+    ptr += 46 + fileNameLen + extraLen + commentLen;
+  }
+  return names;
+}
+
 function extractZipEntries(zipBytes: Uint8Array): ReadonlyMap<string, string> {
   const buf = Buffer.from(zipBytes);
   // Locate End of Central Directory (EOCD) signature 0x06054b50 from end of buffer
@@ -127,6 +151,43 @@ describe('@axumatic/exchange-excel (independent OOXML ZIP/XML verification)', ()
     const corpus2d = `${entries2d.get('xl/sharedStrings.xml') ?? ''}\n${entries2d.get('xl/worksheets/sheet1.xml')!}`;
     assert.match(corpus2d, /Detailing Convention/);
     assert.match(corpus2d, /2Ø/);
+  });
+
+  it('brands the workbook: ink header band, sketch glyph images and a totals row', async () => {
+    const prefsArc = createUnitAndDraftingPreferences('ethiopian-mm-standard');
+    const bar16 = getRebarCatalogEntry(16);
+    const bytes = await generateBbsWorkbookBuffer({
+      projectName: 'Bole G+7 Mixed Use',
+      elementMark: 'F-01',
+      revisionId: 'rev-001',
+      mandrelRuleLabel: 'Dm = 4Ø (<=16mm), 7Ø (>16mm) per CES 149:2015 Table 8.1N (non-welded)',
+      preferences: prefsArc,
+      rows: [
+        {
+          barMark: '01', diameterMm: 16, countPerMember: 4, memberCount: 1,
+          cutLengthMm: 2400, cutLengthDisplay: 2400, unitMassKgPerM: bar16.linearMassKgPerM,
+          shapeDescription: 'U-bar 250 + 1900 + 250 mm',
+          shapeCode: '21', outerLegLengthsMm: [1900, 250, 250], bendAnglesDeg: [90, 90],
+        },
+      ],
+    });
+    const entries = extractZipEntries(bytes);
+    const corpus = `${entries.get('xl/sharedStrings.xml') ?? ''}\n${entries.get('xl/worksheets/sheet1.xml')!}`;
+    assert.match(corpus, /Axumatic — Bar Bending Schedule/);
+    assert.match(corpus, /Sketch/);
+    assert.match(corpus, /Total Steel Mass/);
+    // The shape sketch is embedded as a real PNG image part.
+    const names = listZipNames(bytes);
+    const media = names.filter((k) => k.includes('media'));
+    assert.ok(
+      media.some((k) => k.endsWith('.png')),
+      `shape glyph image embedded (media parts: ${media.join(', ')})`,
+    );
+    // Brand palette lives in styles.xml (ink header + accent rule).
+    const styles = entries.get('xl/styles.xml')!;
+    assert.ok(styles.includes('FF2B2724'), 'ink header fill');
+    assert.ok(styles.includes('FFDF895E'), 'accent rule');
+    assert.ok(styles.includes('FFF6E7C8'), 'totals fill');
   });
 });
 

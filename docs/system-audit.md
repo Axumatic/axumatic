@@ -12,14 +12,14 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-13, after DXF cut hatching)
+## Verification baseline (2026-12-13, after presentation polish)
 
-- **15 packages · 134 / 134 tests · 0 failures** — desktop 35 · module 31 ·
+- **15 packages · 136 / 136 tests · 0 failures** — desktop 35 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · viewer-2d 5 ·
-  pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 2 · contracts 2 ·
+  pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 133/133/0 (PDF design-language parity) ·
+- Previous baselines: 134/134/0 (DXF cut hatching) · 133/133/0 (PDF design-language parity) ·
   133/133/0 (layout polish) · 131/131/0 (Excel export) ·
   130/130/0 (PDF export) · 129/129/0 (sheet presentation) · 125/125/0 (P1.1) ·
   124/124/0 (P0.1) · 118/118/0 (2026-12-11 audit tree)
@@ -109,10 +109,50 @@ Keep it that way.
 | P2 | Sheet presentation on screen — clone of the plan-view UI design (`design-reviews/12-footing-plan-view.png`, archived), both themes: full-bleed drawing pane (no card/frame/caption, no banner — per review), fixed UI title block (title + clay underline + SCALE + materials line), design steels (clay main / warm-white distribution + starters), aggregate-speckle plan poche, cream callout chips, clay section pills, grid bubbles, level markers | ✅ shipped | PR #27, reworked per design in PR #30 |
 | P2b | PDF parity with the design-cloned sheet presentation (light / print-ready theme per user): family colours + end-on leg dots, aggregate poche, cream chips, grid bubbles, A-A pills, sheet-style view titles, centred dims — inside the kept ISO frame + title block + schedules | ✅ shipped | PR #33 |
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
+| P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-13 — Presentation polish (review defects 1–6)
+
+- **Goal**: presentation defects from the user's review — PDF drafting lines dashed
+  instead of solid; no shape glyph beside the shape name; some text over text/lines;
+  column construction line indistinguishable; Axumatic-brand schedule styling missing
+  in PDF/Excel; confusing overlapping lines/text.
+- **Changes**:
+  1. **Solid drafting lines**: PDF plan/section drafting strokes solid; the only
+     chain line kept is the grid axis (drafting convention). Legend note explains
+     chain = grid axis.
+  2. **Shape sketch glyph** (zero module-engine changes): rows already carry BS 8666
+     shape code + outer legs + bend angles; one derivation (sort legs long→short →
+     main + hooks; 2 bends = U, 1 = L, 0 = straight) feeds three renderers —
+     inline SVG (app schedule), PDFKit vector strokes (schedule + BBS), embedded
+     56×32 PNG via a pure-JS encoder (Excel, `node:zlib`). BBS cells glyph-only,
+     name in its own column.
+  3. **No overlaps**: PDFKit `lineBreak:false` + `width` STILL WRAPS (root cause of
+     the schedule ghosts) — replaced with explicit two-line headers (name + unit),
+     `fitLine` ellipsis, precomputed widths; page-1 chips re-banded (X chips above,
+     element top-right, Y chips right band, starter bottom-left), A-A pills at cut
+     height with short stubs clear of dimension values, soil band contained to
+     member-free zones (never under text/geometry), level tags on paper chips.
+     viewer-2d no-overlap law keeps every label/chip in its own band (regression
+     caught a pill/dim-text collision during this change and is now pinned).
+  4. **Column own tone**: `column-outline` mark layer (marker tone) — visible in
+     both themes, white/clay per theme; plan fill stays poche.
+  5. **Branded schedules**: PDF page 2 — ink header band with in-cell units,
+     zebra rows, hairline grid, accent rule under titles, totals line
+     (TOTAL MASS · TOTAL BARS · TOTAL LENGTH). Excel — ink/paper/accent/zebra
+     ARGB palette, frozen header rows, content-fitted widths, shape glyph column
+     (embedded PNG), totals rows on accent fill.
+  6. **Wording**: export notice clarified — “Model-generated structural drawing for
+     coordination and construction use…”, no internal phrasing.
+- **Verification**: repro PDF renders rasterised + zoom-inspected (solid lines, chip
+  bands, glyph+name, totals line, contained soil); app plan replay both themes;
+  **15 pkgs · 136/136/0** (module 32 · excel 3 — two new regression tests: schedule
+  rows carry sketch data; workbook branding + embedded glyph image) · typecheck 0 ·
+  build 0. Exact counts change 134 → 136.
 
 ### 2026-12-13 — DXF cut hatching (HATCH entities)
 
@@ -235,6 +275,7 @@ Keep it that way.
 | 2026-12-12 | P0.2 PDF export end-to-end (same FILE-005 lifecycle as DXF): `deliverables:export-pdf` → save dialog `{MARK}-plan-rev{N}.pdf` → drawing sheet + reinforcement/BBS schedules PDF via `@axumatic/exchange-pdf` (provenance title block, BBS method + rounding disclosure from preferences), export records (`kind: dxf \| pdf` coexist) persisted per project with outdated marking on input change, File menu + sheet-toolbar "Export PDF" actions, format label in the records panel | shipped | #28 | 15 pkgs · 130/130/0 · typecheck 0 · build 0 |
 | 2026-12-13 | Workspace sheet cloned to the plan-view UI design (`design-reviews/12-footing-plan-view.png` + review screenshot `image-12.png`, archived): removed the box (card/frame/caption) and the PROJECT/SHEET/SCALE banner per review; design object language — main bars clay `#DF895E` (light `#B85F38`), distribution + starter steel warm white `#DFD2C8` (light ink `#2B2724`), aggregate-speckle plan poche over pane paper `#17100C`, cream callout chips with dark ink, clay section pills with dark fill, white column marks and family bar-end dots; fixed UI header at the pane top-left (title + clay underline + SCALE + `CONCRETE … · REBAR … · ETHIOPIAN STANDARD`); viewer-2d sheet furniture removed (title fields moved to UI); family colours resolve per theme with the dark token canonical; light theme adapted on paper; regression tests updated (no banner/frame furniture) | shipped | #30 | 15 pkgs · 131/131/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P0.3 Excel export end-to-end (same FILE-005 lifecycle): `deliverables:export-xlsx` → save dialog `{MARK}-reinforcement-schedules-rev{N}.xlsx` → 3-sheet reinforcement-schedule + BBS workbook via `@axumatic/exchange-excel` (cut-length method label, summary + rounding notes from preferences and row totals, provenance in the workbook), export records `kind: dxf \| pdf \| xlsx` in one persisted list with outdated marking, File menu + sheet-toolbar "Export Excel" actions | shipped | #29 | 15 pkgs · 131/131/0 · typecheck 0 · build 0 |
+| 2026-12-13 | Presentation polish (review fixes 1–6): PDF drafting lines solid (grid chain kept); BS 8666 shape sketch glyph beside the shape name in app + PDF + Excel schedules (one derivation, three renderers); PDFKit wrap ghosts fixed (two-line headers + fitLine ellipsis), chip/pill/soil-band collision re-layout, A-A pills at cut height; column own `column-outline` mark tone; Axumatic-branded PDF/Excel schedule styling (ink headers, zebra, totals line, embedded glyph PNGs, frozen panes); clarified export notice | shipped | #35 | 15 pkgs · 136/136/0 · typecheck 0 · build 0 |
 
 ## Standing conventions
 

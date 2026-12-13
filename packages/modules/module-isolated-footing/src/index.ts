@@ -3001,6 +3001,9 @@ function buildReinforcementSchedulePayload(
     rows: rows.map((row) => ({
       barMark: row['barMark'],
       shapeCode: row['shapeCode'],
+      // Sketch data for the schedule shape glyph (BS 8666 drawing).
+      outerLegLengthsMm: row['outerLegLengthsMm'],
+      bendAnglesDeg: row['bendAnglesDeg'],
       shapeDescription: row['shapeDescription'],
       barDiameterMm: row['barDiameterMm'],
       steelGradeId: row['steelGradeId'],
