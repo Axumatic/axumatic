@@ -20,6 +20,7 @@ import {
   type Color,
   type Drawing,
   type Entity,
+  type HatchDefLine,
   type Layer,
 } from 'nasjidwg';
 
@@ -41,6 +42,8 @@ export const STANDARD_STRUCTURAL_DXF_LAYERS: readonly StructuralCadLayerSpec[] =
   { name: 'S-REBR-TOP', aciColor: 6, lineweightMm: 0.35, linetype: 'DASHED' },
   { name: 'S-REBR-DOWL', aciColor: 30, lineweightMm: 0.5 },
   { name: 'S-CONC-BLND', aciColor: 8, lineweightMm: 0.18, linetype: 'DASHED' },
+  { name: 'S-CONC-PATT', aciColor: 8, lineweightMm: 0.13 },
+  { name: 'S-SOIL-PATT', aciColor: 33, lineweightMm: 0.13 },
   { name: 'S-ANNO-DIMS', aciColor: 3, lineweightMm: 0.18 },
   { name: 'S-ANNO-TEXT', aciColor: 7, lineweightMm: 0.25 },
   { name: 'S-GRID-AXIS', aciColor: 8, lineweightMm: 0.13, linetype: 'CENTER' },
@@ -364,6 +367,152 @@ const LEVEL_TAG_ROW_MM = 340;
 const NOTES_LINE_MM = 160;
 const NOTES_WRAP_CHARS = 130;
 
+/**
+ * Cut-hatching patterns: the AutoCAD ISO pattern line families (acadiso.pat
+ * values, mm at hatch scale 1) for `AR-CONC` (concrete) and `EARTH` (soil),
+ * embedded as DXF pattern definition lines so the HATCH renders identically in
+ * every target CAD without external .pat files and round-trips through
+ * AutoCAD's own pattern editor. `patternType: 1` (predefined) + the canonical
+ * pattern name keep that round-trip lossless.
+ */
+const CONCRETE_PATTERN_LINES_MM: readonly HatchDefLine[] = [
+  {
+    angle: 50.0,
+    base: { x: 0.0, y: 0.0 },
+    offset: { x: 182.184668996, y: -15.9390855389 },
+    dashes: [19.05, -209.55],
+  },
+  {
+    angle: 355.0,
+    base: { x: 0.0, y: 0.0 },
+    offset: { x: -35.243421425, y: 191.056845239 },
+    dashes: [15.24, -167.64058417],
+  },
+  {
+    angle: 100.4514447,
+    base: { x: 15.182007, y: -1.3282535 },
+    offset: { x: 146.9412470904, y: 175.1177519122 },
+    dashes: [16.1900088, -178.0902446],
+  },
+  {
+    angle: 46.1842,
+    base: { x: 0.0, y: 50.8 },
+    offset: { x: 271.0790408921, y: -42.0423279327 },
+    dashes: [28.575, -314.325],
+  },
+  {
+    angle: 96.63555761,
+    base: { x: 22.5899, y: 47.2965 },
+    offset: { x: 237.4041340515, y: 247.4261245977 },
+    dashes: [24.28502314, -267.13560816],
+  },
+  {
+    angle: 351.18415117,
+    base: { x: 0.0, y: 50.8 },
+    offset: { x: 237.404134065, y: 247.4261245855 },
+    dashes: [22.85996707, -251.45973192],
+  },
+  {
+    angle: 21.0,
+    base: { x: 25.4, y: 38.1 },
+    offset: { x: 151.6143912691, y: -102.2651981871 },
+    dashes: [19.05, -209.55],
+  },
+  {
+    angle: 326.0,
+    base: { x: 25.4, y: 38.1 },
+    offset: { x: 61.8020283476, y: 184.1879661223 },
+    dashes: [15.24, -167.64],
+  },
+  {
+    angle: 71.451445,
+    base: { x: 38.0345326, y: 29.5779001 },
+    offset: { x: 213.4164192787, y: 81.9227688859 },
+    dashes: [16.1900088, -178.0899376],
+  },
+  {
+    angle: 37.5,
+    base: { x: 0.0, y: 0.0 },
+    offset: { x: 3.0886032506, y: 84.5550388732 },
+    dashes: [0.0, -165.608, 0.0, -170.18, 0.0, -168.275],
+  },
+  {
+    angle: 7.5,
+    base: { x: 0.0, y: 0.0 },
+    offset: { x: 66.8196625103, y: 100.1805748181 },
+    dashes: [0.0, -97.028, 0.0, -161.798, 0.0, -64.135],
+  },
+  {
+    angle: -32.5,
+    base: { x: -56.642, y: 0.0 },
+    offset: { x: 135.5905951669, y: -5.7287439927 },
+    dashes: [0.0, -63.5, 0.0, -198.12, 0.0, -262.89],
+  },
+  {
+    angle: -42.5,
+    base: { x: -82.042, y: 0.0 },
+    offset: { x: 148.129181386, y: 25.4264910333 },
+    dashes: [0.0, -82.55, 0.0, -131.572, 0.0, -186.69],
+  },
+];
+
+const SOIL_PATTERN_LINES_MM: readonly HatchDefLine[] = [
+  {
+    angle: 0.0,
+    base: { x: 0.0, y: 0.0 },
+    offset: { x: 6.35, y: 6.35 },
+    dashes: [6.35, -6.35],
+  },
+  {
+    angle: 0.0,
+    base: { x: 0.0, y: 2.38125 },
+    offset: { x: 6.35, y: 6.35 },
+    dashes: [6.35, -6.35],
+  },
+  {
+    angle: 0.0,
+    base: { x: 0.0, y: 4.7625 },
+    offset: { x: 6.35, y: 6.35 },
+    dashes: [6.35, -6.35],
+  },
+  {
+    angle: 90.0,
+    base: { x: 0.79375, y: 5.55625 },
+    offset: { x: -6.35, y: 6.35 },
+    dashes: [6.35, -6.35],
+  },
+  {
+    angle: 90.0,
+    base: { x: 3.175, y: 5.55625 },
+    offset: { x: -6.35, y: 6.35 },
+    dashes: [6.35, -6.35],
+  },
+  {
+    angle: 90.0,
+    base: { x: 5.55625, y: 5.55625 },
+    offset: { x: -6.35, y: 6.35 },
+    dashes: [6.35, -6.35],
+  },
+];
+
+const CONCRETE_PATTERN_NAME = 'AR-CONC';
+const SOIL_PATTERN_NAME = 'EARTH';
+/** Pattern scales tuned for the sheet's stated 1:25 plot (1-2 mm marks on paper). */
+const CONCRETE_HATCH_SCALE = 0.5;
+const SOIL_HATCH_SCALE = 5;
+/** Ground hatch band continues this far below the lowest concrete of the section. */
+const SOIL_UNDERLAY_MM = 100;
+/**
+ * The band's top edge sits this far above the ground-level line and the member
+ * island loops stop exactly at it. Strictly-interior islands keep the
+ * odd-parity fill exact (a loop outside the band would be odd-parity filled)
+ * and avoid the tangential contact that CAD hatch engines mis-render (verified
+ * against ezdxf's hatching engine: an island edge coincident with the band
+ * edge leaks pattern lines into the island; a clear gap renders cleanly). The
+ * ground-level line strokes over the margin.
+ */
+const SOIL_BAND_TOP_MARGIN_MM = 0.25;
+
 const TITLE_BLOCK_W_MM = 6200;
 const TITLE_BLOCK_H_MM = 2600;
 const FRAME_MARGIN_MM = 400;
@@ -394,6 +543,45 @@ function spacingOfPositionsMm(positions: readonly number[]): number | null {
     if (Math.abs(positions[i]! - positions[i - 1]! - step) > 1) return null;
   }
   return Math.round(step);
+}
+
+/**
+ * Sutherland-Hodgman clip of a polygon to an axis-aligned rectangle (mm).
+ * Used to keep soil-hatch island loops inside the ground band even when a
+ * member crosses the ground-level line (e.g. a buried footing).
+ */
+function clipPolygonToRect(
+  points: readonly (readonly [number, number])[],
+  uMin: number,
+  uMax: number,
+  yMin: number,
+  yMax: number,
+): (readonly [number, number])[] {
+  let poly = points.map(([x, y]) => [x, y] as [number, number]);
+  const clipAxis = (axis: 0 | 1, value: number, keepBelow: boolean): void => {
+    const output: [number, number][] = [];
+    const inside = (p: readonly [number, number]) => (keepBelow ? p[axis] <= value : p[axis] >= value);
+    for (let i = 0; i < poly.length; i += 1) {
+      const current = poly[i]!;
+      const previous = poly[(i + poly.length - 1) % poly.length]!;
+      const currentIn = inside(current);
+      const previousIn = inside(previous);
+      if (currentIn !== previousIn) {
+        const t = (value - previous[axis]) / (current[axis] - previous[axis]);
+        output.push([
+          previous[0] + (current[0] - previous[0]) * t,
+          previous[1] + (current[1] - previous[1]) * t,
+        ]);
+      }
+      if (currentIn) output.push(current);
+    }
+    poly = output;
+  };
+  clipAxis(1, yMax, true);
+  clipAxis(1, yMin, false);
+  clipAxis(0, uMax, true);
+  clipAxis(0, uMin, false);
+  return poly;
 }
 
 function wrapNoteLines(text: string, maxChars: number): readonly string[] {
@@ -508,6 +696,79 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     } satisfies Entity);
     bounds.add(xMm - radiusMm, yMm - radiusMm);
     bounds.add(xMm + radiusMm, yMm + radiusMm);
+  };
+  /**
+   * Non-associative HATCH (cut hatching). Boundary loops carry no entity
+   * handles on purpose: an associative hatch whose boundary objects are not
+   * in the file is a target-CAD AUDIT error. The first loop is written with
+   * the external bit — required for style 1 (outer) hatches so the target CAD
+   * can name its outer ring. Pattern definition lines are embedded (mm
+   * converted to drawing units) so no external .pat file is needed.
+   */
+  const pushHatch = (
+    layer: string,
+    loopsMm: readonly (readonly (readonly [number, number])[])[],
+    seedMm: readonly [number, number],
+    options: {
+      readonly solid?: boolean;
+      readonly patternName?: string;
+      readonly patternLinesMm?: readonly HatchDefLine[];
+      readonly scale?: number;
+      readonly styleFlag?: number;
+    } = {},
+  ): void => {
+    const solid = options.solid ?? false;
+    drawing.entities.push({
+      type: 'hatch',
+      layer,
+      color: BY_LAYER,
+      patternName: solid ? 'SOLID' : (options.patternName ?? CONCRETE_PATTERN_NAME),
+      solid,
+      angle: 0,
+      scale: solid ? 1 : (options.scale ?? 1),
+      patternType: 1,
+      styleFlag: options.styleFlag ?? 0,
+      loops: loopsMm.map((points, index) => ({
+        kind: 'polyline' as const,
+        closed: true,
+        vertices: points.map(([x, y]) => pt(x, y)),
+        ...(index === 0 ? { external: true } : {}),
+      })),
+      seeds: [pt(seedMm[0], seedMm[1])],
+      ...(solid
+        ? {}
+        : {
+            definitionLines: (options.patternLinesMm ?? CONCRETE_PATTERN_LINES_MM).map((line) => ({
+              angle: line.angle,
+              base: pt(line.base.x, line.base.y),
+              offset: pt(line.offset.x, line.offset.y),
+              dashes: line.dashes.map((dash) => len(dash)),
+            })),
+          }),
+    } satisfies Entity);
+    for (const points of loopsMm) {
+      for (const [x, y] of points) bounds.add(x, y);
+    }
+  };
+  /** Axis-aligned rectangle corners (mm) as a closed hatch/polyline loop. */
+  const rectLoopMm = (
+    uMin: number,
+    uMax: number,
+    yMin: number,
+    yMax: number,
+  ): readonly (readonly [number, number])[] => [
+    [uMin, yMin],
+    [uMax, yMin],
+    [uMax, yMax],
+    [uMin, yMax],
+  ];
+  /** Seed point at the centre of a shape's bounding box (mm). */
+  const bboxCenterMm = (
+    points: readonly (readonly [number, number])[],
+  ): readonly [number, number] => {
+    const xs = points.map(([x]) => x);
+    const ys = points.map(([, y]) => y);
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   };
 
   /** Filled-look triangular arrowhead (two oblique segments) at a leader/dimension end. */
@@ -767,40 +1028,94 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     const profileShifted = section.profileOutlineMm.map(
       ([u, z]) => [u, z + sectionBaseY] as const,
     );
-    pushPolyline('S-CONC-OTLN', profileShifted, true);
-    if (section.blindingProfileMm) {
-      pushPolyline(
-        'S-CONC-BLND',
-        section.blindingProfileMm.map(([u, z]) => [u, z + sectionBaseY] as const),
-        true,
-      );
-    }
-    const colHalf = section.columnProfileMm.widthMm / 2;
-    let supportTopZ = topZ;
-    if (section.pedestalProfileMm) {
-      const pedHalf = section.pedestalProfileMm.widthMm / 2;
-      pushPolyline(
-        'S-CONC-OTLN',
-        [
-          [section.pedestalProfileMm.centerUMm - pedHalf, topZ],
-          [section.pedestalProfileMm.centerUMm + pedHalf, topZ],
-          [section.pedestalProfileMm.centerUMm + pedHalf, topZ + section.pedestalProfileMm.heightMm],
-          [section.pedestalProfileMm.centerUMm - pedHalf, topZ + section.pedestalProfileMm.heightMm],
-        ],
-        true,
-      );
-      supportTopZ = topZ + section.pedestalProfileMm.heightMm;
-    }
-    pushPolyline(
-      'S-CONC-OTLN',
-      [
-        [section.columnProfileMm.centerUMm - colHalf, supportTopZ],
-        [section.columnProfileMm.centerUMm + colHalf, supportTopZ],
-        [section.columnProfileMm.centerUMm + colHalf, supportTopZ + section.columnProfileMm.pedestalHeightMm],
-        [section.columnProfileMm.centerUMm - colHalf, supportTopZ + section.columnProfileMm.pedestalHeightMm],
-      ],
-      true,
+    const blindingShifted = section.blindingProfileMm?.map(
+      ([u, z]) => [u, z + sectionBaseY] as const,
     );
+    const colHalf = section.columnProfileMm.widthMm / 2;
+    const supportTopZ = topZ + (section.pedestalProfileMm?.heightMm ?? 0);
+    const pedestalRectMm = section.pedestalProfileMm
+      ? rectLoopMm(
+          section.pedestalProfileMm.centerUMm - section.pedestalProfileMm.widthMm / 2,
+          section.pedestalProfileMm.centerUMm + section.pedestalProfileMm.widthMm / 2,
+          topZ,
+          topZ + section.pedestalProfileMm.heightMm,
+        )
+      : undefined;
+    const columnRectMm = rectLoopMm(
+      section.columnProfileMm.centerUMm - colHalf,
+      section.columnProfileMm.centerUMm + colHalf,
+      supportTopZ,
+      supportTopZ + section.columnProfileMm.pedestalHeightMm,
+    );
+    const uHalf = section.profileOutlineMm.reduce((max, [u]) => Math.max(max, Math.abs(u)), 0);
+
+    // --- Cut hatching, pushed before outlines and reinforcement so those stay on top ---
+    // Soil band below the ground-level line: outer loop + the cut members as
+    // island loops. Odd-parity (style 0) excludes the islands exactly: the
+    // member loops are interior-disjoint by construction (stacked concrete
+    // only ever touches, never overlaps), which is also the portable rule
+    // third-party CAD renderers implement consistently.
+    if (section.groundLevelZMm !== undefined) {
+      const yGl = sectionBaseY + section.groundLevelZMm;
+      const lowestZMm = Math.min(
+        ...profileShifted.map(([, z]) => z),
+        ...(blindingShifted ? blindingShifted.map(([, z]) => z) : []),
+      );
+      const yBandBottom = lowestZMm - SOIL_UNDERLAY_MM;
+      const bandHalfU = uHalf + 400;
+      if (yGl > yBandBottom) {
+        const islandLoops: (readonly (readonly [number, number])[])[] = [];
+        for (const shape of [profileShifted, pedestalRectMm, columnRectMm, blindingShifted]) {
+          if (!shape) continue;
+          const clipped = clipPolygonToRect(shape, -bandHalfU, bandHalfU, yBandBottom, yGl);
+          if (clipped.length >= 3) islandLoops.push(clipped);
+        }
+        pushHatch(
+          'S-SOIL-PATT',
+          [
+            rectLoopMm(-bandHalfU, bandHalfU, yBandBottom, yGl + SOIL_BAND_TOP_MARGIN_MM),
+            ...islandLoops,
+          ],
+          [0, yBandBottom + SOIL_UNDERLAY_MM / 2],
+          {
+            patternName: SOIL_PATTERN_NAME,
+            patternLinesMm: SOIL_PATTERN_LINES_MM,
+            scale: SOIL_HATCH_SCALE,
+          },
+        );
+      }
+    }
+    // Cut concrete poche: AR-CONC on every cut profile; blinding (plain
+    // concrete) gets the solid poche.
+    pushHatch('S-CONC-PATT', [profileShifted], bboxCenterMm(profileShifted), {
+      patternName: CONCRETE_PATTERN_NAME,
+      patternLinesMm: CONCRETE_PATTERN_LINES_MM,
+      scale: CONCRETE_HATCH_SCALE,
+    });
+    if (pedestalRectMm) {
+      pushHatch('S-CONC-PATT', [pedestalRectMm], bboxCenterMm(pedestalRectMm), {
+        patternName: CONCRETE_PATTERN_NAME,
+        patternLinesMm: CONCRETE_PATTERN_LINES_MM,
+        scale: CONCRETE_HATCH_SCALE,
+      });
+    }
+    pushHatch('S-CONC-PATT', [columnRectMm], bboxCenterMm(columnRectMm), {
+      patternName: CONCRETE_PATTERN_NAME,
+      patternLinesMm: CONCRETE_PATTERN_LINES_MM,
+      scale: CONCRETE_HATCH_SCALE,
+    });
+    if (blindingShifted) {
+      pushHatch('S-CONC-PATT', [blindingShifted], bboxCenterMm(blindingShifted), { solid: true });
+    }
+
+    pushPolyline('S-CONC-OTLN', profileShifted, true);
+    if (blindingShifted) {
+      pushPolyline('S-CONC-BLND', blindingShifted, true);
+    }
+    if (pedestalRectMm) {
+      pushPolyline('S-CONC-OTLN', pedestalRectMm, true);
+    }
+    pushPolyline('S-CONC-OTLN', columnRectMm, true);
     for (const bar of section.inPlaneBars) {
       pushLine(
         rebarLayerFor(bar.mat, bar.direction),
@@ -836,8 +1151,6 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
         );
       }
     }
-
-    const uHalf = section.profileOutlineMm.reduce((max, [u]) => Math.max(max, Math.abs(u)), 0);
 
     // Ground level line + datum level tags on the section's right side.
     const levelTags: readonly { z: number; text: string }[] = [

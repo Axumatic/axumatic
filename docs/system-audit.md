@@ -12,14 +12,15 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-13, after the PDF design-language parity)
+## Verification baseline (2026-12-13, after DXF cut hatching)
 
-- **15 packages · 133 / 133 tests · 0 failures** — desktop 35 · module 31 ·
-  application 12 · geometry 8 · database 7 · units 6 · dxf 5 · viewer-2d 5 ·
+- **15 packages · 134 / 134 tests · 0 failures** — desktop 35 · module 31 ·
+  application 12 · geometry 8 · database 7 · units 6 · dxf 6 · viewer-2d 5 ·
   pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 2 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 133/133/0 (layout polish) · 131/131/0 (Excel export) ·
+- Previous baselines: 133/133/0 (PDF design-language parity) ·
+  133/133/0 (layout polish) · 131/131/0 (Excel export) ·
   130/130/0 (PDF export) · 129/129/0 (sheet presentation) · 125/125/0 (P1.1) ·
   124/124/0 (P0.1) · 118/118/0 (2026-12-11 audit tree)
 
@@ -45,19 +46,21 @@ Enter details → Validate → Detail geometry → JSON artifacts → on-screen 
 ## DXF readiness (the AutoCAD deliverable)
 
 Foundations (real): `nasjidwg` 0.19.0 (MIT) ASCII DXF + DWG writer, `$INSUNITS`
-mapping, read-back + `auditDrawing()` self-verification; 11 standard structural
+mapping, read-back + `auditDrawing()` self-verification; 13 standard structural
 layers (AIA-style `S-*`, ACI colors, lineweights, linetypes):
 `S-CONC-OTLN`, `S-CONC-HIDD`, `S-REBR-MAIN`, `S-REBR-DIST`, `S-REBR-TOP`,
-`S-REBR-DOWL`, `S-CONC-BLND`, `S-ANNO-DIMS`, `S-ANNO-TEXT`, `S-GRID-AXIS`,
-`S-TITL-BLCK`. Content: plan outline + column, per-family rebar lines,
-dimensions, grid refs, sections + level labels, notes + non-certification
-notice. Status honestly flagged `experimental-pending-target-cad-verification`.
+`S-REBR-DOWL`, `S-CONC-BLND`, `S-CONC-PATT`, `S-SOIL-PATT`, `S-ANNO-DIMS`,
+`S-ANNO-TEXT`, `S-GRID-AXIS`, `S-TITL-BLCK`. Content: plan outline + column,
+per-family rebar lines, dimensions, grid refs, sections + level labels,
+cut-fill HATCH entities in the sections (`AR-CONC` concrete with aggregate
+dot lines; `EARTH` soil stipple around the members below ground level;
+blinding solid fill), notes + non-certification notice. Status honestly flagged `experimental-pending-target-cad-verification`.
 
 | Item | Screen sheets | DXF output |
 |---|---|---|
 | Dimension ticks + arrowheads, bold values | ✅ | ✅ since P1.1: extension lines, filled-look arrowheads, value above the line, chained offsets |
 | Bar mark callouts (chips: `01 · 4× Ø16 …`) | ✅ | ✅ since P1.1: `01  4-%%c16 @ 150` on ISO 3766 reference lines (shoulder + inclined leader + arrowhead), placed clear of geometry |
-| Cut hatching (concrete / soil) | ✅ | ❌ no HATCH entities (open, P2) |
+| Cut hatching (concrete / soil) | ✅ | ✅ HATCH entities: `AR-CONC` + `EARTH` ISO patterns, `S-CONC-PATT` / `S-SOIL-PATT` |
 | Title block + sheet frame | planned | ✅ since P1.1: ISO 7200 title block + sheet frame on `S-TITL-BLCK` |
 | Verified in real AutoCAD | — | ❌ pending target-CAD verification |
 | Export action in the app | — | ✅ since P0.1: File menu + sheet toolbar → real `.dxf` file, `{MARK}-plan-rev{N}.dxf` |
@@ -105,10 +108,53 @@ Keep it that way.
 | P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ☐ not started | |
 | P2 | Sheet presentation on screen — clone of the plan-view UI design (`design-reviews/12-footing-plan-view.png`, archived), both themes: full-bleed drawing pane (no card/frame/caption, no banner — per review), fixed UI title block (title + clay underline + SCALE + materials line), design steels (clay main / warm-white distribution + starters), aggregate-speckle plan poche, cream callout chips, clay section pills, grid bubbles, level markers | ✅ shipped | PR #27, reworked per design in PR #30 |
 | P2b | PDF parity with the design-cloned sheet presentation (light / print-ready theme per user): family colours + end-on leg dots, aggregate poche, cream chips, grid bubbles, A-A pills, sheet-style view titles, centred dims — inside the kept ISO frame + title block + schedules | ✅ shipped | PR #33 |
+| P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-13 — DXF cut hatching (HATCH entities)
+
+- **Goal**: P2 — HATCH entities in exported DXF, sections only: concrete `AR-CONC`
+  (ISO_PATTERN 45° lines + aggregate dot lines) on footing/pedestal/column and
+  `EARTH` soil stipple around members below ground level + solid blinding fill.
+- **Implementation** (`packages/exchange/dxf/src/index.ts`): two new layers
+  `S-CONC-PATT` (ACI 8) / `S-SOIL-PATT` (ACI 33) per NCS `PATT` convention;
+  `HatchDefLine` pattern data written mm-corrected (ISO data is inches × 25.4,
+  further × pattern scale — legend lines therefore carry 6.35 · 4.7625 · 2.38125
+  mm-based values); soil = underlay band (ground width + 400 each side, down to
+  the base − 150) minus member islands (footing, pedestal, blinding) via exact
+  parity fill; non-associative loops, external + derived flags, seed points;
+  soil `styleFlag 0` odd-parity. Construction detail: band top sits 0.25 mm
+  below ground level and island tops clip exactly at ground level (strictly
+  interior loops — see findings).
+- **Findings (FACT/INFERENCE)**:
+  1. ezdxf's matplotlib pattern rendering of multi-loop hatches is
+     **nondeterministic** (same file, same process: 5 renders → leaking
+     segments 9166/4360/1880/0/6016; `jiggle_origin` randomises per draw).
+     Rendered "leaks" are an ezdxf preview artifact, NOT file content — proven
+     by process-of-attribution runs (soil-only leak follows the soil band).
+     The DXF file semantics were verified deterministically instead: exact
+     loop dumps + a shapely parity reference render
+     (`design-reviews/dxf-hatch-reference.png`) showing the intended fill.
+  2. `styleFlag 1` (OUTERMOST) is non-portable: ezdxf's
+     `rendering_paths()` drops default-flagged boundary loops and floods
+     islands. Odd parity (style 0) is the portable, spec-default semantics —
+     kept.
+  3. A poked island loop (breaking out of the band to escape edge tangency) is
+     **parity-broken**: the poke region lies inside exactly one loop → gets
+     filled. Rejected. Final construction keeps every island strictly inside
+     the band (0.25 mm top margin) so parity is exact in every CAD kernel.
+  4. Anchor point coordinates in mm (kernel jiggle measured at ~1e-9, safe).
+- **Verification**: `pnpm test` 15 packages **134/134/0** (dxf 5 → 6: one new
+  hatching test asserting `HATCH` count + `S-CONC-PATT`/`S-SOIL-PATT` records
+  + pattern names) · `pnpm typecheck` 0 · `pnpm build` 0 · `auditDrawing()`
+  read-back findings 0 on the QA dump. Reference render
+  `design-reviews/dxf-hatch-reference.png` (deterministic parity witness).
+- **Still open**: real-AutoCAD rendering check (P1.2) remains the target-CAD
+  gate — ezdxf previews prove nothing about AutoCAD's pattern engine.
+
 
 ### 2026-12-13 — PDF deliverable: design-cloned sheet presentation (P2b)
 
