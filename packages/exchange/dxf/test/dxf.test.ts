@@ -29,6 +29,40 @@ function parseRawDxfGroupPairs(dxfText: string): readonly { code: number; value:
   return pairs;
 }
 
+/**
+ * Collects HATCH entity records from raw group-code pairs (0/HATCH until the
+ * next 0), exposing lookup by group code for independent verification.
+ */
+function collectHatches(
+  pairs: readonly { code: number; value: string }[],
+): readonly {
+  layer: string;
+  patternName: string;
+  first: (code: number) => string | undefined;
+}[] {
+  const hatches: { layer: string; patternName: string; first: (code: number) => string | undefined }[] =
+    [];
+  let record: { code: number; value: string }[] | null = null;
+  const flush = (): void => {
+    const captured = record;
+    if (captured && captured[0]?.value === 'HATCH') {
+      const get = (code: number) => captured.find((p) => p.code === code)?.value;
+      hatches.push({ layer: get(8) ?? '', patternName: get(2) ?? '', first: get });
+    }
+    record = null;
+  };
+  for (const pair of pairs) {
+    if (pair.code === 0) {
+      flush();
+      record = [pair];
+    } else if (record) {
+      record.push(pair);
+    }
+  }
+  flush();
+  return hatches;
+}
+
 describe('@axumatic/exchange-dxf (nasjidwg adapter + independent external DXF/DWG interoperability)', () => {
   it('generates audited R2018 ASCII DXF & native DWG verified by both independent group-code inspection and independent dxf-render parser', () => {
     const drawing = createStructuralCadDrawing({
@@ -503,6 +537,76 @@ describe('@axumatic/exchange-dxf optional feature coverage (spec §13: only enab
         0,
         `legacy payload must not draw on ${layer}`,
       );
+    }
+  });
+
+  it('cut hatching: AR-CONC concrete poche + EARTH soil hatch, non-associative, soil islands in outer style', () => {
+    const provenance = {
+      projectName: 'Bole Office Building',
+      elementMark: 'F1',
+      sourceObjectRevision: 1,
+      inputFingerprint: 'd'.repeat(64),
+      rulePackLabel: 'CES 149:2015 RulePack @1.0.0',
+      engineBuild: 'axumatic-test@0.1.0',
+      generatedAtIso: '2026-12-13T12:00:00.000Z',
+      reviewStatus: 'Draft for engineering review',
+    };
+    const bbsMethodLabel =
+      'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)';
+
+    // 1. Payload without ground level: concrete poche only, no soil hatch.
+    const { dxfText, auditFindings } = generateFootingDeliverableDxfText({
+      provenance,
+      dxfInsertUnits: 'mm',
+      drawing: DELIVERABLE_DRAWING_PAYLOAD as never,
+      bbsMethodLabel,
+    });
+    assert.equal(auditFindings.length, 0, JSON.stringify(auditFindings));
+    const hatches = collectHatches(parseRawDxfGroupPairs(dxfText));
+    assert.equal(hatches.length, 4, 'footing + column poche for each of the 2 sections');
+    for (const hatch of hatches) {
+      assert.equal(hatch.layer, 'S-CONC-PATT', 'concrete poche on the PATT layer');
+      assert.equal(hatch.patternName, 'AR-CONC');
+      assert.equal(hatch.first(70), '0', 'pattern hatch, not solid fill');
+      assert.equal(hatch.first(71), '0', 'non-associative: no boundary handles to dangle');
+      assert.ok(Number(hatch.first(78) ?? 0) >= 1, 'embedded pattern definition lines');
+      assert.ok(Number(hatch.first(91) ?? 0) >= 1, 'boundary loops');
+      assert.ok((Number(hatch.first(92) ?? 0) & 1) === 1, 'first loop carries the external bit');
+    }
+    assert.ok(
+      hatches.every((h) => h.layer !== 'S-SOIL-PATT'),
+      'no ground level in the payload -> no soil hatch entities',
+    );
+
+    // 2. Payload with ground level and blinding: soil band with member islands.
+    const ext = generateFootingDeliverableDxfText({
+      provenance,
+      dxfInsertUnits: 'mm',
+      drawing: EXTENDED_DRAWING as never,
+      bbsMethodLabel,
+    });
+    assert.equal(ext.auditFindings.length, 0, JSON.stringify(ext.auditFindings));
+    const extPairs = parseRawDxfGroupPairs(ext.dxfText);
+    const extHatches = collectHatches(extPairs);
+    // Per section: footing + pedestal + column poche + blinding solid + soil = 5.
+    assert.equal(extHatches.length, 10, 'hatches for both extended sections');
+    const solids = extHatches.filter((h) => h.first(70) === '1');
+    assert.equal(solids.length, 2, 'blinding plain-concrete solid poche per section');
+    for (const solid of solids) {
+      assert.equal(solid.layer, 'S-CONC-PATT');
+      assert.equal(solid.patternName, 'SOLID');
+    }
+    const soilHatches = extHatches.filter((h) => h.layer === 'S-SOIL-PATT');
+    assert.equal(soilHatches.length, 2, 'one soil hatch per section');
+    for (const soil of soilHatches) {
+      assert.equal(soil.patternName, 'EARTH');
+      assert.equal(soil.first(70), '0');
+      assert.equal(soil.first(71), '0', 'non-associative soil band');
+      assert.equal(soil.first(75), '0', 'odd parity: interior-disjoint member islands excluded exactly');
+      assert.ok(Number(soil.first(78) ?? 0) >= 1, 'embedded EARTH definition lines');
+      const loops = Number(soil.first(91) ?? 0);
+      assert.ok(loops >= 3, `band + footing + blinding island loops (got ${loops})`);
+      assert.ok((Number(soil.first(92) ?? 0) & 1) === 1, 'outer ring must carry the external bit');
     }
   });
 });
