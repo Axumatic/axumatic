@@ -16,10 +16,13 @@ import {
   createDeliverableExportRecord,
   isExportOutdated,
   prepareFootingDxfExport,
+  prepareFootingExcelExport,
   prepareFootingPdfExport,
   type DeliverableExportRecord,
   type PreparedDxfExport,
+  type PreparedExcelExport,
   type PreparedPdfExport,
+  type PdfExportSource,
 } from './deliverables.ts';
 import type { DeliverableBbsRow } from '@axumatic/exchange-pdf';
 import {
@@ -393,6 +396,19 @@ export class DesktopProjectSessionController {
    * FILE-005 revision-stamped file name and provenance-stamped title block.
    */
   async prepareFootingPdfExport(objectId: string): Promise<PreparedPdfExport> {
+    return prepareFootingPdfExport(this.#collectScheduleExportSource(objectId));
+  }
+
+  /**
+   * Composes the reinforcement-schedule + BBS workbook for a generated footing:
+   * FILE-005 revision-stamped file name and provenance in the workbook.
+   */
+  async prepareFootingExcelExport(objectId: string): Promise<PreparedExcelExport> {
+    return prepareFootingExcelExport(this.#collectScheduleExportSource(objectId));
+  }
+
+  /** Shared gathering for schedule-bearing deliverables (PDF, Excel). */
+  #collectScheduleExportSource(objectId: string): PdfExportSource {
     const repo = this.#activeRepository;
     if (!repo) {
       throw new Error('Open or create a project before exporting deliverables.');
@@ -422,7 +438,7 @@ export class DesktopProjectSessionController {
     if (!Array.isArray(scheduleRows)) {
       throw new Error('Generate artifacts before exporting the schedules.');
     }
-    return prepareFootingPdfExport({
+    return {
       projectName: project.name,
       elementMark: element.humanMark,
       elementInputFingerprint: element.inputFingerprint,
@@ -431,7 +447,7 @@ export class DesktopProjectSessionController {
       drawingProvenance: revision.provenance,
       preferences: project.preferences,
       scheduleRows: scheduleRows as readonly DeliverableBbsRow[],
-    });
+    };
   }
 
   /** Lifecycle records of deliverable files exported from this project (FILE-005). */
@@ -467,10 +483,10 @@ export class DesktopProjectSessionController {
 
   /** Builds the lifecycle record for a prepared export once its file path is known. */
   newDeliverableExportRecord(
-    prepared: PreparedDxfExport | PreparedPdfExport,
+    prepared: PreparedDxfExport | PreparedPdfExport | PreparedExcelExport,
     objectId: string,
     filePath: string,
-    kind: 'dxf' | 'pdf',
+    kind: 'dxf' | 'pdf' | 'xlsx',
   ): DeliverableExportRecord {
     return createDeliverableExportRecord({
       kind,

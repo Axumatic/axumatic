@@ -283,4 +283,43 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it('composes the Excel schedules workbook with FILE-005 name, provenance and tracked lifecycle', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const element = session.modeling.createFooting(
+        structuredClone(VALID_FOOTING_INPUT) as Record<string, any>,
+      );
+      const outcome = await session.modeling.generate(element.objectId);
+      assert.equal(outcome.status, 'completed', outcome.errorMessage ?? '');
+
+      const prepared = await session.prepareFootingExcelExport(element.objectId);
+      assert.equal(prepared.fileName, 'F1-reinforcement-schedules-rev1.xlsx');
+      // OOXML workbooks are ZIP containers (PK magic).
+      assert.equal(String.fromCharCode(...prepared.workbookBytes.subarray(0, 2)), 'PK');
+      assert.equal(prepared.provenance.elementMark, 'F1');
+      assert.equal(prepared.provenance.sourceObjectRevision, 1);
+      assert.equal(prepared.provenance.reviewStatus, REVIEW_STATUS_DRAFT);
+
+      const record = session.newDeliverableExportRecord(
+        prepared,
+        element.objectId,
+        join(dir, prepared.fileName),
+        'xlsx',
+      );
+      assert.equal(record.kind, 'xlsx');
+      session.registerDeliverableExport(record);
+
+      const records = session.listDeliverableExports();
+      assert.equal(records.length, 1);
+      assert.equal(
+        session.isDeliverableExportOutdated(records[0]!),
+        false,
+        'current right after export',
+      );
+    } finally {
+      session.closeActiveProject();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -21,6 +21,10 @@ import {
   generateFootingDeliverablePdfBytes,
   type DeliverableBbsRow,
 } from '@axumatic/exchange-pdf';
+import {
+  defaultDeliverablesWorkbookFileName,
+  generateDeliverablesWorkbookBuffer,
+} from '@axumatic/exchange-excel';
 import type { LengthUnit, UnitAndDraftingPreferences } from '@axumatic/engineering-units';
 
 /** Review status stamped into exported deliverables (non-certification wording). */
@@ -29,7 +33,7 @@ export const REVIEW_STATUS_DRAFT = 'Draft for engineering review';
 /** Lifecycle record of an exported deliverable file (FILE-005: revision-stamped, never silently reissued). */
 export type DeliverableExportRecord = {
   readonly id: string;
-  readonly kind: 'dxf' | 'pdf';
+  readonly kind: 'dxf' | 'pdf' | 'xlsx';
   readonly fileName: string;
   readonly filePath: string;
   readonly elementObjectId: string;
@@ -92,6 +96,14 @@ export type PreparedPdfExport = {
   readonly provenance: DeliverableExportProvenance;
 };
 
+export type ExcelExportSource = PdfExportSource;
+
+export type PreparedExcelExport = {
+  readonly fileName: string;
+  readonly workbookBytes: Uint8Array;
+  readonly provenance: DeliverableExportProvenance;
+};
+
 const BBS_METHOD_LABELS: Readonly<Record<string, string>> = Object.freeze({
   'mandrel-centerline-arc': 'ISO 3766 Method B — Exact Centerline Arc',
   'bend-deduction-2d': 'Detailing Convention — 2Ø Deduction (90°)',
@@ -130,7 +142,7 @@ export function isExportOutdated(
 
 /** Builds the lifecycle record for a prepared export once its file path is known. */
 export function createDeliverableExportRecord(args: {
-  readonly kind: 'dxf' | 'pdf';
+  readonly kind: 'dxf' | 'pdf' | 'xlsx';
   readonly fileName: string;
   readonly filePath: string;
   readonly provenance: DeliverableExportProvenance;
@@ -214,6 +226,40 @@ export async function prepareFootingPdfExport(source: PdfExportSource): Promise<
   return Object.freeze({
     fileName: defaultDeliverablePdfFileName(provenance),
     pdfBytes,
+    provenance,
+  });
+}
+
+/**
+ * Composes the reinforcement-schedule + BBS workbook (editable Excel deliverable):
+ * FILE-005 revision-stamped file name and provenance in the workbook.
+ */
+export async function prepareFootingExcelExport(
+  source: ExcelExportSource,
+): Promise<PreparedExcelExport> {
+  if (!source.drawingPayload || typeof source.drawingPayload !== 'object') {
+    throw new Error('Generate artifacts before exporting the drawing.');
+  }
+  const provenance = composeDeliverableProvenance(source);
+  const totalBars = source.scheduleRows.reduce((sum, row) => sum + row.quantity, 0);
+  const totalMassKg = source.scheduleRows.reduce((sum, row) => sum + row.totalMassKg, 0);
+  const workbookBytes = await generateDeliverablesWorkbookBuffer({
+    provenance,
+    preferences: source.preferences,
+    cutLengthMethodLabel: bbsMethodLabel(source.bbsCutLengthMethod),
+    scheduleRows: source.scheduleRows,
+    bbsRows: source.scheduleRows,
+    summaryNotes: [
+      `Total: ${totalBars} bars — ${totalMassKg.toFixed(2)} kg.`,
+      'Cut-length method reference: ES ISO 3766:2003 Clauses 7.2(e) / 7.3(e).',
+    ],
+    roundingNotes: [
+      `Cut lengths exact to 0.001 mm; presentation rounding step ${source.preferences.bbsCutLengthRoundingStepMm} mm per BBS preference.`,
+    ],
+  });
+  return Object.freeze({
+    fileName: defaultDeliverablesWorkbookFileName(provenance),
+    workbookBytes,
     provenance,
   });
 }

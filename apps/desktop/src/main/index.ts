@@ -460,6 +460,37 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('deliverables:export-xlsx', async (event, objectId: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof objectId !== 'string' || !objectId.trim()) {
+      throw new Error('Select a structural element before exporting.');
+    }
+    const session = ensureSession(sessionController);
+    try {
+      const prepared = await session.prepareFootingExcelExport(objectId);
+      if (!mainWindow) {
+        return Object.freeze({ ok: false, message: 'No active window.' });
+      }
+      const chosen = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export Excel',
+        defaultPath: prepared.fileName,
+        filters: [{ name: 'Excel reinforcement schedules', extensions: ['xlsx'] }],
+      });
+      if (chosen.canceled || !chosen.filePath) {
+        return Object.freeze({ ok: false, canceled: true });
+      }
+      await writeFile(chosen.filePath, prepared.workbookBytes);
+      const record = session.newDeliverableExportRecord(prepared, objectId, chosen.filePath, 'xlsx');
+      session.registerDeliverableExport(record);
+      return Object.freeze({ ok: true, filePath: chosen.filePath, fileName: prepared.fileName, record });
+    } catch (error) {
+      return Object.freeze({
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
   ipcMain.handle('deliverables:list-exports', (event) => {
     assertTrustedRenderer(event);
     const session = ensureSession(sessionController);

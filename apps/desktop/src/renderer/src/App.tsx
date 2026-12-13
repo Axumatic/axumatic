@@ -554,6 +554,28 @@ export function App() {
     }
   }, [workspace, refreshModeling]);
 
+  const exportExcel = useCallback(async () => {
+    if (!workspace) {
+      setMessage('Select a footing in the workspace first.');
+      return;
+    }
+    setMessage('Exporting Excel…');
+    try {
+      const result = await window.axumatic.deliverablesExportXlsx(workspace.element.objectId);
+      if (result.ok && result.fileName) {
+        setMessage(`Exported ${result.fileName} — reinforcement and bar bending schedules.`);
+      } else if (!result.canceled) {
+        setMessage(result.message ?? 'Export failed.');
+      } else {
+        setMessage('Ready');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Export failed.');
+    } finally {
+      await refreshModeling();
+    }
+  }, [workspace, refreshModeling]);
+
   // Project lifecycle: reload the element list whenever the active project changes.
   useEffect(() => {
     void refreshModeling();
@@ -746,6 +768,7 @@ export function App() {
       { label: 'Save Copy As…', kbd: 'Ctrl+Alt+S', disabled: busy || !project, action: () => void saveAs() },
       { label: 'Back Up Project…', kbd: 'Ctrl+Shift+S', disabled: busy || !project, action: () => void backup() },
       { label: 'Export PDF…', disabled: busy || !project || !workspace, action: () => void exportPdf() },
+      { label: 'Export Excel…', disabled: busy || !project || !workspace, action: () => void exportExcel() },
       { label: 'Export DXF…', disabled: busy || !project || !workspace, action: () => void exportDxf() },
       { label: 'Restore Project…', disabled: busy, action: () => void restore() },
       'sep',
@@ -1250,6 +1273,15 @@ export function App() {
                           title="Export the drawing sheet and reinforcement schedules as a PDF file"
                         >
                           EXPORT PDF
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary toolbar-generate"
+                          onClick={() => void exportExcel()}
+                          disabled={generating || !workspace.payloads['drawing-2d']}
+                          title="Export the reinforcement and bar bending schedules as an Excel workbook"
+                        >
+                          EXPORT EXCEL
                         </button>
                         <button
                           type="button"
