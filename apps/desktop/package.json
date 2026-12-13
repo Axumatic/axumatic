@@ -19,6 +19,7 @@
     "@axumatic/engineering-domain": "workspace:*",
     "@axumatic/engineering-units": "workspace:*",
     "@axumatic/exchange-dxf": "workspace:*",
+    "@axumatic/exchange-pdf": "workspace:*",
     "@axumatic/graphic-language": "workspace:*",
     "@axumatic/module-isolated-footing": "workspace:*",
     "@axumatic/platform-application": "workspace:*",

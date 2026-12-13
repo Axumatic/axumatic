@@ -418,7 +418,38 @@ function registerIpcHandlers(): void {
         return Object.freeze({ ok: false, canceled: true });
       }
       await writeFile(chosen.filePath, prepared.dxfText, 'utf8');
-      const record = session.newDeliverableExportRecord(prepared, objectId, chosen.filePath);
+      const record = session.newDeliverableExportRecord(prepared, objectId, chosen.filePath, 'dxf');
+      session.registerDeliverableExport(record);
+      return Object.freeze({ ok: true, filePath: chosen.filePath, fileName: prepared.fileName, record });
+    } catch (error) {
+      return Object.freeze({
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  ipcMain.handle('deliverables:export-pdf', async (event, objectId: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof objectId !== 'string' || !objectId.trim()) {
+      throw new Error('Select a structural element before exporting.');
+    }
+    const session = ensureSession(sessionController);
+    try {
+      const prepared = await session.prepareFootingPdfExport(objectId);
+      if (!mainWindow) {
+        return Object.freeze({ ok: false, message: 'No active window.' });
+      }
+      const chosen = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export PDF',
+        defaultPath: prepared.fileName,
+        filters: [{ name: 'PDF drawing sheet + schedules', extensions: ['pdf'] }],
+      });
+      if (chosen.canceled || !chosen.filePath) {
+        return Object.freeze({ ok: false, canceled: true });
+      }
+      await writeFile(chosen.filePath, prepared.pdfBytes);
+      const record = session.newDeliverableExportRecord(prepared, objectId, chosen.filePath, 'pdf');
       session.registerDeliverableExport(record);
       return Object.freeze({ ok: true, filePath: chosen.filePath, fileName: prepared.fileName, record });
     } catch (error) {

@@ -532,6 +532,28 @@ export function App() {
     }
   }, [workspace, refreshModeling]);
 
+  const exportPdf = useCallback(async () => {
+    if (!workspace) {
+      setMessage('Select a footing in the workspace first.');
+      return;
+    }
+    setMessage('Exporting PDF…');
+    try {
+      const result = await window.axumatic.deliverablesExportPdf(workspace.element.objectId);
+      if (result.ok && result.fileName) {
+        setMessage(`Exported ${result.fileName} — drawing sheet and reinforcement schedules.`);
+      } else if (!result.canceled) {
+        setMessage(result.message ?? 'Export failed.');
+      } else {
+        setMessage('Ready');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Export failed.');
+    } finally {
+      await refreshModeling();
+    }
+  }, [workspace, refreshModeling]);
+
   // Project lifecycle: reload the element list whenever the active project changes.
   useEffect(() => {
     void refreshModeling();
@@ -723,6 +745,7 @@ export function App() {
       'sep',
       { label: 'Save Copy As…', kbd: 'Ctrl+Alt+S', disabled: busy || !project, action: () => void saveAs() },
       { label: 'Back Up Project…', kbd: 'Ctrl+Shift+S', disabled: busy || !project, action: () => void backup() },
+      { label: 'Export PDF…', disabled: busy || !project || !workspace, action: () => void exportPdf() },
       { label: 'Export DXF…', disabled: busy || !project || !workspace, action: () => void exportDxf() },
       { label: 'Restore Project…', disabled: busy, action: () => void restore() },
       'sep',
@@ -1218,6 +1241,15 @@ export function App() {
                             : workspace.element.slots.some((slot) => slot.currentRevisionId)
                               ? 'REGENERATE'
                               : 'GENERATE'}
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary toolbar-generate"
+                          onClick={() => void exportPdf()}
+                          disabled={generating || !workspace.payloads['drawing-2d']}
+                          title="Export the drawing sheet and reinforcement schedules as a PDF file"
+                        >
+                          EXPORT PDF
                         </button>
                         <button
                           type="button"
@@ -4002,7 +4034,8 @@ function ModelingPropertiesPanel({
               <div className="export-rec-main">
                 <b>{record.fileName}</b>
                 <small>
-                  Rev {record.sourceObjectRevision} · {record.exportedAtIso.slice(0, 10)}
+                  {record.kind.toUpperCase()} · Rev {record.sourceObjectRevision} ·{' '}
+                  {record.exportedAtIso.slice(0, 10)}
                 </small>
               </div>
               <span className={`export-chip${record.outdated ? ' outdated' : ''}`}>
