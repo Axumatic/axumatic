@@ -31,6 +31,8 @@ const axumaticBridge = Object.freeze({
   modelingPreviewFooting: (input: unknown) => ipcRenderer.invoke('modeling:preview-footing', input),
   modelingGenerate: (objectId: string) => ipcRenderer.invoke('modeling:generate', objectId),
   modelingGetWorkspace: (objectId: string) => ipcRenderer.invoke('modeling:get-workspace', objectId),
+  deliverablesExportDxf: (objectId: string) => ipcRenderer.invoke('deliverables:export-dxf', objectId),
+  deliverablesListExports: () => ipcRenderer.invoke('deliverables:list-exports'),
   onCommand: (callback: (command: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, command: string) => callback(command);
     ipcRenderer.on('app:command', listener);

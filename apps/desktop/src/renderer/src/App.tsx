@@ -13,6 +13,7 @@ import {
   type UnitPresetId,
 } from '@axumatic/engineering-units';
 import type {
+  DeliverableExportView,
   ModelingCreateResult,
   ModelingPreviewResult,
   ModelingElementSummary,
@@ -218,6 +219,7 @@ export function App() {
   const [sectionTab, setSectionTab] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [modelingRefreshTick, setModelingRefreshTick] = useState(0);
+  const [deliverableExports, setDeliverableExports] = useState<readonly DeliverableExportView[]>([]);
   // Screen 04 sidebar: dock collapse + tree expansion (default expanded per design).
   const [explorerCollapsed, setExplorerCollapsed] = useState(false);
   const [propertiesCollapsed, setPropertiesCollapsed] = useState(false);
@@ -448,15 +450,18 @@ export function App() {
       setElements([]);
       setWorkspace(null);
       setModelTasks([]);
+      setDeliverableExports([]);
       return;
     }
     try {
-      const [list, tasks] = await Promise.all([
+      const [list, tasks, exports] = await Promise.all([
         window.axumatic.modelingListElements(),
         window.axumatic.modelingListTasks(),
+        window.axumatic.deliverablesListExports(),
       ]);
       setElements(list);
       setModelTasks(tasks);
+      setDeliverableExports(exports);
     } catch {
       // Project closed concurrently — keep the last-known UI state.
     }
@@ -496,6 +501,30 @@ export function App() {
     },
     [loadWorkspace, refreshModeling],
   );
+
+  const exportDxf = useCallback(async () => {
+    if (!workspace) {
+      setMessage('Select a footing in the workspace first.');
+      return;
+    }
+    setMessage('Exporting DXF…');
+    try {
+      const result = await window.axumatic.deliverablesExportDxf(workspace.element.objectId);
+      if (result.ok && result.fileName) {
+        setMessage(
+          `Exported ${result.fileName} — experimental DXF export; verify in AutoCAD before issuing.`,
+        );
+      } else if (!result.canceled) {
+        setMessage(result.message ?? 'Export failed.');
+      } else {
+        setMessage('Ready');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Export failed.');
+    } finally {
+      await refreshModeling();
+    }
+  }, [workspace, refreshModeling]);
 
   // Project lifecycle: reload the element list whenever the active project changes.
   useEffect(() => {
@@ -688,6 +717,7 @@ export function App() {
       'sep',
       { label: 'Save Copy As…', kbd: 'Ctrl+Alt+S', disabled: busy || !project, action: () => void saveAs() },
       { label: 'Back Up Project…', kbd: 'Ctrl+Shift+S', disabled: busy || !project, action: () => void backup() },
+      { label: 'Export DXF…', disabled: busy || !project || !workspace, action: () => void exportDxf() },
       { label: 'Restore Project…', disabled: busy, action: () => void restore() },
       'sep',
       { label: 'Close Project', kbd: 'Ctrl+W', disabled: busy || !project, action: () => void closeProject() },
@@ -1183,6 +1213,15 @@ export function App() {
                               ? 'REGENERATE'
                               : 'GENERATE'}
                         </button>
+                        <button
+                          type="button"
+                          className="button-secondary toolbar-generate"
+                          onClick={() => void exportDxf()}
+                          disabled={generating || !workspace.payloads['drawing-2d']}
+                          title="Export the generated drawing as a DXF file — experimental export, pending target-CAD verification"
+                        >
+                          EXPORT DXF
+                        </button>
                       </>
                     ) : (
                       <>
@@ -1337,6 +1376,9 @@ export function App() {
                       workspace={workspace}
                       memberUnit={projectUnits?.memberDimensionUnit ?? 'mm'}
                       onChanged={() => void refreshModeling()}
+                      exports={deliverableExports.filter(
+                        (record) => record.elementObjectId === workspace?.element.objectId,
+                      )}
                     />
                   </aside>
                 )}
@@ -3638,10 +3680,12 @@ function ModelingPropertiesPanel({
   workspace,
   memberUnit,
   onChanged,
+  exports,
 }: {
   workspace: ModelingWorkspace | null;
   memberUnit: 'mm' | 'cm' | 'm';
   onChanged: () => void;
+  exports: readonly DeliverableExportView[];
 }) {
   const input = (workspace?.element.authoritativeInput ?? {}) as Record<string, unknown>;
   const fingerprint = workspace?.element.inputFingerprint ?? '';
@@ -3938,6 +3982,24 @@ function ModelingPropertiesPanel({
         <InspectorRow label="Input fingerprint" value={element.inputFingerprint.slice(0, 16)} />
       </InspectorSection>
 
+      {exports.length > 0 ? (
+        <InspectorSection title={`Deliverable exports (${exports.length})`}>
+          {exports.map((record) => (
+            <div key={record.id} className="export-rec">
+              <div className="export-rec-main">
+                <b>{record.fileName}</b>
+                <small>
+                  Rev {record.sourceObjectRevision} · {record.exportedAtIso.slice(0, 10)}
+                </small>
+              </div>
+              <span className={`export-chip${record.outdated ? ' outdated' : ''}`}>
+                {record.outdated ? 'OUTDATED' : 'CURRENT'}
+              </span>
+            </div>
+          ))}
+        </InspectorSection>
+      ) : null}
+
       <div className={`review-card ${anyStale ? 'stale' : generated ? 'current' : 'pending'}`}>
         <div className="review-card-head">
           <b>REVIEW STATUS</b>
@@ -3949,7 +4011,7 @@ function ModelingPropertiesPanel({
       <div className="inspector-actions">
         {formError ? <small className="inspector-edit-error">{formError}</small> : null}
         <div className="inspector-actions-row">
-          <button type="button" className="button-ghost" onClick={reset} disabled={!dirty || saving}>
+          <button type="button" className="button-outline" onClick={reset} disabled={!dirty || saving}>
             Reset
           </button>
           <button

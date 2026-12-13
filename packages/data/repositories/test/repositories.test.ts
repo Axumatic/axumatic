@@ -348,4 +348,24 @@ describe('@axumatic/data-repositories (Step 2 SQLite domain persistence, stalene
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it('round-trips lightweight project metadata key/value records (deliverable exports)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ax-repo-meta-'));
+    const filePath = join(dir, 'Metadata.axp');
+    try {
+      const db = await projectStorage.create(filePath);
+      const repo = new ProjectDomainRepository(db);
+      repo.ensureProjectHydrated();
+
+      assert.equal(repo.readProjectMetadata('deliverable-exports'), null);
+      repo.writeProjectMetadata('deliverable-exports', '[{"id":"a"}]');
+      assert.equal(repo.readProjectMetadata('deliverable-exports'), '[{"id":"a"}]');
+      repo.writeProjectMetadata('deliverable-exports', '[{"id":"a"},{"id":"b"}]');
+      assert.equal(repo.readProjectMetadata('deliverable-exports'), '[{"id":"a"},{"id":"b"}]');
+
+      db.close();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

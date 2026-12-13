@@ -1408,4 +1408,19 @@ export class ProjectDomainRepository {
       updatedAtIso: s.updated_at,
     });
   }
+
+  /** Lightweight key/value project metadata (`ax_storage_metadata`), e.g. deliverable export records. */
+  readProjectMetadata(key: string): string | null {
+    return this.#db.transaction((tx) => {
+      const row = tx.get<{ value: string }>('SELECT value FROM ax_storage_metadata WHERE key = ?', [key]);
+      return row ? row.value : null;
+    });
+  }
+
+  /** Upserts lightweight key/value project metadata (`ax_storage_metadata`). */
+  writeProjectMetadata(key: string, value: string): void {
+    this.#db.transaction((tx) => {
+      tx.run('INSERT OR REPLACE INTO ax_storage_metadata (key, value) VALUES (?, ?)', [key, value]);
+    });
+  }
 }
