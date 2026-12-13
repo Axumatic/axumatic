@@ -12,16 +12,16 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-13, after the plan-view sheet design clone)
+## Verification baseline (2026-12-13, after the PDF design-language parity)
 
-- **15 packages · 131 / 131 tests · 0 failures** — desktop 35 · module 29 ·
+- **15 packages · 133 / 133 tests · 0 failures** — desktop 35 · module 31 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 5 · viewer-2d 5 ·
   pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 2 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 131/131/0 (after P0.3 Excel export) · 130/130/0 (after
-  P0.2 PDF export) · 129/129/0 (after sheet presentation) · 125/125/0 (after
-  P1.1) · 124/124/0 (after P0.1) · 118/118/0 (2026-12-11 audit tree)
+- Previous baselines: 133/133/0 (layout polish) · 131/131/0 (Excel export) ·
+  130/130/0 (PDF export) · 129/129/0 (sheet presentation) · 125/125/0 (P1.1) ·
+  124/124/0 (P0.1) · 118/118/0 (2026-12-11 audit tree)
 
 ## Current status (audit summary)
 
@@ -104,11 +104,32 @@ Keep it that way.
 | P1.1 | DXF drafting quality: dimension ticks/arrowheads, bar mark callouts, title block content | ✅ shipped | PR #26 |
 | P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ☐ not started | |
 | P2 | Sheet presentation on screen — clone of the plan-view UI design (`design-reviews/12-footing-plan-view.png`, archived), both themes: full-bleed drawing pane (no card/frame/caption, no banner — per review), fixed UI title block (title + clay underline + SCALE + materials line), design steels (clay main / warm-white distribution + starters), aggregate-speckle plan poche, cream callout chips, clay section pills, grid bubbles, level markers | ✅ shipped | PR #27, reworked per design in PR #30 |
-| P2b | PDF parity with the current design-cloned sheet presentation | ☐ not started | |
+| P2b | PDF parity with the design-cloned sheet presentation (light / print-ready theme per user): family colours + end-on leg dots, aggregate poche, cream chips, grid bubbles, A-A pills, sheet-style view titles, centred dims — inside the kept ISO frame + title block + schedules | ✅ shipped | PR #33 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-13 — PDF deliverable: design-cloned sheet presentation (P2b)
+
+- Exported PDF page 1 now speaks the workspace sheet's graphic language in the **light
+  (print-ready) variant** (user's choice): warm-white paper `#F7F6F2`, ink `#2B2724`, clay
+  accent `#DF895E`, clay mains `#B85F38` / ink distributions, dashed top mats, end-on leg dots
+  per bar shape (U = both run ends, L = staggered, straight = none) with section leg stubs,
+  deterministic aggregate speckle poche, opaque column/pedestal, chain-dot grid axes + bubbles,
+  cream callout chips with leaders and junction dots (opaque chips cover crossing lines),
+  clay A-A pills with short stubs, soil hatch + GL/TOF level markers, and sheet-style view
+  titles (`PLAN — F1 · 400 mm · C25` + clay underline + `SCALE 1:N` + `CONCRETE … · REBAR … ·
+  ETHIOPIAN STANDARD`, steel grade threaded from the schedule rows). The ISO frame, 38 mm title
+  block, legend/notes, schedule pages, notices and PDF metadata are unchanged deliverable
+  requirements. Palette values are mirrored locally (this adapter never imports the
+  graphic-language module).
+- PDF bugs caught in render QA and fixed: grid bubbles were sized in model millimetres (giant
+  paper-filled discs hid the plan); `align: 'center'` without a width detaches PDFKit text from
+  its anchor (dimension values now centred by measured string width); section level text
+  collided with the view's SCALE line (moved below the profile).
+- **Verification**: `pnpm test` 15 packages **133/133/0** · `pnpm typecheck` 0 · `pnpm build` 0 ·
+  render QA `design-reviews/pdf-p2b-page1.png`.
 
 ### 2026-12-13 — Plan annotation layout polish (review observations)
 

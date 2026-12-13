@@ -186,6 +186,7 @@ export interface FootingDrawing2DPayloadV1 {
       readonly layer: 'lower' | 'upper';
       readonly barMark: string;
       readonly barDiameterMm: number;
+      readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
       readonly hookHeightMm: number;
       readonly count: number;
       readonly callout?: string;
@@ -224,6 +225,8 @@ export interface FootingDrawing2DPayloadV1 {
       readonly direction: 'alongLength' | 'alongWidth';
       readonly layer: 'lower' | 'upper';
       readonly barDiameterMm: number;
+      readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
+      readonly legEnds?: 'both' | 'start' | 'end';
       readonly hookHeightMm: number;
       readonly zCenterMm: number;
       readonly uFromMm: number;
@@ -272,6 +275,8 @@ export interface FootingDeliverablePdfInput {
   readonly provenance: DeliverableExportProvenance;
   readonly preferences: UnitAndDraftingPreferences;
   readonly drawing: FootingDrawing2DPayloadV1;
+  /** Reinforcing steel grade for the sheet materials line (mirrors the sheet header). */
+  readonly steelGradeId?: string;
   readonly bbsMethodLabel: string;
   readonly scheduleRows: readonly DeliverableScheduleRow[];
   readonly bbsRows: readonly DeliverableBbsRow[];
@@ -287,6 +292,29 @@ export function defaultDeliverablePdfFileName(
 }
 
 const STANDARD_SHEET_SCALES = [10, 20, 25, 50, 100] as const;
+
+/**
+ * Design-cloned sheet presentation, light (print) variant. These values mirror
+ * the workspace sheet's resolved light palette by VALUE only — this adapter
+ * never imports the graphic-language module (adapter isolation, ADR-0003).
+ */
+const SHEET = Object.freeze({
+  paper: '#F7F6F2',
+  ink: '#2B2724',
+  inkMuted: '#6E675F',
+  accent: '#DF895E',
+  rebarX: '#B85F38',
+  rebarY: '#2B2724',
+  rebarStarter: '#2B2724',
+  marker: '#1E2126',
+  chipFill: '#FFFFFF',
+  chipText: '#2B2724',
+  chipStroke: '#D8D3CC',
+  cutFill: '#EAE3D9',
+  aggregate: '#8A8178',
+  soilFill: '#F6E7C8',
+  soilLine: '#C9A86B',
+});
 
 type PdfDoc = InstanceType<typeof PDFDocument>;
 
@@ -363,8 +391,8 @@ export async function generateFootingDeliverablePdfBytes(
 
   // Choose the smallest standard scale 1:N that fits both views (exact 1:N zoom).
   const fitRatios = [
-    planLengthMm / leftW,
-    planWidthMm / (viewBottomMm - viewTopMm),
+    planLengthMm / (leftW - 40),
+    planWidthMm / (viewBottomMm - viewTopMm - 30),
     ...input.drawing.sections.flatMap((s) => {
       const uSpan = 2 * Math.abs(s.profileOutlineMm[0]![0]);
       return [
@@ -398,122 +426,486 @@ export async function generateFootingDeliverablePdfBytes(
     doc.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))));
 
     // ================= PAGE 1 — DRAWING SHEET =================
-    doc.lineWidth(1).rect(marginPt, marginPt, widthPt - 2 * marginPt, heightPt - 2 * marginPt).stroke('#111827');
+    // Design-cloned sheet presentation (light / print variant) inside the ISO
+    // deliverable frame: warm-white paper, ink line work, clay accents, cream
+    // callout chips, aggregate cut poche and end-on bar-leg dots. Values mirror
+    // the workspace sheet's resolved light palette; this adapter never imports
+    // the graphic-language module (adapter isolation, ADR-0003).
 
-    // --- Plan view ---
-    const planOriginX = leftX;
-    const planOriginY = viewTopMm + 8;
+    doc.rect(0, 0, widthPt, heightPt).fill(SHEET.paper);
+    doc.lineWidth(1).rect(marginPt, marginPt, widthPt - 2 * marginPt, heightPt - 2 * marginPt).stroke(SHEET.ink);
+
+    const materialsLabel = input.steelGradeId
+      ? `CONCRETE ${plan.concreteGradeId} · REBAR ${input.steelGradeId} · ETHIOPIAN STANDARD`
+      : `CONCRETE ${plan.concreteGradeId} · ETHIOPIAN STANDARD`;
+    const drawViewTitle = (xMm: number, yMm: number, title: string, scaleText: string): void => {
+      doc.font('Helvetica-Bold').fontSize(8.5).fillColor(SHEET.ink).text(title, mmToPdfPoints(xMm), mmToPdfPoints(yMm));
+      const underlineWpt = doc.widthOfString(title);
+      doc
+        .lineWidth(1.4)
+        .strokeColor(SHEET.accent)
+        .moveTo(mmToPdfPoints(xMm), mmToPdfPoints(yMm) + 10.5)
+        .lineTo(mmToPdfPoints(xMm) + underlineWpt, mmToPdfPoints(yMm) + 10.5)
+        .stroke();
+      doc.font('Helvetica').fontSize(6).fillColor(SHEET.ink).text(scaleText, mmToPdfPoints(xMm), mmToPdfPoints(yMm) + 13);
+      doc
+        .font('Helvetica')
+        .fontSize(5)
+        .fillColor(SHEET.inkMuted)
+        .text(materialsLabel, mmToPdfPoints(xMm), mmToPdfPoints(yMm) + 21);
+    };
+
+    // --- Plan view --- (sheet-mm mapping: y grows downward from the page top)
+    const planOriginX = leftX + Math.max(0, (leftW - planLengthMm / scaleN) / 2);
+    const planOriginY = viewTopMm + 26;
     const planX = (xMm: number) => mmToPdfPoints(planOriginX) + k(xMm + planLengthMm / 2);
     const planY = (yMm: number) => mmToPdfPoints(planOriginY) + k(planWidthMm / 2 - yMm);
+    const planSheetX = (xMm: number) => planOriginX + (xMm + planLengthMm / 2) / scaleN;
+    const planSheetY = (yMm: number) => planOriginY + (planWidthMm / 2 - yMm) / scaleN;
+    drawViewTitle(
+      leftX,
+      viewTopMm,
+      `PLAN — ${input.provenance.elementMark} · ${plan.thicknessMm} mm · ${plan.concreteGradeId}`,
+      `SCALE ${scaleLabel}`,
+    );
 
-    doc.font('Helvetica-Bold').fontSize(9).text('PLAN', mmToPdfPoints(leftX), mmToPdfPoints(viewTopMm));
-    doc.lineWidth(1.2).stroke('#111827');
-    const outline = plan.outlineMm;
-    doc
-      .moveTo(planX(outline[0]![0]), planY(outline[0]![1]))
-      .lineTo(planX(outline[1]![0]), planY(outline[1]![1]))
-      .lineTo(planX(outline[2]![0]), planY(outline[2]![1]))
-      .lineTo(planX(outline[3]![0]), planY(outline[3]![1]))
-      .closePath()
-      .stroke('#111827');
-    const col = plan.column.outlineMm;
-    doc.lineWidth(1).stroke('#374151');
+    /** Deterministic aggregate speckle (mirrors the sheet's aggregate-plan pattern). */
+    const SPECKLE: readonly (readonly [number, number])[] = [
+      [40, 55], [120, 30], [210, 70], [265, 140], [75, 150],
+      [160, 130], [240, 230], [50, 250], [140, 215], [200, 175],
+    ];
+    const drawSpeckle = (
+      minXpt: number,
+      minYpt: number,
+      maxXpt: number,
+      maxYpt: number,
+      stepPt: number,
+      color: string,
+    ): void => {
+      doc.fillColor(color);
+      for (let ty = minYpt; ty <= maxYpt + 1; ty += stepPt) {
+        for (let tx = minXpt; tx <= maxXpt + 1; tx += stepPt) {
+          for (const [sx, sy] of SPECKLE) {
+            const px = tx + (sx / 300) * stepPt;
+            const py = ty + (sy / 300) * stepPt;
+            if (px < minXpt || px > maxXpt || py < minYpt || py > maxYpt) continue;
+            doc.circle(px, py, Math.max(stepPt * 0.035, 0.35)).fill(color);
+          }
+        }
+      }
+    };
+
+    // Chips + leaders render LAST: opaque chips cover crossing lines and dots
+    // (the sheet's chip rule). Geometry draws first, annotations flush at the end.
+    const deferredAnnotations: (() => void)[] = [];
+    const deferAnnotation = (draw: () => void): void => {
+      deferredAnnotations.push(draw);
+    };
+    /** Callout chip (cream label, ink text) centred at sheet-mm coordinates. */
+    const drawChip = (
+      atXmm: number,
+      atYmm: number,
+      label: string,
+      options: { readonly pill?: boolean } = {},
+    ): void => {
+      const textPt = 5.6;
+      doc.font('Helvetica').fontSize(textPt);
+      const wMm = doc.widthOfString(label) / mmToPdfPoints(1) + 3.4;
+      const hMm = 5.2;
+      const x = mmToPdfPoints(atXmm - wMm / 2);
+      const y = mmToPdfPoints(atYmm - hMm / 2);
+      doc.roundedRect(x, y, mmToPdfPoints(wMm), mmToPdfPoints(hMm), mmToPdfPoints(1.1));
+      if (options.pill) {
+        doc.fillAndStroke(SHEET.accent, SHEET.accent);
+        doc.font('Helvetica-Bold').fontSize(textPt).fillColor(SHEET.paper);
+      } else {
+        doc.fillAndStroke(SHEET.chipFill, SHEET.chipStroke);
+        doc.font('Helvetica').fontSize(textPt).fillColor(SHEET.chipText);
+      }
+      doc.text(label, x, y + mmToPdfPoints(hMm / 2) - textPt * 0.62, {
+        width: mmToPdfPoints(wMm),
+        align: 'center',
+        lineBreak: false,
+      });
+    };
+    /** Reference leader + junction dot (ISO 3766 marking language). */
+    const drawLeader = (fromXmm: number, fromYmm: number, toXmm: number, toYmm: number): void => {
+      doc
+        .lineWidth(0.4)
+        .strokeColor(SHEET.ink)
+        .moveTo(mmToPdfPoints(fromXmm), mmToPdfPoints(fromYmm))
+        .lineTo(mmToPdfPoints(toXmm), mmToPdfPoints(toYmm))
+        .stroke();
+      doc.circle(mmToPdfPoints(toXmm), mmToPdfPoints(toYmm), 1.1).fill(SHEET.ink);
+    };
+    /** Filled triangular arrowhead pointing along (tipX, tipY) → (tailX, tailY). */
+    const drawArrow = (tipXpt: number, tipYpt: number, tailXpt: number, tailYpt: number): void => {
+      const dx = tailXpt - tipXpt;
+      const dy = tailYpt - tipYpt;
+      const mag = Math.hypot(dx, dy) || 1;
+      const ux = dx / mag;
+      const uy = dy / mag;
+      const len = 3.2;
+      const half = 1.15;
+      doc
+        .polygon(
+          [tipXpt, tipYpt],
+          [tipXpt + ux * len - uy * half, tipYpt + uy * len + ux * half],
+          [tipXpt + ux * len + uy * half, tipYpt + uy * len - ux * half],
+        )
+        .fill(SHEET.ink);
+    };
+    /** Dimension: extension lines + arrowed line + bold centred value. */
+    const drawDimension = (dim: {
+      readonly label: string;
+      readonly fromMm: readonly [number, number];
+      readonly toMm: readonly [number, number];
+    }): void => {
+      const horizontal =
+        Math.abs(dim.toMm[0] - dim.fromMm[0]) >= Math.abs(dim.toMm[1] - dim.fromMm[1]);
+      const colPts = plan.column.outlineMm;
+      const colCenterX = colPts.reduce((s, p) => s + p[0], 0) / colPts.length;
+      const colCenterY = colPts.reduce((s, p) => s + p[1], 0) / colPts.length;
+      if (horizontal) {
+        const edgeY = dim.fromMm[1];
+        const shifted =
+          edgeY <= -planWidthMm / 2 + 5 ? -planWidthMm / 2 - 320 : edgeY >= planWidthMm / 2 - 5 ? planWidthMm / 2 + 320 : null;
+        let lineY = edgeY;
+        let awayY = 0;
+        if (shifted !== null) {
+          lineY = shifted;
+        } else {
+          awayY = edgeY < colCenterY ? -1 : 1;
+          lineY = edgeY + awayY * 320;
+          for (const wx of [dim.fromMm[0], dim.toMm[0]]) {
+            doc
+              .lineWidth(0.35)
+              .strokeColor(SHEET.inkMuted)
+              .moveTo(planX(wx), planY(edgeY))
+              .lineTo(planX(wx), planY(lineY + awayY * 60))
+              .stroke();
+          }
+        }
+        doc
+          .lineWidth(0.5)
+          .strokeColor(SHEET.ink)
+          .moveTo(planX(dim.fromMm[0]), planY(lineY))
+          .lineTo(planX(dim.toMm[0]), planY(lineY))
+          .stroke();
+        drawArrow(planX(dim.fromMm[0]), planY(lineY), planX(dim.toMm[0]), planY(lineY));
+        drawArrow(planX(dim.toMm[0]), planY(lineY), planX(dim.fromMm[0]), planY(lineY));
+        for (const wx of [dim.fromMm[0], dim.toMm[0]]) {
+          doc
+            .lineWidth(0.35)
+            .strokeColor(SHEET.ink)
+            .moveTo(planX(wx), planY(lineY) - 2)
+            .lineTo(planX(wx), planY(lineY) + 2)
+            .stroke();
+        }
+        const textY =
+          shifted !== null ? (shifted > edgeY ? lineY - 150 : lineY + 150) : lineY - awayY * 150;
+        const mx = (dim.fromMm[0] + dim.toMm[0]) / 2;
+        doc.font('Helvetica-Bold').fontSize(6).fillColor(SHEET.ink);
+        // PDFKit left-anchors text; centre the value on the dim line manually.
+        doc.text(dim.label, planX(mx) - doc.widthOfString(dim.label) / 2, planY(textY), {
+          lineBreak: false,
+        });
+      } else {
+        const edgeX = dim.fromMm[0];
+        const shifted =
+          edgeX <= -planLengthMm / 2 + 5 ? -planLengthMm / 2 - 320 : edgeX >= planLengthMm / 2 - 5 ? planLengthMm / 2 + 320 : null;
+        let lineX = edgeX;
+        let awayX = 0;
+        if (shifted !== null) {
+          lineX = shifted;
+        } else {
+          awayX = edgeX < colCenterX ? -1 : 1;
+          lineX = edgeX + awayX * 320;
+          for (const wy of [dim.fromMm[1], dim.toMm[1]]) {
+            doc
+              .lineWidth(0.35)
+              .strokeColor(SHEET.inkMuted)
+              .moveTo(planX(edgeX), planY(wy))
+              .lineTo(planX(lineX + awayX * 60), planY(wy))
+              .stroke();
+          }
+        }
+        doc
+          .lineWidth(0.5)
+          .strokeColor(SHEET.ink)
+          .moveTo(planX(lineX), planY(dim.fromMm[1]))
+          .lineTo(planX(lineX), planY(dim.toMm[1]))
+          .stroke();
+        drawArrow(planX(lineX), planY(dim.fromMm[1]), planX(lineX), planY(dim.toMm[1]));
+        drawArrow(planX(lineX), planY(dim.toMm[1]), planX(lineX), planY(dim.fromMm[1]));
+        for (const wy of [dim.fromMm[1], dim.toMm[1]]) {
+          doc
+            .lineWidth(0.35)
+            .strokeColor(SHEET.ink)
+            .moveTo(planX(lineX) - 2, planY(wy))
+            .lineTo(planX(lineX) + 2, planY(wy))
+            .stroke();
+        }
+        const textX =
+          shifted !== null ? (shifted > edgeX ? lineX + 150 : lineX - 150) : lineX - awayX * 150;
+        const my = (dim.fromMm[1] + dim.toMm[1]) / 2;
+        doc.font('Helvetica-Bold').fontSize(6).fillColor(SHEET.ink);
+        doc.text(dim.label, planX(textX) - doc.widthOfString(dim.label) / 2, planY(my) - 2, {
+          lineBreak: false,
+        });
+      }
+    };
+
+    // Blinding (construction outline, dashed) around the footing.
     if (plan.blinding) {
       const bl = plan.blinding.outlineMm;
-      doc.lineWidth(0.6).stroke('#6b7280');
+      doc.dash(3, { space: 2 }).lineWidth(0.5).strokeColor(SHEET.inkMuted);
       doc
         .moveTo(planX(bl[0]![0]), planY(bl[0]![1]))
         .lineTo(planX(bl[1]![0]), planY(bl[1]![1]))
         .lineTo(planX(bl[2]![0]), planY(bl[2]![1]))
         .lineTo(planX(bl[3]![0]), planY(bl[3]![1]))
         .closePath()
-        .stroke('#6b7280');
-    }
-    if (plan.pedestal) {
-      const ped = plan.pedestal.outlineMm;
-      doc.lineWidth(0.8).stroke('#374151');
-      doc
-        .moveTo(planX(ped[0]![0]), planY(ped[0]![1]))
-        .lineTo(planX(ped[1]![0]), planY(ped[1]![1]))
-        .lineTo(planX(ped[2]![0]), planY(ped[2]![1]))
-        .lineTo(planX(ped[3]![0]), planY(ped[3]![1]))
-        .closePath()
-        .stroke('#374151');
-    }
-    doc
-      .moveTo(planX(col[0]![0]), planY(col[0]![1]))
-      .lineTo(planX(col[1]![0]), planY(col[1]![1]))
-      .lineTo(planX(col[2]![0]), planY(col[2]![1]))
-      .lineTo(planX(col[3]![0]), planY(col[3]![1]))
-      .closePath()
-      .stroke('#374151');
-    if (plan.gridReference) {
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(7)
-        .fillColor('#111827')
-        .text(`GRID ${plan.gridReference}`, planX(outline[2]![0]) - 40, planY(outline[2]![1]) - 12);
-    }
-    if (plan.starterBars) {
-      doc.lineWidth(0.5).stroke('#a16207');
-      for (const [x, y] of plan.starterBars.positionsMm) {
-        doc.circle(planX(x), planY(y), Math.max(k(plan.starterBars.barDiameterMm / 2), 0.5)).stroke('#a16207');
-      }
-      doc
-        .font('Helvetica')
-        .fontSize(6)
-        .fillColor('#a16207')
-        .text(`${plan.starterBars.barMark} ${plan.starterBars.callout}`, planX(outline[0]![0]), planY(outline[0]![1]) + 14);
+        .stroke();
+      doc.undash();
     }
 
+    // Plan concrete: aggregate speckle poche clipped to the footing outline.
+    const outline = plan.outlineMm;
+    doc.save();
+    doc
+      .moveTo(planX(outline[0]![0]), planY(outline[0]![1]))
+      .lineTo(planX(outline[1]![0]), planY(outline[1]![1]))
+      .lineTo(planX(outline[2]![0]), planY(outline[2]![1]))
+      .lineTo(planX(outline[3]![0]), planY(outline[3]![1]))
+      .closePath()
+      .clip();
+    drawSpeckle(
+      planX(-planLengthMm / 2),
+      planY(planWidthMm / 2),
+      planX(planLengthMm / 2),
+      planY(-planWidthMm / 2),
+      34,
+      SHEET.aggregate,
+    );
+    doc.restore();
+    doc
+      .lineWidth(0.9)
+      .strokeColor(SHEET.ink)
+      .moveTo(planX(outline[0]![0]), planY(outline[0]![1]))
+      .lineTo(planX(outline[1]![0]), planY(outline[1]![1]))
+      .lineTo(planX(outline[2]![0]), planY(outline[2]![1]))
+      .lineTo(planX(outline[3]![0]), planY(outline[3]![1]))
+      .closePath()
+      .stroke();
+
+    // Rebar runs (family colours, dashed when top) + end-on leg dots + chips.
+    const chipRowsX: number[] = [];
+    const chipRowsY: number[] = [];
     for (const layerSpec of plan.matLayers) {
-      const isTop = layerSpec.mat === 'top';
-      const color = isTop
-        ? layerSpec.direction === 'alongLength'
-          ? '#dc2626'
-          : '#2563eb'
-        : layerSpec.direction === 'alongLength'
-          ? '#b91c1c'
-          : '#1d4ed8';
-      if (isTop) doc.dash(1.5, { space: 1.5 });
-      doc.lineWidth(layerSpec.layer === 'lower' ? 1 : 0.7).stroke(color);
+      const color = layerSpec.direction === 'alongLength' ? SHEET.rebarX : SHEET.rebarY;
+      const isTop = layerSpec.mat === 'top' || layerSpec.layer === 'upper';
+      if (isTop) doc.dash(2.2, { space: 2.2 });
+      doc.lineWidth(layerSpec.layer === 'lower' ? 1.1 : 0.7).strokeColor(color);
       for (const positionMm of layerSpec.positionsMm) {
         if (layerSpec.direction === 'alongLength') {
           const y = positionMm - planWidthMm / 2;
-          doc.moveTo(planX(layerSpec.runStartMm), planY(y)).lineTo(planX(layerSpec.runEndMm), planY(y)).stroke(color);
+          doc
+            .moveTo(planX(layerSpec.runStartMm), planY(y))
+            .lineTo(planX(layerSpec.runEndMm), planY(y))
+            .stroke();
         } else {
           const x = positionMm - planLengthMm / 2;
-          doc.moveTo(planX(x), planY(layerSpec.runStartMm)).lineTo(planX(x), planY(layerSpec.runEndMm)).stroke(color);
+          doc
+            .moveTo(planX(x), planY(layerSpec.runStartMm))
+            .lineTo(planX(x), planY(layerSpec.runEndMm))
+            .stroke();
         }
       }
-      const first = layerSpec.positionsMm[0] ?? 0;
-      const label = `${layerSpec.barMark} ${layerSpec.count}×Ø${layerSpec.barDiameterMm}${layerSpec.hookHeightMm > 0 ? ' U' : ''} (${layerSpec.layer}${layerSpec.mat === 'top' ? ' TOP' : ''})`;
-      doc.font('Helvetica').fontSize(6).fillColor('#111827');
-      if (layerSpec.direction === 'alongLength') {
-        doc.text(label, planX(layerSpec.runStartMm), planY(first - planWidthMm / 2) - 8);
-      } else {
-        doc.text(label, planX(first - planLengthMm / 2) + 2, planY(layerSpec.runStartMm));
-      }
       if (isTop) doc.undash();
+      // End-on dots (the sheet's plan symbol): U-bar legs at both run ends,
+      // L-bar one leg per bar staggered, straight bars none.
+      const barShape = layerSpec.barShape ?? (layerSpec.hookHeightMm > 0 ? 'u-bar' : 'straight');
+      for (const [barIndex, positionMm] of layerSpec.positionsMm.entries()) {
+        const legEnds: readonly ('start' | 'end')[] =
+          barShape === 'u-bar'
+            ? ['start', 'end']
+            : barShape === 'l-bar'
+              ? [barIndex % 2 === 0 ? 'start' : 'end']
+              : [];
+        for (const whichEnd of legEnds) {
+          const runMm = whichEnd === 'start' ? layerSpec.runStartMm : layerSpec.runEndMm;
+          const cx = layerSpec.direction === 'alongLength' ? runMm : positionMm - planLengthMm / 2;
+          const cy = layerSpec.direction === 'alongLength' ? positionMm - planWidthMm / 2 : runMm;
+          doc
+            .circle(planX(cx), planY(cy), Math.max(k(layerSpec.barDiameterMm / 2), 1.1))
+            .fill(color);
+        }
+      }
+      // Chip (mark + quantity + diameter + spacing, ISO 3766) inside the plan,
+      // attached to the group's nearest bar — opaque chips cover crossings.
+      const near = layerSpec.positionsMm.reduce((m, p) => Math.max(m, p), 0);
+      const mid = (layerSpec.runStartMm + layerSpec.runEndMm) / 2;
+      const label =
+        `${layerSpec.barMark} · ${layerSpec.count}× ` +
+        `${layerSpec.callout ?? `Ø${layerSpec.barDiameterMm}`}` +
+        `${barShape === 'u-bar' ? ` U${layerSpec.hookHeightMm}` : barShape === 'l-bar' ? ` L${layerSpec.hookHeightMm}` : ''}` +
+        `${layerSpec.mat === 'top' ? ' · TOP' : ''}`;
+      if (layerSpec.direction === 'alongLength') {
+        const targetY = near - planWidthMm / 2;
+        const row = chipRowsX.length;
+        chipRowsX.push(row);
+        const chipYmm = planSheetY(targetY) - 5 + row * 7;
+        deferAnnotation(() => {
+          drawLeader(planSheetX(mid), chipYmm + 2.6, planSheetX(mid), planSheetY(targetY));
+          drawChip(planSheetX(mid), chipYmm, label);
+        });
+      } else {
+        const targetX = near - planLengthMm / 2;
+        const row = chipRowsY.length;
+        chipRowsY.push(row);
+        const chipXmm = planSheetX(targetX) + 14 + row * 5;
+        deferAnnotation(() => {
+          drawLeader(chipXmm - 6, planSheetY(mid), planSheetX(targetX), planSheetY(mid));
+          drawChip(chipXmm, planSheetY(mid) - 3.5 + row * 7, label);
+        });
+      }
     }
-    doc.fillColor('#111827');
-    for (const dimension of plan.dimensions) {
-      doc.lineWidth(0.4).stroke('#047857');
-      doc
-        .moveTo(planX(dimension.fromMm[0]), planY(dimension.fromMm[1]))
-        .lineTo(planX(dimension.toMm[0]), planY(dimension.toMm[1]))
-        .stroke('#047857');
-      const mx = (dimension.fromMm[0] + dimension.toMm[0]) / 2;
-      const my = (dimension.fromMm[1] + dimension.toMm[1]) / 2;
-      // Dimension values are centred on the dimension (PDFKit text is
-      // left-anchored by default — offset by half the string width).
-      doc.font('Helvetica').fontSize(6).fillColor('#047857');
-      const labelWidthPt = doc.widthOfString(dimension.label);
-      doc.text(dimension.label, planX(mx) - labelWidthPt / 2, planY(my) - 7);
-    }
-    doc.fillColor('#111827');
 
-    // --- Sections (right column) ---
+    // Starter bars: filled dots + chip near the first bar.
+    const starterBars = plan.starterBars;
+    if (starterBars) {
+      for (const [x, y] of starterBars.positionsMm) {
+        doc.circle(planX(x), planY(y), Math.max(k(starterBars.barDiameterMm / 2), 1)).fill(SHEET.rebarStarter);
+      }
+      const anchor = starterBars.positionsMm[0] ?? [0, 0];
+      const chipXmm = planSheetX(-planLengthMm / 2) + 22;
+      const chipYmm = planSheetY(-planWidthMm / 2) - 7;
+      const starterLabel = `${starterBars.barMark} · ${starterBars.callout}`;
+      deferAnnotation(() => {
+        drawLeader(chipXmm + 4, chipYmm - 2.6, planSheetX(anchor[0]), planSheetY(anchor[1]));
+        drawChip(chipXmm, chipYmm, starterLabel);
+      });
+    }
+
+    // Column + pedestal: opaque support marks over the bars (Study 01).
+    const drawSupport = (pts: readonly (readonly [number, number])[]): void => {
+      doc
+        .moveTo(planX(pts[0]![0]), planY(pts[0]![1]))
+        .lineTo(planX(pts[1]![0]), planY(pts[1]![1]))
+        .lineTo(planX(pts[2]![0]), planY(pts[2]![1]))
+        .lineTo(planX(pts[3]![0]), planY(pts[3]![1]))
+        .closePath();
+      doc.fillAndStroke(SHEET.paper, SHEET.marker);
+    };
+    if (plan.pedestal) drawSupport(plan.pedestal.outlineMm);
+    drawSupport(plan.column.outlineMm);
+
+    // Grid alignment language: chain-dot axes + hollow end bubbles.
+    if (plan.gridReference) {
+      const [letterRef, numberRef] = plan.gridReference.split('/');
+      const colPts = plan.column.outlineMm;
+      const colX = colPts.reduce((s, p) => s + p[0], 0) / colPts.length;
+      const colY = colPts.reduce((s, p) => s + p[1], 0) / colPts.length;
+      const bubbleRSheetMm = 2.8;
+      const pushBubble = (xmm: number, ymm: number, label: string): void => {
+        doc.circle(mmToPdfPoints(xmm), mmToPdfPoints(ymm), mmToPdfPoints(bubbleRSheetMm));
+        doc.fillAndStroke(SHEET.paper, SHEET.inkMuted);
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(6)
+          .fillColor(SHEET.ink)
+          .text(label, mmToPdfPoints(xmm) - 6, mmToPdfPoints(ymm) - 2.2, { width: 12, align: 'center', lineBreak: false });
+      };
+      if (letterRef) {
+        const axisTopYmm = planSheetY(planWidthMm / 2) - 11;
+        doc.dash([5, 2, 1, 2]);
+        doc
+          .lineWidth(0.45)
+          .strokeColor(SHEET.inkMuted)
+          .moveTo(planX(colX), planY(-planWidthMm / 2))
+          .lineTo(mmToPdfPoints(planSheetX(colX)), mmToPdfPoints(axisTopYmm))
+          .stroke();
+        doc.undash();
+        pushBubble(planSheetX(colX), axisTopYmm - 3.5, letterRef);
+      }
+      if (numberRef) {
+        const axisLeftXmm = planSheetX(-planLengthMm / 2) - 11;
+        doc.dash([5, 2, 1, 2]);
+        doc
+          .lineWidth(0.45)
+          .strokeColor(SHEET.inkMuted)
+          .moveTo(mmToPdfPoints(axisLeftXmm), planY(colY))
+          .lineTo(planX(planLengthMm / 2), planY(colY))
+          .stroke();
+        doc.undash();
+        pushBubble(axisLeftXmm - 3.5, planSheetY(colY), numberRef);
+      }
+    }
+
+    // Dimensions (ink arrows, bold centred values; interior sizes clear the support).
+    for (const dim of plan.dimensions) drawDimension(dim);
+
+    // Element + column callouts (the sheet's opaque chips).
+    {
+      const elementLabel = `RC FOOTING ${input.provenance.elementMark}`;
+      const ex = planSheetX(planLengthMm / 2) - 18;
+      const ey = planSheetY(planWidthMm / 2) - 5;
+      deferAnnotation(() => {
+        drawLeader(ex - 4, ey + 2.6, planSheetX(planLengthMm / 2 - 260), planSheetY(planWidthMm / 2 - 260));
+        drawChip(ex, ey, elementLabel);
+      });
+      const columnLabel = plan.pedestal ? 'COLUMN / PEDESTAL' : 'COLUMN';
+      const cx = planSheetX(0) + 26;
+      const cy = planSheetY(0) - 14;
+      deferAnnotation(() => {
+        drawLeader(cx - 4, cy + 2.6, planSheetX(0), planSheetY(0));
+        drawChip(cx + 6, cy, columnLabel);
+      });
+    }
+
+    // Section cut A—A: chain line only off-grid; arrows at the plan edges;
+    // pills tied to the cut-line ends by short direct stubs (the sheet language).
+    {
+      const cutY = 0;
+      const numberAxis = plan.gridReference?.split('/')[1];
+      const colPts = plan.column.outlineMm;
+      const colYForCut = colPts.reduce((s, p) => s + p[1], 0) / colPts.length;
+      const cutOnGridAxis = Boolean(numberAxis) && Math.abs(cutY - colYForCut) <= 250;
+      if (!cutOnGridAxis) {
+        doc.dash([6, 2, 1, 2]);
+        doc
+          .lineWidth(0.55)
+          .strokeColor(SHEET.ink)
+          .moveTo(planX(-planLengthMm / 2 - 240), planY(cutY))
+          .lineTo(planX(planLengthMm / 2 + 240), planY(cutY))
+          .stroke();
+        doc.undash();
+      }
+      for (const ax of [-planLengthMm / 2, planLengthMm / 2]) {
+        doc
+          .polygon(
+            [planX(ax), planY(cutY)],
+            [planX(ax) - 1.4, planY(cutY) + 3],
+            [planX(ax) + 1.4, planY(cutY) + 3],
+          )
+          .fill(SHEET.ink);
+      }
+      const stubTargetL = planSheetX(-planLengthMm / 2 - 240);
+      const stubTargetR = planSheetX(planLengthMm / 2 + 240);
+      const pillYmm = planSheetY(planWidthMm / 2) - 9;
+      deferAnnotation(() => {
+        drawLeader(planSheetX(-planLengthMm / 2 - 300), pillYmm + 2.6, stubTargetL, planSheetY(cutY));
+        drawChip(planSheetX(-planLengthMm / 2 - 300), pillYmm, 'A-A', { pill: true });
+        drawLeader(planSheetX(planLengthMm / 2 + 300), pillYmm + 2.6, stubTargetR, planSheetY(cutY));
+        drawChip(planSheetX(planLengthMm / 2 + 300), pillYmm, 'A-A', { pill: true });
+      });
+    }
+
+    // Flush the chip layer (opaque chips cover crossing lines and dots).
+    for (const draw of deferredAnnotations) draw();
+
+    // --- Section views (cut language: aggregate poche, family dots, leg stubs) ---
     const sectionSlot = (viewBottomMm - viewTopMm) / Math.max(1, input.drawing.sections.length);
     input.drawing.sections.forEach((section, index) => {
       const uSpan = 2 * Math.abs(section.profileOutlineMm[0]![0]);
@@ -522,124 +914,180 @@ export async function generateFootingDeliverablePdfBytes(
       const zMax = plan.thicknessMm + (section.pedestalProfileMm?.heightMm ?? 0) + section.columnProfileMm.pedestalHeightMm;
       const secY = (zMm: number) => mmToPdfPoints(sectionTopY) + k(zMax - zMm);
 
-      doc.font('Helvetica-Bold').fontSize(8).text(`SECTION ${section.id}`, mmToPdfPoints(rightX), mmToPdfPoints(sectionTopY - 4));
-      doc.lineWidth(1).stroke('#111827');
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(SHEET.ink).text(`SECTION ${section.id}`, mmToPdfPoints(rightX), mmToPdfPoints(sectionTopY - 8));
+      doc.font('Helvetica').fontSize(5.5).fillColor(SHEET.inkMuted).text(`SCALE ${scaleLabel}`, mmToPdfPoints(rightX), mmToPdfPoints(sectionTopY - 1.5));
+
       const profile = section.profileOutlineMm;
+      // Cut concrete: aggregate poche clipped to the profile.
+      doc.save();
       doc
         .moveTo(secX(profile[0]![0]), secY(profile[0]![1]))
         .lineTo(secX(profile[1]![0]), secY(profile[1]![1]))
         .lineTo(secX(profile[2]![0]), secY(profile[2]![1]))
         .lineTo(secX(profile[3]![0]), secY(profile[3]![1]))
         .closePath()
-        .stroke('#111827');
+        .clip();
+      doc.rect(secX(profile[0]![0]), secY(zMax), secX(uSpan) - secX(0), secY(0) - secY(zMax)).fill(SHEET.cutFill);
+      drawSpeckle(secX(-uSpan / 2), secY(zMax), secX(uSpan / 2), secY(0), 22, SHEET.aggregate);
+      doc.restore();
+      doc
+        .lineWidth(0.9)
+        .strokeColor(SHEET.ink)
+        .moveTo(secX(profile[0]![0]), secY(profile[0]![1]))
+        .lineTo(secX(profile[1]![0]), secY(profile[1]![1]))
+        .lineTo(secX(profile[2]![0]), secY(profile[2]![1]))
+        .lineTo(secX(profile[3]![0]), secY(profile[3]![1]))
+        .closePath()
+        .stroke();
+
+      // Blinding: solid brand-accent poche (plain concrete).
       if (section.blindingProfileMm) {
         const bl = section.blindingProfileMm;
-        doc.lineWidth(0.6).stroke('#6b7280');
         doc
           .moveTo(secX(bl[0]![0]), secY(bl[0]![1]))
           .lineTo(secX(bl[1]![0]), secY(bl[1]![1]))
           .lineTo(secX(bl[2]![0]), secY(bl[2]![1]))
           .lineTo(secX(bl[3]![0]), secY(bl[3]![1]))
           .closePath()
-          .stroke('#6b7280');
+          .fill(SHEET.accent);
       }
-      // Pedestal prism + column stub above its support.
+      // Pedestal prism + column stub above the footing (cut poche).
       let supportTopZm = plan.thicknessMm;
       if (section.pedestalProfileMm) {
         const pedHalf = section.pedestalProfileMm.widthMm / 2;
-        doc.lineWidth(0.8).stroke('#374151');
         doc
           .moveTo(secX(section.pedestalProfileMm.centerUMm - pedHalf), secY(plan.thicknessMm))
           .lineTo(secX(section.pedestalProfileMm.centerUMm + pedHalf), secY(plan.thicknessMm))
           .lineTo(secX(section.pedestalProfileMm.centerUMm + pedHalf), secY(plan.thicknessMm + section.pedestalProfileMm.heightMm))
           .lineTo(secX(section.pedestalProfileMm.centerUMm - pedHalf), secY(plan.thicknessMm + section.pedestalProfileMm.heightMm))
-          .closePath()
-          .stroke('#374151');
+          .closePath();
+        doc.fillAndStroke(SHEET.cutFill, SHEET.ink);
         supportTopZm = plan.thicknessMm + section.pedestalProfileMm.heightMm;
       }
       const colHalf = section.columnProfileMm.widthMm / 2;
-      doc.lineWidth(0.8).stroke('#374151');
       doc
         .moveTo(secX(section.columnProfileMm.centerUMm - colHalf), secY(supportTopZm))
         .lineTo(secX(section.columnProfileMm.centerUMm + colHalf), secY(supportTopZm))
         .lineTo(secX(section.columnProfileMm.centerUMm + colHalf), secY(zMax))
         .lineTo(secX(section.columnProfileMm.centerUMm - colHalf), secY(zMax))
-        .closePath()
-        .stroke('#374151');
+        .closePath();
+      doc.fillAndStroke(SHEET.cutFill, SHEET.ink);
+
+      // In-plane bars (family lines) + out-of-plane leg stubs (U/L semantics).
       for (const bar of section.inPlaneBars) {
-        const isTop = bar.mat === 'top';
-        const color = isTop ? '#dc2626' : '#b91c1c';
-        if (isTop) doc.dash(1.5, { space: 1.5 });
-        doc.lineWidth(1).stroke(color);
-        doc.moveTo(secX(bar.uFromMm), secY(bar.zCenterMm)).lineTo(secX(bar.uToMm), secY(bar.zCenterMm)).stroke(color);
+        const color = bar.direction === 'alongLength' ? SHEET.rebarX : SHEET.rebarY;
+        const isTop = bar.mat === 'top' || bar.layer === 'upper';
+        if (isTop) doc.dash(2.2, { space: 2.2 });
+        doc.lineWidth(1).strokeColor(color);
+        doc.moveTo(secX(bar.uFromMm), secY(bar.zCenterMm)).lineTo(secX(bar.uToMm), secY(bar.zCenterMm)).stroke();
         if (isTop) doc.undash();
+        const barShape = bar.barShape ?? (bar.hookHeightMm > 0 ? 'u-bar' : 'straight');
+        const legEnds =
+          bar.legEnds ??
+          (barShape === 'u-bar' ? 'both' : barShape === 'l-bar' ? 'start' : bar.hookHeightMm > 0 ? 'both' : 'none');
+        const legSign = bar.mat === 'top' ? -1 : 1;
+        const legTopZ = bar.zCenterMm + legSign * bar.hookHeightMm;
+        const stubs: readonly ('start' | 'end')[] =
+          legEnds === 'both' ? ['start', 'end'] : legEnds === 'none' ? [] : [legEnds];
+        for (const whichEnd of stubs) {
+          const u = whichEnd === 'start' ? bar.uFromMm : bar.uToMm;
+          doc
+            .lineWidth(1)
+            .strokeColor(color)
+            .moveTo(secX(u), secY(bar.zCenterMm))
+            .lineTo(secX(u), secY(legTopZ))
+            .stroke();
+        }
       }
+      // Perpendicular bars: family-filled cut dots (end-on).
       for (const bar of section.piercingBars) {
-        const isTop = bar.mat === 'top';
-        const color = isTop ? '#2563eb' : '#1d4ed8';
-        if (isTop) doc.dash(1.5, { space: 1.5 });
-        doc.lineWidth(0.6).stroke(color);
-        doc.circle(secX(bar.uPositionMm), secY(bar.zCenterMm), Math.max(k(bar.barDiameterMm / 2), 0.6)).stroke(color);
-        if (isTop) doc.undash();
+        const color = bar.direction === 'alongLength' ? SHEET.rebarX : SHEET.rebarY;
+        doc.circle(secX(bar.uPositionMm), secY(bar.zCenterMm), Math.max(k(bar.barDiameterMm / 2), 1.1)).fill(color);
       }
       for (const dowel of section.dowels ?? []) {
-        doc.lineWidth(0.9).stroke('#a16207');
+        doc.lineWidth(0.9).strokeColor(SHEET.rebarStarter);
         doc
           .moveTo(secX(dowel.uPositionMm), secY(dowel.zFromMm))
           .lineTo(secX(dowel.uPositionMm), secY(dowel.zToMm))
-          .stroke('#a16207');
+          .stroke();
         if (dowel.hookUMm !== 0) {
           doc
             .moveTo(secX(dowel.uPositionMm), secY(dowel.zFromMm))
             .lineTo(secX(dowel.uPositionMm + dowel.hookUMm), secY(dowel.zFromMm))
-            .stroke('#a16207');
+            .stroke();
         }
       }
+      // Soil below the ground line (cut hatch) outside the member footprint.
       if (section.groundLevelZMm !== undefined) {
-        doc.lineWidth(0.5).stroke('#6b7280');
+        const soilDepthMm = 320;
+        const groundZ = section.groundLevelZMm;
+        doc.save();
+        doc.rect(mmToPdfPoints(rightX), secY(groundZ), mmToPdfPoints(rightW), secY(groundZ - soilDepthMm) - secY(groundZ)).clip();
+        doc.rect(mmToPdfPoints(rightX), secY(groundZ), mmToPdfPoints(rightW), secY(groundZ - soilDepthMm) - secY(groundZ)).fill(SHEET.soilFill);
+        doc.lineWidth(0.35).strokeColor(SHEET.soilLine);
+        for (let hx = mmToPdfPoints(rightX); hx < mmToPdfPoints(rightX + rightW); hx += 5) {
+          doc.moveTo(hx, secY(groundZ)).lineTo(hx + 4, secY(groundZ - soilDepthMm)).stroke();
+        }
+        doc.restore();
         doc
-          .moveTo(secX(-uSpan / 2 - 200), secY(section.groundLevelZMm))
-          .lineTo(secX(uSpan / 2 + 200), secY(section.groundLevelZMm))
-          .stroke('#6b7280');
+          .lineWidth(0.5)
+          .strokeColor(SHEET.inkMuted)
+          .moveTo(secX(-uSpan / 2 - 200), secY(groundZ))
+          .lineTo(secX(uSpan / 2 + 200), secY(groundZ))
+          .stroke();
+        doc.polygon([secX(uSpan / 2 + 150), secY(groundZ)], [secX(uSpan / 2 + 130), secY(groundZ) - 4], [secX(uSpan / 2 + 170), secY(groundZ) - 4]).fill(SHEET.marker);
         doc
           .font('Helvetica')
           .fontSize(6)
-          .fillColor('#6b7280')
-          .text(`GL ${section.groundLevelMm ?? ''}`.trim(), secX(uSpan / 2 + 210), secY(section.groundLevelZMm) - 6);
+          .fillColor(SHEET.ink)
+          .text(`GL ${section.groundLevelMm ?? ''}`.trim(), secX(uSpan / 2 + 210), secY(groundZ) - 6);
       }
-      doc.font('Helvetica').fontSize(6).fillColor('#111827');
-      doc.text(
-        `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`,
-        secX(-uSpan / 2),
-        secY(zMax) - 10,
-      );
-      doc.fillColor('#111827');
+      // Level tags (the sheet's level marker language).
+      doc.polygon([secX(uSpan / 2 + 150), secY(plan.thicknessMm)], [secX(uSpan / 2 + 130), secY(plan.thicknessMm) - 4], [secX(uSpan / 2 + 170), secY(plan.thicknessMm) - 4]).fill(SHEET.marker);
+      doc
+        .font('Helvetica')
+        .fontSize(6)
+        .fillColor(SHEET.ink)
+        .text(`TOF ${section.levels.topLevelMm}`, secX(uSpan / 2 + 210), secY(plan.thicknessMm) - 6);
+      doc
+        .font('Helvetica')
+        .fontSize(6)
+        .fillColor(SHEET.inkMuted)
+        .text(
+          `Top ${section.levels.topLevelMm} / Bottom ${section.levels.bottomLevelMm} mm`,
+          secX(-uSpan / 2),
+          secY(0) + 4,
+        );
+      doc.fillColor(SHEET.ink);
     });
 
     // --- Legend + notes (bottom strip above title block) ---
     let legendY = viewBottomMm + 2;
-    doc.font('Helvetica-Bold').fontSize(7).text('LEGEND / NOTES', mmToPdfPoints(leftX), mmToPdfPoints(legendY));
+    doc.font('Helvetica-Bold').fontSize(7).fillColor(SHEET.ink).text('LEGEND / NOTES', mmToPdfPoints(leftX), mmToPdfPoints(legendY));
     legendY += 4;
-    doc.font('Helvetica').fontSize(6);
+    doc.font('Helvetica').fontSize(6).fillColor(SHEET.ink);
     const legendLines = [
-      `— Red: main bars (alongLength), lower/upper layer shown by line weight — Blue: distribution bars (alongWidth)`,
-      `Covers: bottom ${plan.covers.coverBottomMm} / top ${plan.covers.coverTopMm} / side ${plan.covers.coverSideMm} mm — Thickness ${plan.thicknessMm} mm — Concrete ${plan.concreteGradeId ?? ''}`,
+      plan.gridReference ? `GRID ${plan.gridReference}` : '',
+      `— Clay: main bars (alongLength) · Ink: distribution bars (alongWidth) · dashed = top mat · solid = bottom mat · filled dot = bar leg seen end-on`,
+      `Covers: bottom ${plan.covers.coverBottomMm} / top ${plan.covers.coverTopMm} / side ${plan.covers.coverSideMm} mm — Thickness ${plan.thicknessMm} mm — Concrete ${plan.concreteGradeId ?? ''}${input.steelGradeId ? ` — Rebar ${input.steelGradeId}` : ''}`,
       `BBS cut-length method: ${input.bbsMethodLabel}`,
       PDF_ENGINEERING_LIMITATION_NOTICE,
     ];
     for (const line of legendLines) {
-      doc.text(line, mmToPdfPoints(leftX), mmToPdfPoints(legendY), { width: widthPt - 2 * marginPt - 20 });
+      if (line) {
+        doc.text(line, mmToPdfPoints(leftX), mmToPdfPoints(legendY), { width: widthPt - 2 * marginPt - 20 });
+      }
       legendY += 3.6;
     }
 
     // --- Title block ---
     const tbX = marginPt;
     const tbY = heightPt - marginPt - titleBlockHeightPt;
-    doc.lineWidth(1).rect(tbX, tbY, widthPt - 2 * marginPt, titleBlockHeightPt).stroke('#111827');
+    doc.lineWidth(1).strokeColor(SHEET.ink).rect(tbX, tbY, widthPt - 2 * marginPt, titleBlockHeightPt).stroke();
     const line = (label: string, value: string, row: number, colIndex: number) => {
       const colW = (widthPt - 2 * marginPt) / 2;
-      doc.font('Helvetica-Bold').fontSize(6.5).text(label, tbX + 6 + colIndex * colW, tbY + 5 + row * 8.5);
-      doc.font('Helvetica').fontSize(6.5).text(value, tbX + 6 + colIndex * colW + 62, tbY + 5 + row * 8.5, {
+      doc.font('Helvetica-Bold').fontSize(6.5).fillColor(SHEET.ink).text(label, tbX + 6 + colIndex * colW, tbY + 5 + row * 8.5);
+      doc.font('Helvetica').fontSize(6.5).fillColor(SHEET.ink).text(value, tbX + 6 + colIndex * colW + 62, tbY + 5 + row * 8.5, {
         width: colW - 70,
         ellipsis: true,
         lineBreak: false,
@@ -653,7 +1101,7 @@ export async function generateFootingDeliverablePdfBytes(
     line('STATUS', input.provenance.reviewStatus, 1, 1);
     line('RULE PACK', input.provenance.rulePackLabel, 2, 1);
     line('BUILD', input.provenance.engineBuild, 3, 1);
-    doc.font('Helvetica-Oblique').fontSize(5.5).text(PDF_ENGINEERING_LIMITATION_NOTICE, tbX + 6, tbY + titleBlockHeightPt - 9, {
+    doc.font('Helvetica-Oblique').fontSize(5.5).fillColor(SHEET.inkMuted).text(PDF_ENGINEERING_LIMITATION_NOTICE, tbX + 6, tbY + titleBlockHeightPt - 9, {
       width: widthPt - 2 * marginPt - 12,
     });
 

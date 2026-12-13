@@ -447,6 +447,7 @@ export class DesktopProjectSessionController {
       drawingProvenance: revision.provenance,
       preferences: project.preferences,
       scheduleRows: scheduleRows as readonly DeliverableBbsRow[],
+      steelGradeId: (scheduleRows[0] as { steelGradeId?: string } | undefined)?.steelGradeId,
     };
   }
 

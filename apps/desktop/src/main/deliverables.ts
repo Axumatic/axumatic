@@ -88,6 +88,8 @@ export type PdfExportSource = {
   readonly preferences: UnitAndDraftingPreferences;
   /** Schedule/BBS rows as emitted by the element module (full BBS row shape). */
   readonly scheduleRows: readonly DeliverableBbsRow[];
+  /** Reinforcing steel grade for the sheet materials line (optional). */
+  readonly steelGradeId?: string;
 };
 
 export type PreparedPdfExport = {
@@ -217,6 +219,7 @@ export async function prepareFootingPdfExport(source: PdfExportSource): Promise<
     preferences: source.preferences,
     drawing: source.drawingPayload as FootingDrawing2DPayloadV1,
     bbsMethodLabel: bbsMethodLabel(source.bbsCutLengthMethod),
+    steelGradeId: source.steelGradeId,
     scheduleRows: source.scheduleRows,
     bbsRows: source.scheduleRows,
     roundingNotes: [
