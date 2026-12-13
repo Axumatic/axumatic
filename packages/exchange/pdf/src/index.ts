@@ -505,7 +505,11 @@ export async function generateFootingDeliverablePdfBytes(
         .stroke('#047857');
       const mx = (dimension.fromMm[0] + dimension.toMm[0]) / 2;
       const my = (dimension.fromMm[1] + dimension.toMm[1]) / 2;
-      doc.font('Helvetica').fontSize(6).fillColor('#047857').text(dimension.label, planX(mx) + 2, planY(my) - 7);
+      // Dimension values are centred on the dimension (PDFKit text is
+      // left-anchored by default — offset by half the string width).
+      doc.font('Helvetica').fontSize(6).fillColor('#047857');
+      const labelWidthPt = doc.widthOfString(dimension.label);
+      doc.text(dimension.label, planX(mx) - labelWidthPt / 2, planY(my) - 7);
     }
     doc.fillColor('#111827');
 

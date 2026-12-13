@@ -327,6 +327,10 @@ describe('@axumatic/viewer-2d annotation placement (no overlaps)', () => {
         dimensions: [
           { id: 'overall-length', label: '2400', fromMm: [-1200, -900], toMm: [1200, -900] },
           { id: 'overall-width', label: '1800', fromMm: [-1200, -900], toMm: [-1200, 900] },
+          // Interior sizes must clear the support outline (extension lines +
+          // offset dim line) or they collide with the column and the cut line.
+          { id: 'column-length', label: '400', fromMm: [-200, -200], toMm: [200, -200] },
+          { id: 'column-width', label: '400', fromMm: [-200, -200], toMm: [-200, 200] },
         ],
         notes: [],
       },

@@ -110,6 +110,26 @@ Keep it that way.
 
 ## Step log
 
+### 2026-12-13 — Plan annotation layout polish (review observations)
+
+- **Doubled dashed annotation lines**: the section cut runs along grid axis 1, and both the grid chain-dot line and
+  the cut chain were drawn on the same line. The chain now appears only for an off-grid cut (eccentric column);
+  on-grid, the grid axis's line + the view arrows + the A-A marks identify the cut.
+- **Exported PDF dimension values were left-anchored** at the dimension midpoint (PDFKit's default) — now centred
+  over the dimension via measured string width.
+- **Section-reference pills**: were placed diagonally far from the cut with long leaders that swept across the chip
+  and dimension bands and collided with the callout chips. They now sit high on the plan's sides, tied to the
+  cut-line ends by short direct stubs (the sample sheet's section-callout language).
+- **Column / pedestal ("opening") dimension values sat inside the support outline** (on the column edges, over the
+  square, cut line and leaders). Interior dimensions now step clear of the measured feature with extension lines
+  from the measured edge and the value between line and feature.
+- **Callout leaders** now attach to the group's bar nearest its chip band (previously the farthest bar, so leaders
+  swept the whole plan). The annotation no-overlap test gained interior (column) dimensions.
+- One review note (`M1500-1` dashed annotation) could not be matched to anything visible in the review images;
+  the doubled dashed annotation lines above were the nearest visible defect. Please re-point if this refers to
+  something else.
+- **Verification**: `pnpm test` 15 packages **133/133/0** · `pnpm typecheck` 0 · `pnpm build` 0.
+
 ### 2026-12-13 — Footing bar shapes + plan symbol correctness (research-led)
 
 - **Issue** (`design-reviews/review-2026-12-13-plan-dots.png`): plan end dots were drawn at every bar end, implying
