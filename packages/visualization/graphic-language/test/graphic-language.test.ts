@@ -18,9 +18,9 @@ import {
 
 describe('@axumatic/graphic-language (system-wide 2D vocabulary — Study 01)', () => {
   it('pins the approved family colours and keeps them identical for every render role', () => {
-    assert.equal(BAR_FAMILIES['rebar-x'].color, '#F97316');
-    assert.equal(BAR_FAMILIES['rebar-y'].color, '#2563EB');
-    assert.equal(BAR_FAMILIES['rebar-starter'].color, '#B98415');
+    assert.equal(BAR_FAMILIES['rebar-x'].color, '#DF895E');
+    assert.equal(BAR_FAMILIES['rebar-y'].color, '#DFD2C8');
+    assert.equal(BAR_FAMILIES['rebar-starter'].color, '#DFD2C8');
     // Rule 4: cut dots use the same family colour — layers carry `family` so
     // every renderer fills dots from the identical token.
     for (const layer of ['rebar-x', 'rebar-y', 'rebar-starter'] as const) {
@@ -58,20 +58,25 @@ describe('@axumatic/graphic-language sheet themes (both app themes, one brand ac
     assert.equal(GL_SHEET_THEMES.dark.accent, '#DF895E');
     assert.equal(GL_BRAND_ACCENT, '#DF895E');
     assert.equal(GL_SHEET_THEMES.light.paper, '#F7F6F2');
-    assert.equal(GL_SHEET_THEMES.dark.paper, '#0E0F11');
+    assert.equal(GL_SHEET_THEMES.dark.paper, '#17100C');
     assert.notEqual(GL_SHEET_THEMES.light.ink, GL_SHEET_THEMES.dark.ink);
     // Plain-concrete poche is the brand accent in BOTH themes.
     assert.equal(sheetPalette('light').plainConcreteFill, GL_BRAND_ACCENT);
     assert.equal(sheetPalette('dark').plainConcreteFill, GL_BRAND_ACCENT);
   });
 
-  it('resolves layer strokes per theme but keeps bar families identical (rule 4)', () => {
+  it('resolves bar families through the theme palette (design colours) with one identity per family', () => {
     const light = resolveSheetLayers('light');
     const dark = resolveSheetLayers('dark');
     for (const family of ['rebar-x', 'rebar-y', 'rebar-starter'] as const) {
-      assert.equal(light[family].stroke, dark[family].stroke);
-      assert.equal(light[family].stroke, BAR_FAMILIES[family].color);
+      // Rule 4 holds within a theme: one family token per render role; the
+      // dark-theme token is the canonical family colour.
+      assert.equal(dark[family].stroke, BAR_FAMILIES[family].color);
     }
+    assert.equal(dark['rebar-x'].stroke, '#DF895E');
+    assert.equal(light['rebar-x'].stroke, '#B85F38');
+    assert.equal(dark['rebar-y'].stroke, '#DFD2C8');
+    assert.equal(light['rebar-y'].stroke, '#2B2724');
     assert.notEqual(light['concrete-plan'].stroke, dark['concrete-plan'].stroke);
     assert.equal(light['concrete-plan'].stroke, GL_SHEET_THEMES.light.ink);
     assert.equal(dark['concrete-plan'].stroke, GL_SHEET_THEMES.dark.ink);

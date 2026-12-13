@@ -370,7 +370,7 @@ describe('@axumatic/viewer-2d annotation placement (no overlaps)', () => {
 });
 
 describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', () => {
-  it('adds accent-underlined titles, banner + sheet-code box, bar end dots, grid bubbles, section pills and level markers', () => {
+  it('presents the design sheet: title fields, bar end dots, grid bubbles, section pills and level markers — no frame, no banner', () => {
     const drawing = {
       plan: {
         outlineMm: [[-1200, -900], [1200, -900], [1200, 900], [-1200, 900]],
@@ -417,23 +417,23 @@ describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', (
     } as const;
 
     const model = buildFootingSheetViewModel(drawing as never, 'F1', {
-      projectName: 'A-B-C-3',
       sheetScaleLabel: '1:50',
+      steelGradeId: 'B500BWR',
     });
     const plan = model.views[0]!;
     const section = model.views[1]!;
 
-    // Title with accent underline + scale subtitle.
-    const planTexts = plan.primitives.flatMap((p) => (p.kind === 'text' ? [{ text: p.text, tone: p.tone, bold: p.bold === true }] : []));
-    assert.ok(planTexts.some((t) => t.text.startsWith('PLAN — F1') && t.bold));
-    assert.ok(planTexts.some((t) => t.text === 'SCALE 1:50' && t.tone === 'muted'));
+    // UI title fields (rendered as the fixed pane header, not drawing furniture).
+    assert.ok(plan.title.startsWith('PLAN — F1'));
+    assert.equal(plan.scaleText, 'SCALE 1:50');
+    assert.equal(plan.materialsLabel, 'CONCRETE C25 · REBAR B500BWR · ETHIOPIAN STANDARD');
+    assert.equal(section.materialsLabel, 'CONCRETE C25 · REBAR B500BWR · ETHIOPIAN STANDARD');
 
-    // Banner: PROJECT | SHEET | SCALE cells + accent sheet-code box.
-    assert.ok(planTexts.some((t) => t.text === 'PROJECT : A-B-C-3'));
-    assert.ok(planTexts.some((t) => t.text === 'SHEET : PLAN'));
-    assert.ok(planTexts.some((t) => t.text === 'SCALE : 1:50'));
-    assert.ok(planTexts.some((t) => t.text === 'F1 / PLAN' && t.tone === 'onAccent'));
-    assert.ok(plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'accent' && p.closed).length >= 2);
+    // No sheet furniture: no frame, no banner cells, no caption texts.
+    const planTexts = plan.primitives.flatMap((p) => (p.kind === 'text' ? [{ text: p.text, tone: p.tone, bold: p.bold === true }] : []));
+    assert.ok(!planTexts.some((t) => t.text.startsWith('PROJECT') || t.text.startsWith('SHEET :') || t.text.startsWith('SCALE :')));
+    assert.ok(!planTexts.some((t) => t.tone === 'onAccent'));
+    assert.equal(plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'accent' && p.closed).length, 0);
 
     // Bar end dots: family-coloured, one at each run end (rule 4).
     assert.equal(
@@ -451,7 +451,7 @@ describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', (
     assert.equal(pills.length, 2);
     assert.ok(pills.every((p) => p.kind === 'callout' && p.label === 'A-A'));
 
-    // Section view: GL + TOF level markers (triangle + tag) and its own banner.
+    // Section view: GL + TOF level markers (triangle + tag).
     const sectionTexts = section.primitives.flatMap((p) => (p.kind === 'text' ? [{ text: p.text, tone: p.tone }] : []));
     // Plain-concrete poche carries the brand accent in cut.
     assert.ok(section.primitives.some((p) => p.kind === 'polyline' && p.layer === 'plain-concrete' && p.closed));
@@ -461,7 +461,6 @@ describe('@axumatic/viewer-2d sheet presentation (structural-sheet language)', (
       section.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'annotation' && p.closed && p.pointsMm.length === 3).length,
       2,
     );
-    assert.ok(sectionTexts.some((t) => t.text === 'SHEET : SECTION A-A'));
-    assert.ok(sectionTexts.some((t) => t.text === 'F1 / A-A' && t.tone === 'onAccent'));
+    assert.ok(!sectionTexts.some((t) => t.text.startsWith('PROJECT') || t.text.startsWith('SHEET :')));
   });
 });
