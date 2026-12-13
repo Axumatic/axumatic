@@ -215,6 +215,7 @@ export interface FootingDrawing2DPayloadV1 {
       readonly barMark: string;
       readonly barDiameterMm: number;
       readonly hookHeightMm: number;
+      readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
       readonly count: number;
       readonly callout?: string;
       readonly positionsMm: readonly number[];
@@ -253,6 +254,7 @@ export interface FootingDrawing2DPayloadV1 {
       readonly layer: 'lower' | 'upper';
       readonly barDiameterMm: number;
       readonly hookHeightMm: number;
+      readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
       readonly zCenterMm: number;
       readonly uFromMm: number;
       readonly uToMm: number;
@@ -673,7 +675,14 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
   // --- Bar callouts (ISO 3766 reference lines): above for along-length, right for along-width ---
   const matCalloutText = (g: (typeof plan.matLayers)[number]): string => {
     const spacing = spacingOfPositionsMm(g.positionsMm);
-    return `${g.barMark}  ${g.count}-Ø${g.barDiameterMm}${spacing !== null ? ` @ ${spacing}` : ''}${g.hookHeightMm > 0 ? ` U-HOOKS ${g.hookHeightMm}` : ''}${g.mat === 'top' ? ' (TOP)' : ''}`;
+    const shape = g.barShape ?? (g.hookHeightMm > 0 ? 'u-bar' : 'straight');
+    const legSuffix =
+      shape === 'u-bar'
+        ? ` U-HOOKS ${g.hookHeightMm}`
+        : shape === 'l-bar'
+          ? ` L-LEG ${g.hookHeightMm} (STAGGERED)`
+          : '';
+    return `${g.barMark}  ${g.count}-Ø${g.barDiameterMm}${spacing !== null ? ` @ ${spacing}` : ''}${legSuffix}${g.mat === 'top' ? ' (TOP)' : ''}`;
   };
   const topGroups = plan.matLayers
     .filter((g) => g.direction === 'alongLength')

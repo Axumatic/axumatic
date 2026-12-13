@@ -417,6 +417,82 @@ describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deli
     }
   });
 
+  it('plans U-bar and staggered L-bar footing shapes end to end (BS 8666 shape codes 21 / 11 / 00)', async () => {
+    const harness = await createHarness();
+    try {
+      const input = structuredClone(VALID_INPUT) as Record<string, any>;
+      input['reinforcement']['bottomMat']['alongLength']['barShape'] = 'l-bar';
+      input['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 150;
+      input['reinforcement']['bottomMat']['alongWidth']['barShape'] = 'u-bar';
+      input['reinforcement']['bottomMat']['alongWidth']['hookHeightMm'] = 120;
+      const objectId = createFootingObject(harness, input);
+      const completed = expectStatus(
+        await harness.service.generateElementArtifacts({ objectId }),
+        'completed',
+      );
+
+      // BBS rows carry the schedule shape codes and exact bend geometry.
+      const bbsRows = currentPayloadOfKind(harness, completed.publication, 'bar-bending-schedule')['rows'] as {
+        barMark: string;
+        shapeCode: string;
+        shapeDescription: string;
+        outerLegLengthsMm: number[];
+        bendAnglesDeg: number[];
+      }[];
+      const lRow = bbsRows.find((r) => r.shapeDescription.startsWith('L-bar'))!;
+      assert.ok(lRow, 'L-bar row is scheduled');
+      assert.equal(lRow.shapeCode, '11');
+      assert.equal(lRow.shapeDescription, 'L-bar with 90 degree upturned end leg, staggered');
+      assert.deepEqual(lRow.bendAnglesDeg, [90]);
+      assert.equal(lRow.outerLegLengthsMm.length, 2);
+      assert.equal(lRow.outerLegLengthsMm[0], 150);
+      const uRow = bbsRows.find((r) => r.shapeDescription.startsWith('U-bar'))!;
+      assert.ok(uRow, 'U-bar row is scheduled');
+      assert.equal(uRow.shapeCode, '21');
+      assert.equal(uRow.outerLegLengthsMm.length, 3);
+      const straightRow = bbsRows.find((r) => r.shapeDescription === 'Straight bar');
+      if (straightRow) assert.equal(straightRow.shapeCode, '00');
+
+      // Schedule rows expose the same shape code for procurement.
+      const scheduleRows = currentPayloadOfKind(harness, completed.publication, 'reinforcement-schedule')['rows'] as {
+        shapeCode: string;
+        shapeDescription: string;
+      }[];
+      assert.ok(scheduleRows.some((r) => r.shapeCode === '11'));
+      assert.ok(scheduleRows.some((r) => r.shapeCode === '21'));
+
+      // Drawing-2d: mat runs state their shape; section in-plane bars state which
+      // run end(s) carry the out-of-plane leg.
+      const drawing = currentPayloadOfKind(harness, completed.publication, 'drawing-2d');
+      const matLayers = (drawing['plan'] as Record<string, unknown>)['matLayers'] as {
+        barShape: string;
+        hookHeightMm: number;
+      }[];
+      assert.ok(matLayers.some((m) => m.barShape === 'l-bar' && m.hookHeightMm === 150));
+      assert.ok(matLayers.some((m) => m.barShape === 'u-bar' && m.hookHeightMm === 120));
+      const inPlaneBars = (drawing['sections'] as Record<string, unknown>[]).flatMap(
+        (section) => (section['inPlaneBars'] ?? []) as { barShape?: string; legEnds?: string }[],
+      );
+      assert.ok(inPlaneBars.some((b) => b.barShape === 'u-bar' && b.legEnds === 'both'));
+      assert.ok(inPlaneBars.some((b) => b.barShape === 'l-bar' && (b.legEnds === 'start' || b.legEnds === 'end')));
+
+      // 3D: L-bars stagger — leg at the run start on even bars, at the run end on odd bars.
+      const scene = currentPayloadOfKind(harness, completed.publication, 'scene-3d');
+      const matBars = scene['rebarBars'] as {
+        barMark: string;
+        centerlineMm: (readonly [number, number, number])[];
+      }[];
+      const lBars = matBars.filter((b) => b.barMark === lRow.barMark && b.centerlineMm.length === 3);
+      assert.ok(lBars.length >= 2, 'staggered L-bars carry one leg each');
+      assert.ok(lBars[0]!.centerlineMm[0]![2] !== lBars[0]!.centerlineMm[1]![2], 'first L-bar bends at the run start');
+      assert.ok(lBars[1]!.centerlineMm[2]![2] !== lBars[1]!.centerlineMm[1]![2], 'second L-bar bends at the run end');
+      const uBars = matBars.filter((b) => b.barMark === uRow.barMark && b.centerlineMm.length === 4);
+      assert.ok(uBars.length >= 2, 'U-bars carry a leg at each run end');
+    } finally {
+      await destroyHarness(harness);
+    }
+  });
+
   it('exports the generated payloads to Excel, PDF and experimental DXF deliverables (PR-006 pipeline, FILE-005 names)', async () => {
     const harness = await createHarness();
     try {

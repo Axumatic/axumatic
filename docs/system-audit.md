@@ -110,6 +110,35 @@ Keep it that way.
 
 ## Step log
 
+### 2026-12-13 — Footing bar shapes + plan symbol correctness (research-led)
+
+- **Issue** (`design-reviews/review-2026-12-13-plan-dots.png`): plan end dots were drawn at every bar end, implying
+  upturned legs even when the steel runs flat. Per the plan symbol convention the solid end dot is the END VIEW of the
+  bar's upturned leg; flat bars carry **no** dots. Additional request: real footing bars are often bent (U-shape / other
+  shapes), especially in Ethiopian practice — research that practice, then extend the system.
+- **Research (Ethiopia / region)**: Ethiopian code basis is **EBCS-2:1995** (§6.5 footings, §7.1 detailing — bending of
+  bars and anchorage) and its successor **ES EN 1992-1-1:2015** (Ethiopian Eurocode 2; §8.3 mandrel diameters Table 8.1N
+  = 4φ ≤ 16 mm / 7φ > 16 mm, §8.4 + Fig 8.1 bend/hook geometry). Regional reinforced-concrete practice guides (Egyptian
+  university standard of practice, used across the region) detail footing bottom mats as **U-shape** or **L-shape** bars:
+  L-bars (single 90° vertical leg) are placed **staggered** (legs alternating between adjacent bars) when the design bond
+  stress is low (< 10 kg/cm²), U-bars (both legs up) when higher; a second criterion uses the footing projection
+  `(A−a)/2 < 60φ` to prefer U-bars. **Scheduling** follows **BS 8666:2020** shape codes: **00** straight, **11** L-bar
+  (one bend), **21** U-bar (two 90° bends the same way).
+- **Modelled** — the engineer (not the app) chooses the shape: input `barShape` = `'straight' | 'u-bar' | 'l-bar'` for all
+  four mat groups + starters, with `hookHeightMm` as the leg height (required for bent shapes, contradiction-checked for
+  straight). Selection criteria are deliberately **not** implemented (they need bond-stress/geometry judgement = CAE
+  scope, contrary to the mission). Schedule shape codes 00 / 21 / 11 (BS 8666:2020 + SES 135).
+- **Plan symbol language (fixed)**: end dots appear **only** where the bar turns out of the plane — U-bars: both run
+  ends; L-bars: one dot per bar at the leg end, with legs staggered bar-by-bar; straight: none. Section views gained the
+  vertical leg stubs (top-mat legs turn down, matching the long-standing TEST 1.6 language).
+- **Payloads**: `matLayers[].barShape`, `sections[].inPlaneBars.{barShape, legEnds}`, schedule rows `shapeCode`, BBS rows
+  `shapeCode` + shape geometry (`outerPolylineMm` / `outerLegLengthsMm` / `bendAnglesDeg`, staggered L geometry), scene
+  3D `rebarBars[].centerlineMm` now carries the actual staggered bend geometry (centre-line length per BS 8666 formulas).
+- **UI**: each reinforcement block has a Shape selector (Straight / U-bar / L-bar) + End-leg height; DXF callouts carry
+  `U-HOOKS h` / `L-LEG h (STAGGERED)`.
+- **Verification**: `pnpm test` 15 packages **133/133/0** (two new tests: module shape validation; e2e U/L planning,
+  shape codes, staggered 3D/plan geometry) · `pnpm typecheck` 0 · `pnpm build` 0.
+
 | Date | Step | Result | PR | Verification |
 |---|---|---|---|---|
 | 2026-12-11 | System audit published; baseline recorded | this document | — | 15 pkgs · 118/118/0 · typecheck 0 · build 0 |

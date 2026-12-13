@@ -2471,13 +2471,17 @@ const FOOTING_FORM_DEFAULTS: FootingFormState = {
   'reinforcement.bottomMatLowerDirection': 'alongLength',
   'reinforcement.bottomMat.alongLength.barDiameterMm': '16',
   'reinforcement.bottomMat.alongLength.spacingMm': '150',
+  'reinforcement.bottomMat.alongLength.barShape': 'straight',
   'reinforcement.bottomMat.alongWidth.barDiameterMm': '12',
   'reinforcement.bottomMat.alongWidth.spacingMm': '150',
+  'reinforcement.bottomMat.alongWidth.barShape': 'straight',
   'reinforcement.topMat.topMatLowerDirection': 'alongLength',
   'reinforcement.topMat.alongLength.barDiameterMm': '12',
   'reinforcement.topMat.alongLength.spacingMm': '150',
+  'reinforcement.topMat.alongLength.barShape': 'straight',
   'reinforcement.topMat.alongWidth.barDiameterMm': '12',
   'reinforcement.topMat.alongWidth.spacingMm': '150',
+  'reinforcement.topMat.alongWidth.barShape': 'straight',
   'starterBars.barDiameterMm': '16',
   'starterBars.quantity': '8',
   'starterBars.arrangement': 'rectangular-ring',
@@ -2567,10 +2571,20 @@ function buildFootingInput(
         alongLength: {
           barDiameterMm: num('reinforcement.bottomMat.alongLength.barDiameterMm'),
           spacingMm: num('reinforcement.bottomMat.alongLength.spacingMm'),
+          barShape: values['reinforcement.bottomMat.alongLength.barShape'] || 'straight',
+          ...(values['reinforcement.bottomMat.alongLength.barShape'] === 'u-bar' ||
+          values['reinforcement.bottomMat.alongLength.barShape'] === 'l-bar'
+            ? { hookHeightMm: num('reinforcement.bottomMat.alongLength.hookHeightMm') }
+            : {}),
         },
         alongWidth: {
           barDiameterMm: num('reinforcement.bottomMat.alongWidth.barDiameterMm'),
           spacingMm: num('reinforcement.bottomMat.alongWidth.spacingMm'),
+          barShape: values['reinforcement.bottomMat.alongWidth.barShape'] || 'straight',
+          ...(values['reinforcement.bottomMat.alongWidth.barShape'] === 'u-bar' ||
+          values['reinforcement.bottomMat.alongWidth.barShape'] === 'l-bar'
+            ? { hookHeightMm: num('reinforcement.bottomMat.alongWidth.hookHeightMm') }
+            : {}),
         },
       },
     },
@@ -2589,10 +2603,20 @@ function buildFootingInput(
       alongLength: {
         barDiameterMm: num('reinforcement.topMat.alongLength.barDiameterMm'),
         spacingMm: num('reinforcement.topMat.alongLength.spacingMm'),
+        barShape: values['reinforcement.topMat.alongLength.barShape'] || 'straight',
+        ...(values['reinforcement.topMat.alongLength.barShape'] === 'u-bar' ||
+        values['reinforcement.topMat.alongLength.barShape'] === 'l-bar'
+          ? { hookHeightMm: num('reinforcement.topMat.alongLength.hookHeightMm') }
+          : {}),
       },
       alongWidth: {
         barDiameterMm: num('reinforcement.topMat.alongWidth.barDiameterMm'),
         spacingMm: num('reinforcement.topMat.alongWidth.spacingMm'),
+        barShape: values['reinforcement.topMat.alongWidth.barShape'] || 'straight',
+        ...(values['reinforcement.topMat.alongWidth.barShape'] === 'u-bar' ||
+        values['reinforcement.topMat.alongWidth.barShape'] === 'l-bar'
+          ? { hookHeightMm: num('reinforcement.topMat.alongWidth.hookHeightMm') }
+          : {}),
       },
     };
   }
@@ -2969,6 +2993,30 @@ function FootingFormModal({
                     )}
                   </small>
                 </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongLength.barShape')}>
+                  <span>Bottom bars X — bar shape *</span>
+                  <select
+                    value={values['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight'}
+                    onChange={(e) => setValue('reinforcement.bottomMat.alongLength.barShape', e.target.value)}
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="u-bar">U-bar (90° legs, both ends)</option>
+                    <option value="l-bar">L-bar (90° leg, staggered)</option>
+                  </select>
+                </label>
+                {(values['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
+                  <label className={fieldClass('reinforcement.bottomMat.alongLength.hookHeightMm')}>
+                    <span>Bottom bars X — end leg height * <em>(engineer-supplied)</em></span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.bottomMat.alongLength.hookHeightMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.bottomMat.alongLength.hookHeightMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                ) : null}
                 <label className={fieldClass('reinforcement.bottomMat.alongWidth.barDiameterMm')}>
                   <span>Bottom bars Y — diameter *</span>
                   <select
@@ -2997,6 +3045,30 @@ function FootingFormModal({
                     )}
                   </small>
                 </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongWidth.barShape')}>
+                  <span>Bottom bars Y — bar shape *</span>
+                  <select
+                    value={values['reinforcement.bottomMat.alongWidth.barShape'] ?? 'straight'}
+                    onChange={(e) => setValue('reinforcement.bottomMat.alongWidth.barShape', e.target.value)}
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="u-bar">U-bar (90° legs, both ends)</option>
+                    <option value="l-bar">L-bar (90° leg, staggered)</option>
+                  </select>
+                </label>
+                {(values['reinforcement.bottomMat.alongWidth.barShape'] ?? 'straight') !== 'straight' ? (
+                  <label className={fieldClass('reinforcement.bottomMat.alongWidth.hookHeightMm')}>
+                    <span>Bottom bars Y — end leg height * <em>(engineer-supplied)</em></span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.bottomMat.alongWidth.hookHeightMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.bottomMat.alongWidth.hookHeightMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                ) : null}
               </div>
               <p className="form-hint">
                 X-direction bars run parallel to the X axis and are distributed across the Y dimension;
@@ -3034,6 +3106,30 @@ function FootingFormModal({
                       <em>mm</em>
                     </span>
                   </label>
+                <label className={fieldClass('reinforcement.topMat.alongLength.barShape')}>
+                  <span>Top bars X — bar shape *</span>
+                  <select
+                    value={values['reinforcement.topMat.alongLength.barShape'] ?? 'straight'}
+                    onChange={(e) => setValue('reinforcement.topMat.alongLength.barShape', e.target.value)}
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="u-bar">U-bar (90° legs, both ends)</option>
+                    <option value="l-bar">L-bar (90° leg, staggered)</option>
+                  </select>
+                </label>
+                {(values['reinforcement.topMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
+                  <label className={fieldClass('reinforcement.topMat.alongLength.hookHeightMm')}>
+                    <span>Top bars X — end leg height * <em>(engineer-supplied)</em></span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.topMat.alongLength.hookHeightMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.topMat.alongLength.hookHeightMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                ) : null}
                   <label className={fieldClass('reinforcement.topMat.alongWidth.barDiameterMm')}>
                     <span>Top bars Y — diameter *</span>
                     <select
@@ -3056,6 +3152,30 @@ function FootingFormModal({
                       <em>mm</em>
                     </span>
                   </label>
+                <label className={fieldClass('reinforcement.topMat.alongWidth.barShape')}>
+                  <span>Top bars Y — bar shape *</span>
+                  <select
+                    value={values['reinforcement.topMat.alongWidth.barShape'] ?? 'straight'}
+                    onChange={(e) => setValue('reinforcement.topMat.alongWidth.barShape', e.target.value)}
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="u-bar">U-bar (90° legs, both ends)</option>
+                    <option value="l-bar">L-bar (90° leg, staggered)</option>
+                  </select>
+                </label>
+                {(values['reinforcement.topMat.alongWidth.barShape'] ?? 'straight') !== 'straight' ? (
+                  <label className={fieldClass('reinforcement.topMat.alongWidth.hookHeightMm')}>
+                    <span>Top bars Y — end leg height * <em>(engineer-supplied)</em></span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.topMat.alongWidth.hookHeightMm'] ?? ''}
+                        onChange={(e) => setValue('reinforcement.topMat.alongWidth.hookHeightMm', e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                ) : null}
                   <label className={fieldClass('reinforcement.coverTopMm')}>
                     <span>Top reinforcement cover *</span>
                     <span className="unit-input">

@@ -99,8 +99,15 @@ export interface IsolatedFootingBarGroupInput {
   readonly count?: number;
   /** Additional clear offset at the distribution start edge beyond `coverSideMm` (`mm`, default `0`). */
   readonly startOffsetMm?: number;
-  /** Outer vertical leg height of 90° end hooks (`mm`, `0` = straight bars). */
+  /** Outer vertical leg height of 90° end legs (`mm`, `0` = straight bars). */
   readonly hookHeightMm?: number;
+  /**
+   * Bar shape for the mat run. Ethiopian footing practice uses straight bars
+   * (BS 8666 shape 00), U-bars (shape 21, both ends bent) or staggered L-bars
+   * (shape 11, one end bent, alternate bars mirrored). When omitted the legacy
+   * rule applies: `hookHeightMm > 0` means `'u-bar'`, otherwise `'straight'`.
+   */
+  readonly barShape?: 'straight' | 'u-bar' | 'l-bar';
 }
 
 /**
@@ -167,6 +174,7 @@ export interface NormalizedIsolatedFootingBarGroupInput {
   readonly count?: number;
   readonly startOffsetMm: number;
   readonly hookHeightMm: number;
+  readonly barShape: 'straight' | 'u-bar' | 'l-bar';
 }
 
 export interface NormalizedIsolatedFootingStarterBarsInput {
@@ -305,6 +313,7 @@ const BAR_GROUP_KEYS = Object.freeze([
   'count',
   'startOffsetMm',
   'hookHeightMm',
+  'barShape',
 ]);
 const STARTER_BARS_KEYS = Object.freeze([
   'barDiameterMm',
@@ -569,6 +578,7 @@ interface BarGroupPlan {
   readonly barLengthOuterMm: number;
   readonly barDiameterMm: number;
   readonly hookHeightMm: number;
+  readonly barShape: 'straight' | 'u-bar' | 'l-bar';
   readonly layer: 'lower' | 'upper';
   readonly layerCenterZMm: number;
   readonly count: number;
@@ -709,24 +719,36 @@ function planBarGroup(params: {
     actualPitchMm = uniform.actualPitchMm;
   }
 
-  // Bottom-mat hooks turn upward (toward the top face); top-mat hooks turn downward
+  // Bottom-mat legs turn upward (toward the top face); top-mat legs turn downward
   // (toward the footing) — mirrored outer polylines give distinct canonical shape keys.
+  // U-bar: both ends bent (BS 8666 shape 21). L-bar: one end bent (shape 11); the
+  // staggered mirror is a placement convention — the scheduled shape stays one L.
   const hookSign = params.mat === 'top' ? -1 : 1;
+  const barShape = group.barShape;
   const outerPolylineMm: readonly Point3D[] =
-    group.hookHeightMm > 0
+    barShape === 'u-bar'
       ? [
           point3(0, 0, hookSign * group.hookHeightMm),
           point3(0, 0, 0),
           point3(barLengthOuterMm, 0, 0),
           point3(barLengthOuterMm, 0, hookSign * group.hookHeightMm),
         ]
-      : [point3(0, 0, 0), point3(barLengthOuterMm, 0, 0)];
+      : barShape === 'l-bar'
+        ? [
+            point3(0, 0, hookSign * group.hookHeightMm),
+            point3(0, 0, 0),
+            point3(barLengthOuterMm, 0, 0),
+          ]
+        : [point3(0, 0, 0), point3(barLengthOuterMm, 0, 0)];
 
   const outerLegLengthsMm: readonly number[] =
-    group.hookHeightMm > 0
+    barShape === 'u-bar'
       ? [group.hookHeightMm, barLengthOuterMm, group.hookHeightMm]
-      : [barLengthOuterMm];
-  const bendAnglesDeg: readonly number[] = group.hookHeightMm > 0 ? [90, 90] : [];
+      : barShape === 'l-bar'
+        ? [group.hookHeightMm, barLengthOuterMm]
+        : [barLengthOuterMm];
+  const bendAnglesDeg: readonly number[] =
+    barShape === 'u-bar' ? [90, 90] : barShape === 'l-bar' ? [90] : [];
 
   const shapeKey = computeCanonicalBarShapeKey({
     outerCornerVerticesMm: outerPolylineMm,
@@ -752,6 +774,7 @@ function planBarGroup(params: {
     barLengthOuterMm,
     barDiameterMm: group.barDiameterMm,
     hookHeightMm: group.hookHeightMm,
+    barShape,
     layer: params.layer,
     layerCenterZMm: params.layerCenterZMm,
     count: positions.length,
@@ -761,11 +784,15 @@ function planBarGroup(params: {
     ...(zoningSummary !== undefined ? { zoningSummary } : {}),
     shapeKey,
     shapeDescription:
-      group.hookHeightMm > 0
+      barShape === 'u-bar'
         ? params.mat === 'top'
           ? 'U-bar with 90 degree downturned end hooks'
           : 'U-bar with 90 degree upturned end hooks'
-        : 'Straight bar',
+        : barShape === 'l-bar'
+          ? params.mat === 'top'
+            ? 'L-bar with 90 degree downturned end leg, staggered'
+            : 'L-bar with 90 degree upturned end leg, staggered'
+          : 'Straight bar',
     outerPolylineMm,
     outerLegLengthsMm,
     bendAnglesDeg,
@@ -1161,7 +1188,33 @@ function validateBarGroupInput(
     integer: true,
   });
   readNestedNumber(groupRaw, fieldPath, 'startOffsetMm', collector, { defaultValue: 0, min: 0 });
-  readNestedNumber(groupRaw, fieldPath, 'hookHeightMm', collector, { defaultValue: 0, min: 0 });
+  const hookHeight = readNestedNumber(groupRaw, fieldPath, 'hookHeightMm', collector, {
+    defaultValue: 0,
+    min: 0,
+  });
+
+  const barShapeRaw = groupRaw['barShape'];
+  if (barShapeRaw !== undefined && barShapeRaw !== null) {
+    if (barShapeRaw !== 'straight' && barShapeRaw !== 'u-bar' && barShapeRaw !== 'l-bar') {
+      collector.error(
+        'BAR_SHAPE_UNKNOWN',
+        `${fieldPath}.barShape`,
+        `'${fieldPath}.barShape' must be one of 'straight', 'u-bar', 'l-bar'.`,
+      );
+    } else if (barShapeRaw === 'straight' && (hookHeight ?? 0) > 0) {
+      collector.error(
+        'BAR_SHAPE_HOOK_CONTRADICTORY',
+        `${fieldPath}.barShape`,
+        `'${fieldPath}.barShape' is 'straight' but hookHeightMm is set — use 'u-bar'/'l-bar' or remove the leg height.`,
+      );
+    } else if (barShapeRaw !== 'straight' && !((hookHeight ?? 0) > 0)) {
+      collector.error(
+        'BAR_SHAPE_REQUIRES_LEG',
+        `${fieldPath}.hookHeightMm`,
+        `'${fieldPath}.barShape' '${barShapeRaw}' requires a positive hookHeightMm end-leg height.`,
+      );
+    }
+  }
 
   const spacingPresent = groupRaw['spacingMm'] !== undefined && groupRaw['spacingMm'] !== null;
   const countPresent = groupRaw['count'] !== undefined && groupRaw['count'] !== null;
@@ -1188,6 +1241,16 @@ function validateBarGroupInput(
   }
 }
 
+function resolveBarShape(groupRaw: Record<string, unknown>): 'straight' | 'u-bar' | 'l-bar' {
+  const raw = groupRaw['barShape'];
+  const hook =
+    typeof groupRaw['hookHeightMm'] === 'number' && Number.isFinite(groupRaw['hookHeightMm'])
+      ? groupRaw['hookHeightMm']
+      : 0;
+  if (raw === 'u-bar' || raw === 'l-bar' || raw === 'straight') return raw;
+  return hook > 0 ? 'u-bar' : 'straight';
+}
+
 function normalizeBarGroupInput(
   source: Record<string, unknown>,
 ): NormalizedIsolatedFootingBarGroupInput | undefined {
@@ -1203,6 +1266,7 @@ function normalizeBarGroupInput(
     ...(typeof c === 'number' && Number.isFinite(c) ? { count: c } : {}),
     startOffsetMm: typeof o === 'number' && Number.isFinite(o) ? o : 0,
     hookHeightMm: typeof h === 'number' && Number.isFinite(h) ? h : 0,
+    barShape: resolveBarShape(source),
   };
 }
 
@@ -1466,6 +1530,7 @@ function validateInputInternal(
               ...(typeof c === 'number' && Number.isFinite(c) ? { count: c } : {}),
               startOffsetMm: typeof o === 'number' && Number.isFinite(o) ? o : 0,
               hookHeightMm: typeof h === 'number' && Number.isFinite(h) ? h : 0,
+              barShape: resolveBarShape(source),
             };
           };
           const alongLength = readGroup(alongLengthRaw);
@@ -2240,32 +2305,30 @@ function barCenterlinesWorld(plan: BarGroupPlan, input: NormalizedIsolatedFootin
   // Bottom-mat hooks rise (+z); top-mat hooks turn down toward the footing (−z).
   const hookEndZ = plan.mat === 'top' ? z - h + d : z + h - d;
 
-  return plan.positionsMm.map((position) => {
+  return plan.positionsMm.map((position, index) => {
     const lateral = position - halfDist;
+    // L-bars stagger: even bars bend at the run start, odd bars at the run end.
+    const legAtStart =
+      plan.barShape === 'u-bar' || (plan.barShape === 'l-bar' && index % 2 === 0);
+    const legAtEnd = plan.barShape === 'u-bar' || (plan.barShape === 'l-bar' && index % 2 === 1);
     if (plan.runAxis === 'x') {
-      if (h > 0) {
-        const x0 = runStart + d / 2;
-        const x1 = runEnd - d / 2;
-        return [
-          point3(x0, lateral, hookEndZ),
-          point3(x0, lateral, z),
-          point3(x1, lateral, z),
-          point3(x1, lateral, hookEndZ),
-        ];
-      }
-      return [point3(runStart, lateral, z), point3(runEnd, lateral, z)];
-    }
-    if (h > 0) {
-      const y0 = runStart + d / 2;
-      const y1 = runEnd - d / 2;
+      const x0 = legAtStart ? runStart + d / 2 : runStart;
+      const x1 = legAtEnd ? runEnd - d / 2 : runEnd;
       return [
-        point3(lateral, y0, hookEndZ),
-        point3(lateral, y0, z),
-        point3(lateral, y1, z),
-        point3(lateral, y1, hookEndZ),
+        ...(legAtStart ? [point3(x0, lateral, hookEndZ)] : []),
+        point3(x0, lateral, z),
+        point3(x1, lateral, z),
+        ...(legAtEnd ? [point3(x1, lateral, hookEndZ)] : []),
       ];
     }
-    return [point3(lateral, runStart, z), point3(lateral, runEnd, z)];
+    const y0 = legAtStart ? runStart + d / 2 : runStart;
+    const y1 = legAtEnd ? runEnd - d / 2 : runEnd;
+    return [
+      ...(legAtStart ? [point3(lateral, y0, hookEndZ)] : []),
+      point3(lateral, y0, z),
+      point3(lateral, y1, z),
+      ...(legAtEnd ? [point3(lateral, y1, hookEndZ)] : []),
+    ];
   });
 }
 
@@ -2325,6 +2388,7 @@ function buildDrawing2DPayload(
       barMark: plan.barMark,
       barDiameterMm: plan.barDiameterMm,
       hookHeightMm: plan.hookHeightMm,
+      barShape: plan.barShape,
       count: plan.count,
       callout: formatBarCallout(groupInput),
       positionsMm: plan.positionsMm.map(round6),
@@ -2564,6 +2628,15 @@ function buildSections(
         layer: pair.inPlane.layer,
         barDiameterMm: pair.inPlane.barDiameterMm,
         hookHeightMm: pair.inPlane.hookHeightMm,
+        barShape: pair.inPlane.barShape,
+        legEnds:
+          pair.inPlane.barShape === 'u-bar'
+            ? 'both'
+            : pair.inPlane.barShape === 'l-bar'
+              ? representativeIndex % 2 === 0
+                ? 'start'
+                : 'end'
+              : 'none',
         zCenterMm: round6(pair.inPlane.layerCenterZMm),
         uFromMm: round6(-pair.inPlane.runSpanMm / 2 + input.reinforcement.coverSideMm),
         uToMm: round6(pair.inPlane.runSpanMm / 2 - input.reinforcement.coverSideMm),
@@ -2826,11 +2899,17 @@ function buildScheduleRows(
     }
   }
 
+  const shapeCodeFor = (plan: ScheduledPlan): string => {
+    if (!('mat' in plan)) return plan.shape === 'bent-90-bottom' ? '11' : '00';
+    return plan.barShape === 'u-bar' ? '21' : plan.barShape === 'l-bar' ? '11' : '00';
+  };
+
   return [...byMark.values()].map(({ plan, quantity, usedIn }) => {
     const catalogEntry = getRebarCatalogEntry(plan.barDiameterMm);
     const totalLengthMm = plan.cut.exactCutLengthMm * quantity;
     return {
       barMark: plan.barMark,
+      shapeCode: shapeCodeFor(plan),
       shapeKey: plan.shapeKey,
       shapeDescription: plan.shapeDescription,
       barDiameterMm: plan.barDiameterMm,
@@ -2921,6 +3000,7 @@ function buildReinforcementSchedulePayload(
     },
     rows: rows.map((row) => ({
       barMark: row['barMark'],
+      shapeCode: row['shapeCode'],
       shapeDescription: row['shapeDescription'],
       barDiameterMm: row['barDiameterMm'],
       steelGradeId: row['steelGradeId'],

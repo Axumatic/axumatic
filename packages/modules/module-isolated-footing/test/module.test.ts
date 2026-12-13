@@ -114,6 +114,53 @@ describe('@axumatic/module-isolated-footing (OD-004 module model, validation & d
     assert.equal(normalized.description, 'Isolated pad footing under grid A/1');
   });
 
+  it('supports footing bar shapes (straight / U-bar / staggered L-bar) with field-specific shape validation', () => {
+    // Explicit shapes normalize as entered; the leg height stays engineer-supplied.
+    const shaped = structuredClone(VALID_INPUT) as Record<string, any>;
+    shaped['reinforcement']['bottomMat']['alongLength']['barShape'] = 'l-bar';
+    shaped['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 150;
+    shaped['reinforcement']['bottomMat']['alongWidth']['barShape'] = 'u-bar';
+    shaped['reinforcement']['bottomMat']['alongWidth']['hookHeightMm'] = 120;
+    const normalized = normalizedOf(shaped);
+    assert.equal(normalized.reinforcement.bottomMat.alongLength.barShape, 'l-bar');
+    assert.equal(normalized.reinforcement.bottomMat.alongWidth.barShape, 'u-bar');
+
+    // Legacy rule preserved: a leg height without an explicit shape means U-bar;
+    // no leg height means straight.
+    assert.equal(normalizedOf(VALID_INPUT).reinforcement.bottomMat.alongLength.barShape, 'straight');
+    const legacyHook = structuredClone(VALID_INPUT) as Record<string, any>;
+    legacyHook['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 150;
+    assert.equal(normalizedOf(legacyHook).reinforcement.bottomMat.alongLength.barShape, 'u-bar');
+
+    // Bent shapes require a leg height — never invented.
+    const noLeg = structuredClone(VALID_INPUT) as Record<string, any>;
+    noLeg['reinforcement']['bottomMat']['alongLength']['barShape'] = 'l-bar';
+    const noLegResult = ISOLATED_FOOTING_MODULE.validateInput(noLeg, CES_RULE_PACK);
+    assert.equal(noLegResult.status, 'invalid');
+    assert.ok(
+      noLegResult.issues.some(
+        (i) =>
+          i.code === 'BAR_SHAPE_REQUIRES_LEG' &&
+          i.fieldPath === 'reinforcement.bottomMat.alongLength.hookHeightMm',
+      ),
+    );
+
+    // Unknown shapes are rejected with field-specific feedback.
+    const unknownShape = structuredClone(VALID_INPUT) as Record<string, any>;
+    unknownShape['reinforcement']['bottomMat']['alongLength']['barShape'] = 'cranked';
+    const unknownResult = ISOLATED_FOOTING_MODULE.validateInput(unknownShape, CES_RULE_PACK);
+    assert.equal(unknownResult.status, 'invalid');
+    assert.ok(unknownResult.issues.some((i) => i.code === 'BAR_SHAPE_UNKNOWN'));
+
+    // 'straight' contradicts a leg height.
+    const contradictory = structuredClone(VALID_INPUT) as Record<string, any>;
+    contradictory['reinforcement']['bottomMat']['alongLength']['barShape'] = 'straight';
+    contradictory['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 150;
+    const contradictionResult = ISOLATED_FOOTING_MODULE.validateInput(contradictory, CES_RULE_PACK);
+    assert.equal(contradictionResult.status, 'invalid');
+    assert.ok(contradictionResult.issues.some((i) => i.code === 'BAR_SHAPE_HOOK_CONTRADICTORY'));
+  });
+
   it('reports missing required fields as hold-incomplete (ask for input), never as errors', () => {
     const { footingMark: _omitted, ...withoutMark } = VALID_INPUT;
     const result = ISOLATED_FOOTING_MODULE.validateInput(withoutMark, CES_RULE_PACK);
