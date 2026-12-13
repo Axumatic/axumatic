@@ -559,7 +559,10 @@ export function buildFootingSheetViewModel(
         });
       }
     }
-    const first = layerSpec.positionsMm[0] ?? 0;
+    // The leader attaches to the group's bar nearest its chip band (greatest
+    // cross-axis offset): short, direct leaders that never sweep across the
+    // plan to the farthest bar of the group.
+    const near = layerSpec.positionsMm.reduce((m, p) => Math.max(m, p), 0);
     const mid = (layerSpec.runStartMm + layerSpec.runEndMm) / 2;
     const label =
       `${layerSpec.barMark} · ${layerSpec.count}× ` +
@@ -568,8 +571,8 @@ export function buildFootingSheetViewModel(
       `${layerSpec.mat === 'top' ? ' · TOP' : ''}`;
     const target: readonly [number, number] =
       layerSpec.direction === 'alongLength'
-        ? [mid, first - planWidthHalf(drawing)]
-        : [first - planLengthHalf(drawing), mid];
+        ? [mid, near - planWidthHalf(drawing)]
+        : [near - planLengthHalf(drawing), mid];
     (layerSpec.direction === 'alongLength' ? chipLabelsX : chipLabelsY).push({ label, family, target });
   }
 
@@ -603,7 +606,31 @@ export function buildFootingSheetViewModel(
       const edgeY = from[1];
       const shiftedY =
         edgeY <= outlineMinY + 5 ? geomMinY - 320 : edgeY >= outlineMaxY - 5 ? geomMaxY + 320 : null;
-      const lineY = shiftedY ?? edgeY;
+      let lineY = edgeY;
+      let awayY = 0;
+      if (shiftedY !== null) {
+        lineY = shiftedY;
+      } else {
+        // Interior dimension (column / pedestal sizes): step the line clear of
+        // the feature and run extension lines from the measured edge, so the
+        // value never sits inside the support outline.
+        const colPts = plan.column.outlineMm;
+        const colCenterY = colPts.reduce((s, p) => s + p[1], 0) / colPts.length;
+        awayY = edgeY < colCenterY ? -1 : 1;
+        lineY = edgeY + awayY * 320;
+        for (const wx of [from[0], to[0]]) {
+          primitives.push({
+            kind: 'polyline',
+            layer: 'annotation',
+            pointsMm: [
+              [wx, edgeY],
+              [wx, lineY + awayY * 60],
+            ],
+            closed: false,
+          });
+          allPoints.push([wx, lineY + awayY * 60]);
+        }
+      }
       primitives.push({
         kind: 'polyline',
         layer: 'annotation',
@@ -618,8 +645,8 @@ export function buildFootingSheetViewModel(
           kind: 'polyline',
           layer: 'annotation',
           pointsMm: [
-            [wx, lineY + (shiftedY !== null ? -26 : 26)],
-            [wx, lineY + (shiftedY !== null ? 26 : -26)],
+            [wx, lineY - 26],
+            [wx, lineY + 26],
           ],
           closed: false,
         });
@@ -636,14 +663,40 @@ export function buildFootingSheetViewModel(
         pointsMm: arrowHeadPoints([to[0], lineY], 0),
         closed: true,
       });
-      const textY = shiftedY !== null && shiftedY > edgeY ? lineY - 150 : lineY + 150;
+      const textY =
+        shiftedY !== null
+          ? shiftedY > edgeY
+            ? lineY - 150
+            : lineY + 150
+          : lineY - awayY * 150;
       pushText([midX, textY], dimension.label, 105, 'middle', 0, true);
       allPoints.push([from[0], lineY], [to[0], lineY]);
     } else {
       const edgeX = from[0];
       const shiftedX =
         edgeX <= outlineMinX + 5 ? geomMinX - 320 : edgeX >= outlineMaxX - 5 ? geomMaxX + 320 : null;
-      const lineX = shiftedX ?? edgeX;
+      let lineX = edgeX;
+      let awayX = 0;
+      if (shiftedX !== null) {
+        lineX = shiftedX;
+      } else {
+        const colPts = plan.column.outlineMm;
+        const colCenterX = colPts.reduce((s, p) => s + p[0], 0) / colPts.length;
+        awayX = edgeX < colCenterX ? -1 : 1;
+        lineX = edgeX + awayX * 320;
+        for (const wy of [from[1], to[1]]) {
+          primitives.push({
+            kind: 'polyline',
+            layer: 'annotation',
+            pointsMm: [
+              [edgeX, wy],
+              [lineX + awayX * 60, wy],
+            ],
+            closed: false,
+          });
+          allPoints.push([lineX + awayX * 60, wy]);
+        }
+      }
       primitives.push({
         kind: 'polyline',
         layer: 'annotation',
@@ -658,8 +711,8 @@ export function buildFootingSheetViewModel(
           kind: 'polyline',
           layer: 'annotation',
           pointsMm: [
-            [lineX + (shiftedX !== null ? -26 : 26), wy],
-            [lineX + (shiftedX !== null ? 26 : -26), wy],
+            [lineX - 26, wy],
+            [lineX + 26, wy],
           ],
           closed: false,
         });
@@ -676,7 +729,12 @@ export function buildFootingSheetViewModel(
         pointsMm: arrowHeadPoints([lineX, to[1]], 90),
         closed: true,
       });
-      const textX = shiftedX !== null && shiftedX > edgeX ? lineX + 150 : lineX - 150;
+      const textX =
+        shiftedX !== null
+          ? shiftedX > edgeX
+            ? lineX + 150
+            : lineX - 150
+          : lineX - awayX * 150;
       pushText([textX, midY], dimension.label, 105, 'middle', 90, true);
       allPoints.push([lineX, from[1]], [lineX, to[1]]);
     }
@@ -685,8 +743,17 @@ export function buildFootingSheetViewModel(
   // --- Section cut A—A: chain line + view arrows + marks ---
   {
     const cutY = (outlineMinY + outlineMaxY) / 2;
-    for (const seg of chainSegments([outlineMinX - 240, cutY], [outlineMaxX + 240, cutY])) {
-      primitives.push({ kind: 'polyline', layer: 'annotation', pointsMm: seg, closed: false });
+    // When the cut runs along the numbered grid axis, that axis's chain-dot
+    // line already lies here — drawing a second chain on top produced doubled
+    // dashed annotation lines. The chain appears only for an off-grid cut.
+    const numberAxis = plan.gridReference?.split('/')[1];
+    const colPointsForCut = plan.column.outlineMm;
+    const colYForCut = colPointsForCut.reduce((s, p) => s + p[1], 0) / colPointsForCut.length;
+    const cutOnGridAxis = Boolean(numberAxis) && Math.abs(cutY - colYForCut) <= 250;
+    if (!cutOnGridAxis) {
+      for (const seg of chainSegments([outlineMinX - 240, cutY], [outlineMaxX + 240, cutY])) {
+        primitives.push({ kind: 'polyline', layer: 'annotation', pointsMm: seg, closed: false });
+      }
     }
     for (const ax of [outlineMinX, outlineMaxX]) {
       primitives.push({
@@ -700,9 +767,12 @@ export function buildFootingSheetViewModel(
         closed: true,
       });
     }
-    // Section-reference pills (accent): identify the cut and point at it.
-    pushCallout([outlineMinX - 1150, cutY + 1150], [outlineMinX - 240, cutY], 'A-A', 'accent', 170);
-    pushCallout([outlineMaxX + 1150, cutY + 1150], [outlineMaxX + 240, cutY], 'A-A', 'accent', 170);
+    // Section-reference pills (accent): high on the plan's sides, tied to the
+    // cut-line ends by short direct stubs — never long diagonal leaders
+    // sweeping across the chip and dimension bands.
+    const pillY = geomMaxY + 500;
+    pushCallout([outlineMinX - 440, pillY], [outlineMinX - 240, cutY], 'A-A', 'accent', 170);
+    pushCallout([outlineMaxX + 440, pillY], [outlineMaxX + 240, cutY], 'A-A', 'accent', 170);
   }
 
   // --- Callout chips (banded; leader + junction dot rendered per chip) ---
