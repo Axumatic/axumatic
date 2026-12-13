@@ -93,7 +93,7 @@ export interface ModelingGenerateOutcome {
 
 export interface DeliverableExportView {
   readonly id: string;
-  readonly kind: 'dxf' | 'pdf';
+  readonly kind: 'dxf' | 'pdf' | 'xlsx';
   readonly fileName: string;
   readonly filePath: string;
   readonly elementObjectId: string;
@@ -157,6 +157,7 @@ declare global {
       modelingGetWorkspace(objectId: string): Promise<ModelingWorkspace | null>;
       deliverablesExportDxf(objectId: string): Promise<DeliverableExportResult>;
       deliverablesExportPdf(objectId: string): Promise<DeliverableExportResult>;
+      deliverablesExportXlsx(objectId: string): Promise<DeliverableExportResult>;
       deliverablesListExports(): Promise<readonly DeliverableExportView[]>;
       onCommand(callback: (command: string) => void): () => void;
     };
