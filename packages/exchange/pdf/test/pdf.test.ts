@@ -9,6 +9,8 @@ import {
   generateFootingDeliverablePdfBytes,
   generateStructuralPdfSheetBytes,
   inspectPdfSheetMetadata,
+  pickSheetScaleDenominator,
+  STANDARD_PLAN_SCALE_N
 } from '../src/index.ts';
 
 /**
@@ -254,7 +256,9 @@ describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedule
     assert.match(textLayer, /LEGEND/);
     assert.match(textLayer, /2300\.0/);
     assert.match(textLayer, /TOTALLLENGTH|TOTALL/);
-    assert.match(textLayer, /1:(50|25|20|15|10|100)/);
+    // Standard foundation-sheet scale (ISO 5455 preferred series).
+    assert.match(textLayer, /1:50/);
+    assert.ok(!/1:(15|25)\b/.test(textLayer), 'only ISO 5455 preferred scales are designated');
 
     // 2. Independent pdf-lib verification: 2 pages, A3 landscape, full notice in metadata.
     const parsedDoc = await PDFDocument.load(pdfBytes);
@@ -425,5 +429,22 @@ describe('@axumatic/exchange-pdf optional feature coverage (spec §13: only enab
     assert.match(textLayer, /GL/);
     assert.match(textLayer, /TOPT1|T1.*TOP|TOP/);
     assert.match(textLayer, /SECTIONA-A/);
+  });
+});
+
+describe('@axumatic/exchange-pdf sheet scale policy (ISO 5455)', () => {
+  it('standardises foundation sheets on 1:50 and only reduces for oversize views', () => {
+    assert.equal(STANDARD_PLAN_SCALE_N, 50);
+    // Typical footings: always the standard 1:50 (the plan keeps whitespace).
+    assert.equal(pickSheetScaleDenominator(4.2), 50);
+    assert.equal(pickSheetScaleDenominator(20.98), 50);
+    assert.equal(pickSheetScaleDenominator(50), 50);
+    // Oversize views step down the ISO preferred reduction series.
+    assert.equal(pickSheetScaleDenominator(51), 100);
+    assert.equal(pickSheetScaleDenominator(63.5), 100);
+    assert.equal(pickSheetScaleDenominator(120), 200);
+    assert.equal(pickSheetScaleDenominator(700), 1000);
+    // Extreme fallback rounds up to a whole denominator (ISO intermediate).
+    assert.equal(pickSheetScaleDenominator(1500), 1500);
   });
 });

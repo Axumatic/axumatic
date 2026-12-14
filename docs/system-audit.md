@@ -12,14 +12,14 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-13, after light-theme UI fixes)
+## Verification baseline (2026-12-14, standard 1:50 scale + wording drop)
 
-- **15 packages · 138 / 138 tests · 0 failures** — desktop 37 · module 32 ·
+- **15 packages · 139 / 139 tests · 0 failures** — desktop 37 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · viewer-2d 5 ·
-  pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
+  **pdf 4** · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
+- Previous baselines: 138/138/0 (light-theme UI fixes) · 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
   133/133/0 (PDF design-language parity) ·
   133/133/0 (layout polish) · 131/131/0 (Excel export) ·
   130/130/0 (PDF export) · 129/129/0 (sheet presentation) · 125/125/0 (P1.1) ·
@@ -84,8 +84,10 @@ Keep it that way.
   Unicode punctuation (· × —) degrading to "?" in SHX text, overlapping
   callouts, unprofessional proportions — are all addressed by P1.1 (ASCII +
   %%c/%%d/%%p control-code text policy, collision-free professional layout,
-  1:25 annotation sizing). The experimental label stays until the fixed
-  export is re-checked on the workstation (P1.2).
+  1:25 annotation sizing). **Closed 2026-12-13/14**: the user re-checked the
+  fixed export in AutoCAD and it passes, so the "EXPERIMENTAL DXF EXPORT"
+  wording is dropped everywhere (PR #37) and annotation furniture is retuned
+  to the standard 1:50 plot (3.0–5.6 mm plotted text).
 - **G3: FILE-005 export lifecycle unimplemented — RESOLVED for DXF by P0.1**
   (revision-stamped `{MARK}-plan-rev{N}.dxf`, provenance in the title block,
   export records persisted in the project, outdated marking when inputs change,
@@ -106,7 +108,8 @@ Keep it that way.
 | P0.2 | PDF export end-to-end (same lifecycle): File menu + toolbar action → `{MARK}-plan-rev{N}.pdf` (drawing sheet + reinforcement/BBS schedules), provenance title block, persisted export records with outdated marking | ✅ shipped | PR #28 |
 | P0.3 | BBS / schedules Excel export end-to-end (same lifecycle): File menu + toolbar action → `{MARK}-reinforcement-schedules-rev{N}.xlsx` (reinforcement schedule + BBS sheets, method + rounding notes, provenance), export records with outdated marking | ✅ shipped | PR #29 |
 | P1.1 | DXF drafting quality: dimension ticks/arrowheads, bar mark callouts, title block content | ✅ shipped | PR #26 |
-| P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ☐ not started | |
+| P1.2 | Target-CAD verification in real AutoCAD (user workstation) → only then drop "experimental" | ✅ shipped | PR #37 (user verified the DXF in AutoCAD 2026-12-13; wording dropped) |
+| P1.2b | Standard export scale: sheets at **1:50** (ISO 5455 preferred; foundation-plan convention) with deliberate whitespace instead of filling the page; oversize views step down the ISO 1:100/1:200/1:500/1:1000 ladder; PDF exports the scale picker; DXF annotation furniture doubled for 3.0–5.6 mm plotted text (ISO 3098) | ✅ shipped | PR #37 |
 | P2 | Sheet presentation on screen — clone of the plan-view UI design (`design-reviews/12-footing-plan-view.png`, archived), both themes: full-bleed drawing pane (no card/frame/caption, no banner — per review), fixed UI title block (title + clay underline + SCALE + materials line), design steels (clay main / warm-white distribution + starters), aggregate-speckle plan poche, cream callout chips, clay section pills, grid bubbles, level markers | ✅ shipped | PR #27, reworked per design in PR #30 |
 | P2b | PDF parity with the design-cloned sheet presentation (light / print-ready theme per user): family colours + end-on leg dots, aggregate poche, cream chips, grid bubbles, A-A pills, sheet-style view titles, centred dims — inside the kept ISO frame + title block + schedules | ✅ shipped | PR #33 |
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
@@ -115,6 +118,39 @@ Keep it that way.
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-14 — Standard 1:50 export scale + experimental-wording drop
+
+- **Goal (user)**: "drop the expermental wording plus make the export scale to
+  standard 1 to 50 so it will only take a little space instade of taking the
+  entire page but first do a very deep research on this to get the
+  professional scaling".
+- **Research first (ISO 5455:1979, current 2025)**: preferred scales are
+  1:2/1:5/1:10/1:20/**1:50**/1:100/1:200/1:500/1:1000 (1/2/5×10ⁿ); 1:15 and
+  1:25 are NOT preferred (intermediate scales only "in exceptional cases";
+  §5.2 requires a scale large enough for clear interpretation). §4.1 puts
+  "SCALE 1:X" in the title block. Practice: foundation plans 1:50
+  (details 1:20), reinforcement drawings 1:20–1:50. ISO 3098 plotted text
+  ≥2.5 mm (target 3.5 mm) → annotation furniture must be sized for the plot.
+- **Scale correction (both engines)**: standard sheet scale = **1:50**; the
+  plan keeps whitespace ("a little space") instead of enlarging to fill the
+  page. PDF exports `pickSheetScaleDenominator` — prefer 1:50, step down the
+  ISO ladder only when views do not fit, never up; designation is the plain
+  ISO "1:N" (the "(fit)" label is gone). DXF model furniture doubled
+  (titles 280 mm … dims/notes 150 mm) so a 1:50 plot reads 3.0–5.6 mm;
+  hatch pattern scales doubled to match.
+- **Wording drop**: the "EXPERIMENTAL DXF EXPORT" notice is deleted from the
+  DXF text and every desktop surface (save-dialog filter "AutoCAD DXF",
+  tooltip, toast, comments) — the gate is re-aimed at source input
+  validation; the "Draft for engineering review" status and the PDF
+  engineering-limitation notice stay.
+- **Test pins**: `SCALE 1:50` title-block regex ×2, experimental strings
+  inverted to absence, new scale-policy test (pdf 3→4), export-title cleanup.
+  DXF overlap audits re-verify the doubled layout (zero collisions).
+- **Verification**: **139/139/0 · typecheck 0 · build 0** (pdf 4). Repro
+  renders inspected: PDF title block "SCALE 1:50" with the plan small at
+  1:50; DXF text heights 150/170/220/280 mm = doubled furniture, composition
+  clean.
 
 ### 2026-12-13 — Light-theme field hatching + explorer caret (review)
 
