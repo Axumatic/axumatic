@@ -3735,7 +3735,16 @@ function ExplorerTreeRows({
                   aria-label={isOpen ? 'Collapse' : 'Expand'}
                   onClick={() => toggleFolder(node.id)}
                 >
-                  ▸
+                  <svg className="tree-caret-chevron" width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                    <path
+                      d="M2.5 4.5L6 8l3.5-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
                 </button>
                 <img src={iconSrc(node.icon)} alt="" />
                 <b>{node.label}</b>

@@ -12,14 +12,15 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-13, after presentation polish)
+## Verification baseline (2026-12-13, after light-theme UI fixes)
 
-- **15 packages · 136 / 136 tests · 0 failures** — desktop 35 · module 32 ·
+- **15 packages · 138 / 138 tests · 0 failures** — desktop 37 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · viewer-2d 5 ·
   pdf 3 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 134/134/0 (DXF cut hatching) · 133/133/0 (PDF design-language parity) ·
+- Previous baselines: 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
+  133/133/0 (PDF design-language parity) ·
   133/133/0 (layout polish) · 131/131/0 (Excel export) ·
   130/130/0 (PDF export) · 129/129/0 (sheet presentation) · 125/125/0 (P1.1) ·
   124/124/0 (P0.1) · 118/118/0 (2026-12-11 audit tree)
@@ -114,6 +115,29 @@ Keep it that way.
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-13 — Light-theme field hatching + explorer caret (review)
+
+- **Goal**: (1) some dropdown fields showed a dense zigzag behind the value in the
+  light theme (Concrete/Steel MPa selects in the properties inspector); (2) the
+  project explorer folder carets were tiny text glyphs — use the professional
+  chevron like the properties panel.
+- **Root cause (1)**: CSS cascade — `:root[data-theme='light'] input/select/textarea`
+  used a `background` **shorthand** (`background: #ffffff`), which resets
+  `background-repeat` to `repeat` and `background-size` to `auto`; a later
+  `:root[data-theme='light'] select` rule re-added only the 10×6px chevron
+  image → the chevron **tiled across the whole field** = the zigzag. Dark theme
+  was unaffected (the reset rule is light-only).
+- **Fix (1)**: the light field rule now uses `background-color` (longhand), the
+  redundant single-chevron override is removed — light selects take the shared
+  select spec (chevron + divider, sized, `no-repeat`), identical structure to
+  dark. `.form-field select` behavior unchanged.
+- **Fix (2)**: explorer folder caret = the inspector's 11×11 round-cap chevron
+  SVG in clay, rotated to point right when collapsed / down when open (140ms
+  transition), in an 18px hit area (was a 9px text '▸' in a 14px box).
+- **Verification**: cascade traced rule-by-rule; **15 pkgs · 138/138/0** (desktop
+  37 — two new renderer style-invariant tests pin the longhand rule + chevron
+  caret) · typecheck 0 · build 0. Counts 136 → 138.
 
 ### 2026-12-13 — Presentation polish (review defects 1–6)
 
@@ -276,6 +300,7 @@ Keep it that way.
 | 2026-12-13 | Workspace sheet cloned to the plan-view UI design (`design-reviews/12-footing-plan-view.png` + review screenshot `image-12.png`, archived): removed the box (card/frame/caption) and the PROJECT/SHEET/SCALE banner per review; design object language — main bars clay `#DF895E` (light `#B85F38`), distribution + starter steel warm white `#DFD2C8` (light ink `#2B2724`), aggregate-speckle plan poche over pane paper `#17100C`, cream callout chips with dark ink, clay section pills with dark fill, white column marks and family bar-end dots; fixed UI header at the pane top-left (title + clay underline + SCALE + `CONCRETE … · REBAR … · ETHIOPIAN STANDARD`); viewer-2d sheet furniture removed (title fields moved to UI); family colours resolve per theme with the dark token canonical; light theme adapted on paper; regression tests updated (no banner/frame furniture) | shipped | #30 | 15 pkgs · 131/131/0 · typecheck 0 · build 0 |
 | 2026-12-12 | P0.3 Excel export end-to-end (same FILE-005 lifecycle): `deliverables:export-xlsx` → save dialog `{MARK}-reinforcement-schedules-rev{N}.xlsx` → 3-sheet reinforcement-schedule + BBS workbook via `@axumatic/exchange-excel` (cut-length method label, summary + rounding notes from preferences and row totals, provenance in the workbook), export records `kind: dxf \| pdf \| xlsx` in one persisted list with outdated marking, File menu + sheet-toolbar "Export Excel" actions | shipped | #29 | 15 pkgs · 131/131/0 · typecheck 0 · build 0 |
 | 2026-12-13 | Presentation polish (review fixes 1–6): PDF drafting lines solid (grid chain kept); BS 8666 shape sketch glyph beside the shape name in app + PDF + Excel schedules (one derivation, three renderers); PDFKit wrap ghosts fixed (two-line headers + fitLine ellipsis), chip/pill/soil-band collision re-layout, A-A pills at cut height; column own `column-outline` mark tone; Axumatic-branded PDF/Excel schedule styling (ink headers, zebra, totals line, embedded glyph PNGs, frozen panes); clarified export notice | shipped | #35 | 15 pkgs · 136/136/0 · typecheck 0 · build 0 |
+| 2026-12-13 | Light-theme UI fixes: select fields no longer tile the chevron (background shorthand reset `background-repeat` — now `background-color` longhand + shared select spec); project explorer carets restyled as the properties-panel chevron (clay SVG, 18px hit area) | shipped | #36 | 15 pkgs · 138/138/0 · typecheck 0 · build 0 |
 
 ## Standing conventions
 
