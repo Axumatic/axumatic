@@ -2220,7 +2220,9 @@ kbd {
 :root[data-theme='light'] input,
 :root[data-theme='light'] select,
 :root[data-theme='light'] textarea {
-  background: #ffffff;
+  /* Longhand on purpose: a `background` shorthand here resets background-repeat
+     and would tile the select chevron across the whole field (light-theme bug). */
+  background-color: #ffffff;
 }
 
 :root[data-theme='light'] .search-field {
@@ -2305,9 +2307,8 @@ kbd {
   color: var(--ax-muted);
 }
 
-:root[data-theme='light'] select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236B5B4F' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
-}
+/* Light select arrow + divider come from the shared `select` background spec
+   (see the [data-theme='light'] select rule above): sized, positioned, no-repeat. */
 
 :root[data-theme='light'] *::-webkit-scrollbar-thumb {
   background: rgba(60, 36, 22, 0.26);
@@ -2969,24 +2970,33 @@ kbd {
   color: var(--ax-tree-label);
 }
 .tree-caret {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--ax-tree-muted);
-  font-size: 9px;
-  line-height: 1;
+  color: var(--ax-clay);
   cursor: pointer;
-  transform: rotate(90deg);
-  transition: transform 120ms ease;
 }
-.tree-caret.open {
-  transform: rotate(180deg);
+.tree-caret:hover {
+  background: rgba(223, 137, 94, 0.12);
+}
+/* Same chevron language as the properties inspector: 11x11 round-cap stroke,
+   pointing down when open, rotated to point right when collapsed. */
+.tree-caret-chevron {
+  display: block;
+  transform: rotate(-90deg);
+  transition: transform 140ms ease;
+}
+.tree-caret.open .tree-caret-chevron {
+  transform: rotate(0deg);
 }
 .tree-caret-spacer {
-  width: 14px;
+  width: 18px;
   flex: none;
 }
 .tree-count {
