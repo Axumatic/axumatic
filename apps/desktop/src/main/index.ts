@@ -412,7 +412,7 @@ function registerIpcHandlers(): void {
       const chosen = await dialog.showSaveDialog(mainWindow, {
         title: 'Export DXF',
         defaultPath: prepared.fileName,
-        filters: [{ name: 'AutoCAD DXF (experimental)', extensions: ['dxf'] }],
+        filters: [{ name: 'AutoCAD DXF', extensions: ['dxf'] }],
       });
       if (chosen.canceled || !chosen.filePath) {
         return Object.freeze({ ok: false, canceled: true });

@@ -493,7 +493,7 @@ describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deli
     }
   });
 
-  it('exports the generated payloads to Excel, PDF and experimental DXF deliverables (PR-006 pipeline, FILE-005 names)', async () => {
+  it('exports the generated payloads to Excel, PDF and DXF deliverables (FILE-005 names)', async () => {
     const harness = await createHarness();
     try {
       const objectId = createFootingObject(harness, VALID_INPUT as unknown as Record<string, unknown>);

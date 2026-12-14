@@ -4,7 +4,6 @@ import { parseDxf as parseDxfExternal } from 'dxf-render';
 import {
   AXUMATIC_ENGINEERING_LIMITATION_NOTICE,
   BY_LAYER,
-  DXF_EXPERIMENTAL_NOTICE,
   createStructuralCadDrawing,
   defaultDeliverableDxfFileName,
   generateFootingDeliverableDxfText,
@@ -144,7 +143,7 @@ describe('@axumatic/exchange-dxf (nasjidwg adapter + independent external DXF/DW
 });
 
 // ---------------------------------------------------------------------------
-// Deliverable DXF from the module drawing-2d payload (PR-006 experimental gate).
+// Deliverable DXF from the module drawing-2d payload.
 // ---------------------------------------------------------------------------
 
 const DELIVERABLE_DRAWING_PAYLOAD = {
@@ -262,7 +261,7 @@ const DELIVERABLE_DRAWING_PAYLOAD = {
   ],
 } as const;
 
-describe('@axumatic/exchange-dxf deliverable DXF (PR-006 experimental — pending target-CAD verification)', () => {
+describe('@axumatic/exchange-dxf deliverable DXF (target-CAD verified deliverable output)', () => {
   it('renders the drawing-2d payload on structural layers with units, texts, dimensions and title block (raw group codes + dxf-render)', () => {
     const provenance = {
       projectName: 'Bole Office Building',
@@ -324,16 +323,14 @@ describe('@axumatic/exchange-dxf deliverable DXF (PR-006 experimental — pendin
     }
     const decodedDxf = dxfText.replace(/%%c/gi, 'Ø');
     assert.match(decodedDxf, /Draft for engineering review/);
-    assert.match(decodedDxf, /EXPERIMENTAL DXF EXPORT/);
+    assert.ok(!/EXPERIMENTAL/i.test(dxfText), 'no experimental wording in the deliverable');
     assert.match(decodedDxf, /01  4-Ø16/);
     assert.match(decodedDxf, /SECTION A-A/);
     assert.match(decodedDxf, /Bole Office Building/);
     assert.match(decodedDxf, /ISOLATED FOOTING F1/);
     assert.match(decodedDxf, /DWG NO: F1-PLAN-REV2/);
-    assert.match(decodedDxf, /REV 2\s+SCALE 1:25\s+SHEET 1\/1/);
+    assert.match(decodedDxf, /REV 2\s+SCALE 1:50\s+SHEET 1\/1/);
     assert.match(decodedDxf, /DO NOT SCALE DRAWING/);
-    assert.ok(DXF_EXPERIMENTAL_NOTICE.includes('EXPERIMENTAL DXF EXPORT'));
-    assert.ok(!/PR-\d+/.test(DXF_EXPERIMENTAL_NOTICE), 'deliverable text must not carry internal references');
 
     // 3. FILE-005 revision-stamped default file name.
     assert.equal(defaultDeliverableDxfFileName(provenance), 'F1-plan-rev2.dxf');

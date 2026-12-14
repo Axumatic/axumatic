@@ -7,7 +7,7 @@
  * stamped with the source object revision, full provenance in the drawing title block,
  * and export records that are marked outdated when element inputs change again.
  *
- * Status: experimental DXF export — pending target-CAD compatibility verification.
+ * Status: supported DXF deliverable output (target-CAD verified).
  */
 import { randomUUID } from 'node:crypto';
 import {

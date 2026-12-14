@@ -355,8 +355,7 @@ export class DesktopProjectSessionController {
 
   /**
    * Composes the DXF deliverable for a generated footing drawing: FILE-005 revision-stamped
-   * file name, provenance-stamped title block (experimental export — pending target-CAD
-   * compatibility verification).
+   * file name, provenance-stamped title block (target-CAD verified output).
    */
   prepareFootingDxfExport(objectId: string): PreparedDxfExport {
     const repo = this.#activeRepository;

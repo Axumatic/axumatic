@@ -297,7 +297,27 @@ export function defaultDeliverablePdfFileName(
   return `${safeMark}-plan-rev${provenance.sourceObjectRevision}.pdf`;
 }
 
-const STANDARD_SHEET_SCALES = [10, 15, 20, 25, 50, 100] as const;
+/**
+ * Standard sheet scale for isolated-foundation drawings: 1:50 — an ISO 5455
+ * preferred reduction scale and the conventional foundation-plan scale. The
+ * plan deliberately keeps whitespace on the sheet instead of being enlarged to
+ * fill the page. Oversize views step down the ISO preferred series (1:100,
+ * 1:200, ...) until they fit; intermediate denominators are only used in the
+ * exceptional fallback (ISO 5455 allows them where the preferred scales cannot
+ * apply).
+ */
+export const STANDARD_PLAN_SCALE_N = 50;
+const ISO_REDUCTION_DENOMINATORS = [50, 100, 200, 500, 1000] as const;
+
+/**
+ * Picks the scale denominator per ISO 5455: start at the standard 1:50 and
+ * only reduce (larger denominator) until the views fit. Never enlarges past
+ * 1:50 — foundation sheets carry their plans at the standard scale with room
+ * for dimension chains, notes and schedules.
+ */
+export function pickSheetScaleDenominator(requiredN: number): number {
+  return ISO_REDUCTION_DENOMINATORS.find((n) => n >= requiredN) ?? Math.ceil(requiredN);
+}
 
 /**
  * Design-cloned sheet presentation, light (print) variant. These values mirror
@@ -511,7 +531,8 @@ export async function generateFootingDeliverablePdfBytes(
   const rightX = leftX + leftW + 10;
   const rightW = dims.widthMm - rightX - 14;
 
-  // Choose the smallest standard scale 1:N that fits both views (exact 1:N zoom).
+  // Standard 1:50 for foundation sheets (ISO 5455); the ISO ladder reduces
+  // further only when the views do not fit.
   const fitRatios = [
     planLengthMm / (leftW - 40),
     planWidthMm / (viewBottomMm - viewTopMm - 30),
@@ -525,10 +546,9 @@ export async function generateFootingDeliverablePdfBytes(
     }),
   ];
   const requiredN = Math.max(...fitRatios, 0.0001);
-  let scaleN = STANDARD_SHEET_SCALES.find((n) => n >= requiredN) ?? Math.ceil(requiredN);
-  const scaleLabel = STANDARD_SHEET_SCALES.includes(scaleN as (typeof STANDARD_SHEET_SCALES)[number])
-    ? `1:${scaleN}`
-    : `1:${scaleN} (fit)`;
+  const scaleN = pickSheetScaleDenominator(requiredN);
+  // ISO 5455 designation: "SCALE 1:N" (the title block prefixes SCALE).
+  const scaleLabel = `1:${scaleN}`;
   const k = (vMm: number) => mmToPdfPoints(vMm) / scaleN;
 
   const rawBytes = await new Promise<Uint8Array>((resolve, reject) => {

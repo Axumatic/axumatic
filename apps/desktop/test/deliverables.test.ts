@@ -6,7 +6,6 @@ import { describe, it } from 'node:test';
 import { projectStorage } from '@axumatic/data-database';
 import {
   AXUMATIC_ENGINEERING_LIMITATION_NOTICE,
-  DXF_EXPERIMENTAL_NOTICE,
 } from '@axumatic/exchange-dxf';
 import { DesktopProjectSessionController, WorkstationDefaultsStore } from '../src/main/session-controller.ts';
 import {
@@ -132,7 +131,7 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
         .replace(/%%c/gi, 'Ø');
       assert.ok(decoded.includes(`PROJECT: ${prepared.provenance.projectName}`), 'title block project');
       assert.ok(decoded.includes('ISOLATED FOOTING F1'), 'title block title');
-      assert.ok(/REV 1\s+SCALE 1:25\s+SHEET 1\/1/.test(decoded), 'title block revision/scale/sheet');
+      assert.ok(/REV 1\s+SCALE 1:50\s+SHEET 1\/1/.test(decoded), 'title block revision/scale/sheet');
       assert.ok(decoded.includes(`STATUS: ${REVIEW_STATUS_DRAFT}`), 'title block status');
       assert.ok(
         decoded.includes(`DATE: ${prepared.provenance.generatedAtIso.slice(0, 10)}`),
@@ -142,7 +141,7 @@ describe('@axumatic/desktop deliverable exports (DXF, FILE-005 naming + provenan
       assert.ok(text.includes('S-TITL-BLCK') && text.includes('S-REBR-MAIN'), 'structural layers');
       assert.ok(text.includes('$INSUNITS'), 'insert units header');
       assert.ok(decoded.includes('Axumatic does not perform structural analysis'), 'limitation notice embedded');
-      assert.ok(decoded.includes('EXPERIMENTAL DXF EXPORT'), 'experimental notice embedded');
+      assert.ok(!/EXPERIMENTAL/i.test(decoded), 'no experimental wording in the deliverable');
       assert.ok(decoded.includes('CUT-LENGTH METHOD: ISO 3766 Method B'), 'BBS note');
       assert.ok(
         decoded.includes(`RULE PACK: ${prepared.provenance.rulePackLabel}`),

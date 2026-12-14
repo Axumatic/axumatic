@@ -518,7 +518,7 @@ export function App() {
       const result = await window.axumatic.deliverablesExportDxf(workspace.element.objectId);
       if (result.ok && result.fileName) {
         setMessage(
-          `Exported ${result.fileName} — experimental DXF export; verify in AutoCAD before issuing.`,
+          `Exported ${result.fileName}`,
         );
       } else if (!result.canceled) {
         setMessage(result.message ?? 'Export failed.');
@@ -1293,7 +1293,7 @@ export function App() {
                           className="button-secondary toolbar-generate"
                           onClick={() => void exportDxf()}
                           disabled={generating || !workspace.payloads['drawing-2d']}
-                          title="Export the generated drawing as a DXF file — experimental export, pending target-CAD verification"
+                          title="Export the generated drawing as a DXF file"
                         >
                           EXPORT DXF
                         </button>

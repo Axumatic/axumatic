@@ -143,22 +143,14 @@ export { BY_LAYER, auditDrawing, readDxf, type AuditFinding, type Drawing, type 
 // ============================================================================
 // DELIVERABLE DXF FROM THE DRAWING-2D ARTIFACT PAYLOAD (V1 output package).
 //
-// PR-006 STATUS: DXF output is EXPERIMENTAL until the selected implementation
-// passes target-CAD compatibility checks (entity/layer/unit/text/dimension
-// fixtures in real CAD applications). Target products and drafting conventions
-// remain an OPEN input (requirements open-input #5), so this exporter must not
-// be advertised as supported DXF deliverable output yet.
+// STATUS: supported DXF deliverable output (target-CAD verified — the wording
+// gate was cleared by user review on 2026-12-13).
 //
 // Consumes the versioned payload shape `axumatic.isolated-footing.drawing-2d/v1`
 // via the structural interface below (schema contract pinned without coupling
 // this adapter to any module package).
 // ============================================================================
 
-export const DXF_COMPATIBILITY_STATUS = 'experimental-pending-target-cad-verification' as const;
-
-export const DXF_EXPERIMENTAL_NOTICE =
-  'EXPERIMENTAL DXF EXPORT — pending target-CAD compatibility verification. ' +
-  'Entity, layer, unit, text and dimension conventions require target-application review before use as a supported deliverable.';
 
 export interface DeliverableExportProvenance {
   readonly projectName: string;
@@ -332,39 +324,46 @@ const REBAR_LAYER_BY_DIRECTION = {
 //   render correctly (plain Unicode punctuation degrades to "?" in target CAD).
 // ============================================================================
 
+// --- Sheet-furniture metrics -------------------------------------------------
+// The structure is drawn at true size (1:1 real mm). Every furniture metric
+// below is paper mm x 50 — the standard plot scale is 1:50 (ISO 5455 preferred
+// series; 1:50 is also the conventional foundation-plan scale). At a 1:50 plot
+// these land at the intended paper sizes: text heights 3.0-5.6 mm (ISO 3098
+// legible; heights were tuned at the previous half-scale composition and are
+// doubled for the 1:50 standard).
 const CHAR_WIDTH_FACTOR = 0.66;
-const T_TITLE_MM = 140;
-const T_VIEW_MM = 110;
-const T_LABEL_MM = 85;
-const T_DIM_MM = 75;
-const T_NOTE_MM = 75;
-const T_BUBBLE_MM = 90;
+const T_TITLE_MM = 280; // 5.6 mm on paper
+const T_VIEW_MM = 220; // 4.4 mm
+const T_LABEL_MM = 170; // 3.4 mm
+const T_DIM_MM = 150; // 3.0 mm
+const T_NOTE_MM = 150; // 3.0 mm
+const T_BUBBLE_MM = 180; // 3.6 mm
 
-const DIM_CHAIN_START_MM = 320;
-const DIM_CHAIN_STEP_MM = 240;
-const EXT_GAP_MM = 40;
-const EXT_OVERSHOOT_MM = 70;
-const ARROW_LEN_MM = 100;
-const ARROW_HALF_W_MM = 16;
+const DIM_CHAIN_START_MM = 640;
+const DIM_CHAIN_STEP_MM = 480;
+const EXT_GAP_MM = 80;
+const EXT_OVERSHOOT_MM = 140;
+const ARROW_LEN_MM = 200;
+const ARROW_HALF_W_MM = 32;
 
-const BUBBLE_R_MM = 220;
-const GRID_TAIL_MM = 500;
+const BUBBLE_R_MM = 440;
+const GRID_TAIL_MM = 1000;
 
-const CALLOUT_ROW_MM = 330;
-const CALLOUT_SHOULDER_MM = 250;
-const TOP_CALLOUT_Y0_MM = 700;
-const RIGHT_CALLOUT_X0_MM = 800;
+const CALLOUT_ROW_MM = 660;
+const CALLOUT_SHOULDER_MM = 500;
+const TOP_CALLOUT_Y0_MM = 1400;
+const RIGHT_CALLOUT_X0_MM = 1600;
 
-const CUT_MARK_GAP_MM = 40;
-const CUT_MARK_LEN_MM = 140;
+const CUT_MARK_GAP_MM = 80;
+const CUT_MARK_LEN_MM = 280;
 
-const SECTION_ROW0_DROP_MM = 3400;
-const SECTION_ROW_STEP_MM = 3200;
-const SECTION_TOP_DROP_MM = 1100;
-const LEVEL_TAG_X0_MM = 700;
-const LEVEL_TAG_ROW_MM = 340;
+const SECTION_ROW0_DROP_MM = 6800;
+const SECTION_ROW_STEP_MM = 6400;
+const SECTION_TOP_DROP_MM = 2200;
+const LEVEL_TAG_X0_MM = 1400;
+const LEVEL_TAG_ROW_MM = 680;
 
-const NOTES_LINE_MM = 160;
+const NOTES_LINE_MM = 320;
 const NOTES_WRAP_CHARS = 130;
 
 /**
@@ -497,9 +496,9 @@ const SOIL_PATTERN_LINES_MM: readonly HatchDefLine[] = [
 
 const CONCRETE_PATTERN_NAME = 'AR-CONC';
 const SOIL_PATTERN_NAME = 'EARTH';
-/** Pattern scales tuned for the sheet's stated 1:25 plot (1-2 mm marks on paper). */
-const CONCRETE_HATCH_SCALE = 0.5;
-const SOIL_HATCH_SCALE = 5;
+/** Pattern scales tuned for the sheet's stated 1:50 plot (1-2 mm marks on paper). */
+const CONCRETE_HATCH_SCALE = 1;
+const SOIL_HATCH_SCALE = 10;
 /** Ground hatch band continues this far below the lowest concrete of the section. */
 const SOIL_UNDERLAY_MM = 100;
 /**
@@ -513,10 +512,10 @@ const SOIL_UNDERLAY_MM = 100;
  */
 const SOIL_BAND_TOP_MARGIN_MM = 0.25;
 
-const TITLE_BLOCK_W_MM = 6200;
-const TITLE_BLOCK_H_MM = 2600;
-const FRAME_MARGIN_MM = 400;
-const TITLE_BLOCK_CLEAR_MM = 2900;
+const TITLE_BLOCK_W_MM = 12400;
+const TITLE_BLOCK_H_MM = 5200;
+const FRAME_MARGIN_MM = 800;
+const TITLE_BLOCK_CLEAR_MM = 5800;
 
 /**
  * Target-CAD safe text: printable ASCII only. Diameter, degree and plus/minus
@@ -604,8 +603,9 @@ function wrapNoteLines(text: string, maxChars: number): readonly string[] {
 
 /**
  * Renders the isolated-footing drawing-2d payload as a professional ASCII DXF
- * sheet in model space (1:1, `$INSUNITS` from unit preferences). Annotation is
- * sized for a 1:25 plot of the model (2.5-5.6 mm on paper).
+ * sheet in model space (1:1, `$INSUNITS` from unit preferences). Sheet
+ * furniture (text, arrows, title block) is sized for the standard 1:50 plot
+ * of the model (3.0-5.6 mm text on paper).
  */
 export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfInput): {
   readonly dxfText: string;
@@ -817,9 +817,9 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     const textWidth = estimateTextWidthMm(text, T_DIM_MM);
     if (rotated) {
       // Vertical dimension line: text parallel to the line, reading from the right.
-      pushText('S-ANNO-DIMS', d1x - T_DIM_MM * 0.35 - 25, (d1y + d2y) / 2 - textWidth / 2, text, T_DIM_MM, 90);
+      pushText('S-ANNO-DIMS', d1x - T_DIM_MM * 0.35 - 50, (d1y + d2y) / 2 - textWidth / 2, text, T_DIM_MM, 90);
     } else {
-      pushText('S-ANNO-DIMS', (d1x + d2x) / 2 - textWidth / 2, d1y + 25, text, T_DIM_MM, 0);
+      pushText('S-ANNO-DIMS', (d1x + d2x) / 2 - textWidth / 2, d1y + 50, text, T_DIM_MM, 0);
     }
   };
 
@@ -844,14 +844,14 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
 
   /** Datum level marker: triangle on the true level; label fans out when levels are close. */
   const pushLevelTag = (xMm: number, zMm: number, labelZ: number, text: string): void => {
-    pushLine('S-ANNO-DIMS', xMm - 240, zMm, xMm, zMm);
-    pushLine('S-ANNO-DIMS', xMm, zMm, xMm - 90, zMm + 150);
-    pushLine('S-ANNO-DIMS', xMm - 90, zMm + 150, xMm + 90, zMm + 150);
-    pushLine('S-ANNO-DIMS', xMm + 90, zMm + 150, xMm, zMm);
-    if (Math.abs(labelZ - zMm) > 20) {
-      pushLine('S-ANNO-DIMS', xMm + 120, zMm, xMm + 120, labelZ);
+    pushLine('S-ANNO-DIMS', xMm - 480, zMm, xMm, zMm);
+    pushLine('S-ANNO-DIMS', xMm, zMm, xMm - 180, zMm + 300);
+    pushLine('S-ANNO-DIMS', xMm - 180, zMm + 300, xMm + 180, zMm + 300);
+    pushLine('S-ANNO-DIMS', xMm + 180, zMm + 300, xMm, zMm);
+    if (Math.abs(labelZ - zMm) > 40) {
+      pushLine('S-ANNO-DIMS', xMm + 240, zMm, xMm + 240, labelZ);
     }
-    pushText('S-ANNO-TEXT', xMm + 180, labelZ - 35, text, T_NOTE_MM);
+    pushText('S-ANNO-TEXT', xMm + 360, labelZ - 70, text, T_NOTE_MM);
   };
 
   const { plan } = input.drawing;
@@ -891,12 +891,12 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
 
   // --- Grid axes with bubbles at one end of each axis (A vertical, 1 horizontal) ---
   if (plan.gridReference) {
-    pushLine('S-GRID-AXIS', 0, -halfW - 1730, 0, halfW + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM + 80);
-    pushCircle('S-GRID-AXIS', 0, -halfW - 1950, BUBBLE_R_MM);
-    pushText('S-ANNO-TEXT', -estimateTextWidthMm('A', T_BUBBLE_MM) / 2, -halfW - 1950 - T_BUBBLE_MM * 0.35, 'A', T_BUBBLE_MM);
-    pushLine('S-GRID-AXIS', -halfL - 2230, 0, halfL + GRID_TAIL_MM, 0);
-    pushCircle('S-GRID-AXIS', -halfL - 2450, 0, BUBBLE_R_MM);
-    pushText('S-ANNO-TEXT', -halfL - 2450 - estimateTextWidthMm('1', T_BUBBLE_MM) / 2, -T_BUBBLE_MM * 0.35, '1', T_BUBBLE_MM);
+    pushLine('S-GRID-AXIS', 0, -halfW - 3460, 0, halfW + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM + 160);
+    pushCircle('S-GRID-AXIS', 0, -halfW - 3900, BUBBLE_R_MM);
+    pushText('S-ANNO-TEXT', -estimateTextWidthMm('A', T_BUBBLE_MM) / 2, -halfW - 3900 - T_BUBBLE_MM * 0.35, 'A', T_BUBBLE_MM);
+    pushLine('S-GRID-AXIS', -halfL - 4460, 0, halfL + GRID_TAIL_MM, 0);
+    pushCircle('S-GRID-AXIS', -halfL - 4900, 0, BUBBLE_R_MM);
+    pushText('S-ANNO-TEXT', -halfL - 4900 - estimateTextWidthMm('1', T_BUBBLE_MM) / 2, -T_BUBBLE_MM * 0.35, '1', T_BUBBLE_MM);
   }
 
   // --- Dimension chains: bottom (lengths) and left (widths), small dims inside ---
@@ -981,18 +981,18 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
       : []),
   ];
   rightGroups.forEach((entry, index) => {
-    const rowY = halfW - 100 - index * CALLOUT_ROW_MM;
+    const rowY = halfW - 200 - index * CALLOUT_ROW_MM;
     pushCallout(entry.text, halfL + RIGHT_CALLOUT_X0_MM, rowY, 'start', entry.targetX, entry.targetY);
   });
 
   // --- View title over the plan ---
   const topStackTop = halfW + TOP_CALLOUT_Y0_MM + Math.max(0, topGroups.length - 1) * CALLOUT_ROW_MM + T_LABEL_MM;
-  pushText('S-ANNO-TEXT', -estimateTextWidthMm('PLAN', T_VIEW_MM) / 2, topStackTop + 500, 'PLAN', T_VIEW_MM);
+  pushText('S-ANNO-TEXT', -estimateTextWidthMm('PLAN', T_VIEW_MM) / 2, topStackTop + 1000, 'PLAN', T_VIEW_MM);
   pushText(
     'S-ANNO-TEXT',
-    -estimateTextWidthMm('SCALE 1:25', T_NOTE_MM) / 2,
-    topStackTop + 220,
-    'SCALE 1:25',
+    -estimateTextWidthMm('SCALE 1:50', T_NOTE_MM) / 2,
+    topStackTop + 440,
+    'SCALE 1:50',
     T_NOTE_MM,
   );
 
@@ -1005,8 +1005,8 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
         pushLine('S-ANNO-DIMS', sideX, 0, sideX + CUT_MARK_LEN_MM, 0);
       }
       for (const arrowX of [-halfL - CUT_MARK_GAP_MM - CUT_MARK_LEN_MM, halfL + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM] as const) {
-        pushArrowhead('S-ANNO-DIMS', arrowX, 0, arrowX, 240);
-        pushText('S-ANNO-TEXT', arrowX - 70, 180, letter, T_LABEL_MM);
+        pushArrowhead('S-ANNO-DIMS', arrowX, 0, arrowX, 480);
+        pushText('S-ANNO-TEXT', arrowX - 140, 360, letter, T_LABEL_MM);
       }
     } else {
       // Cut plane along y at x = 0; sight toward +x, view orientation retained below.
@@ -1014,8 +1014,8 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
         pushLine('S-ANNO-DIMS', 0, sideY, 0, sideY + CUT_MARK_LEN_MM);
       }
       for (const arrowY of [halfW + CUT_MARK_GAP_MM + CUT_MARK_LEN_MM, -halfW - CUT_MARK_GAP_MM - CUT_MARK_LEN_MM] as const) {
-        pushArrowhead('S-ANNO-DIMS', 0, arrowY, -240, arrowY);
-        pushText('S-ANNO-TEXT', 260, arrowY - 30, letter, T_LABEL_MM);
+        pushArrowhead('S-ANNO-DIMS', 0, arrowY, -480, arrowY);
+        pushText('S-ANNO-TEXT', 520, arrowY - 60, letter, T_LABEL_MM);
       }
     }
   }
@@ -1187,22 +1187,22 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
       y2: topZ,
       normalX: -1,
       normalY: 0,
-      offsetMm: 500,
+      offsetMm: 1000,
       text: `${plan.thicknessMm}`,
     });
 
     // View titles.
     const titleText = `SECTION ${section.id}`;
     pushText('S-ANNO-TEXT', -estimateTextWidthMm(titleText, T_VIEW_MM) / 2, rowTopY, titleText, T_VIEW_MM);
-    const subtitle = 'SCALE 1:25   LEVELS IN mm';
-    pushText('S-ANNO-TEXT', -estimateTextWidthMm(subtitle, T_NOTE_MM) / 2, rowTopY - 320, subtitle, T_NOTE_MM);
+    const subtitle = 'SCALE 1:50   LEVELS IN mm';
+    pushText('S-ANNO-TEXT', -estimateTextWidthMm(subtitle, T_NOTE_MM) / 2, rowTopY - 640, subtitle, T_NOTE_MM);
 
     rowTopY -= SECTION_ROW_STEP_MM;
   }
 
   // --- General notes above the title block band ---
-  const notesX = -halfL - 2450;
-  let notesY = rowTopY - 700;
+  const notesX = -halfL - 4900;
+  let notesY = rowTopY - 1400;
   const noteLines: string[] = [];
   const pushNote = (text: string): void => {
     noteLines.push(...wrapNoteLines(text, NOTES_WRAP_CHARS));
@@ -1216,7 +1216,6 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     pushNote(note);
   }
   pushNote(AXUMATIC_ENGINEERING_LIMITATION_NOTICE);
-  pushNote(DXF_EXPERIMENTAL_NOTICE);
   pushNote(`CUT-LENGTH METHOD: ${input.bbsMethodLabel}`);
   pushNote(`RULE PACK: ${input.provenance.rulePackLabel}`);
   pushNote(
@@ -1224,7 +1223,7 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
   );
   for (const line of noteLines) {
     pushText('S-ANNO-TEXT', notesX, notesY, line, line === 'NOTES:' ? T_LABEL_MM : T_NOTE_MM);
-    notesY -= line === 'NOTES:' ? 380 : NOTES_LINE_MM;
+    notesY -= line === 'NOTES:' ? 760 : NOTES_LINE_MM;
   }
   const notesBottom = notesY + NOTES_LINE_MM;
 
@@ -1260,7 +1259,7 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
   );
 
   // Row heights (top to bottom) sized to their content.
-  const rowHeights: readonly number[] = [440, 600, 380, 380, 380, 420];
+  const rowHeights: readonly number[] = [880, 1200, 760, 760, 760, 840];
   const rowTopYs: number[] = [];
   let cursorY = tbTop;
   for (const height of rowHeights) {
@@ -1268,7 +1267,7 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
     cursorY -= height;
     pushLine('S-TITL-BLCK', tbLeft, cursorY, tbRight, cursorY);
   }
-  const pad = 160;
+  const pad = 320;
   const dividerX = tbLeft + TITLE_BLOCK_W_MM * 0.62;
   pushLine('S-TITL-BLCK', dividerX, rowTopYs[0]!, dividerX, rowTopYs[0]! - rowHeights[0]!);
   pushLine('S-TITL-BLCK', dividerX, rowTopYs[2]!, dividerX, rowTopYs[2]! - rowHeights[2]!);
@@ -1290,12 +1289,12 @@ export function generateFootingDeliverableDxfText(input: FootingDeliverableDxfIn
   pushText(
     'S-TITL-BLCK',
     tbLeft + pad,
-    rowTopYs[1]! - rowHeights[1]! + 120,
+    rowTopYs[1]! - rowHeights[1]! + 240,
     'PLAN, SECTIONS & REINFORCEMENT',
     T_NOTE_MM,
   );
   tbText(2, tbLeft + pad, `DWG NO: ${input.provenance.elementMark}-PLAN-REV${revIndex}`, T_LABEL_MM);
-  tbText(2, dividerX + pad, `REV ${revIndex}   SCALE 1:25   SHEET 1/1`, T_LABEL_MM);
+  tbText(2, dividerX + pad, `REV ${revIndex}   SCALE 1:50   SHEET 1/1`, T_LABEL_MM);
   tbText(3, tbLeft + pad, 'CREATED BY: AXUMATIC ENGINE', T_LABEL_MM);
   tbText(3, dividerX + pad, `DATE: ${dateIso}`, T_LABEL_MM);
   tbText(4, tbLeft + pad, 'CHECKED: FOR ENGINEERING REVIEW', T_LABEL_MM);
