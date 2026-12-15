@@ -12,9 +12,9 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-14, column support-mark identity)
+## Verification baseline (2026-12-15, closed-shape edge fix)
 
-- **15 packages · 140 / 140 tests · 0 failures** (pins extended, count stable) — desktop 37 · module 32 ·
+- **15 packages · 141 / 141 tests · 0 failures** (renderer pin added) — desktop 38 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
   pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
@@ -116,11 +116,31 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
+| P2g | Missing left edge of the footing/support outlines: closed sheet polylines render as `<polygon>` (an SVG `<polyline>` never strokes the closing segment, so one edge of every closed shape was silently dropped) + renderer regression pin | ✅ shipped | PR #40 |
 | P2f | Column support-mark identity (review): the plan's column/pedestal box is an opaque **paper knockout** with the bright marker edge (Study 01 / PDF `drawSupport` parity) — it hides the bars under it and reads as its own solid mark instead of transparent footing speckle; `GraphicFill` gains `'paper'` | ✅ shipped | PR #39 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-15 — Closed-shape edge fix (missing left line)
+
+- User: "why there is not line in the left side??" (screenshot). Pixel evidence:
+  the footing outline's right edge renders bright while the left edge zone is
+  pure paper; top/bottom present — the support boxes lose their left edge the
+  same way.
+- **Root cause (systemic renderer bug)**: `SheetSvgView` rendered `closed: true`
+  polylines as SVG `<polyline>`, which never draws the closing segment
+  (last→first). Exactly one edge of every closed shape (footing outline,
+  column/pedestal boxes, section cuts, soil bands) was silently un-stroked —
+  always the left edge given the point order. Fill implicitly closes, so only
+  the stroke vanished. PDF (`.closePath()`) and DXF closed polylines were
+  correct; the QA replica drew `polygon`, masking the app bug (lesson: replicas
+  must mirror renderer element semantics exactly).
+- **Fix**: closed primitives render as `<polygon>`, open runs stay `<polyline>`.
+  Regression pin in `styles-invariants.test.ts` (desktop tests 37→38).
+- **Verification**: **141/141/0 · typecheck 0 · build 0** (baseline 140→141).
+- PR #40 merged.
 
 ### 2026-12-14 — Column support-mark identity (dark + light)
 
