@@ -42,6 +42,10 @@ describe('@axumatic/graphic-language (system-wide 2D vocabulary — Study 01)', 
   it('keeps linework monochrome-readable: chips are white with ink borders and ranked weights', () => {
     assert.equal(GL_CHIP.fill, '#FFFFFF');
     assert.equal(GL_CHIP.stroke, GL_MATERIALS.outline);
+    // Reference lines terminate in ink arrowheads (ISO 3766) — the plan's
+    // solid dots stay exclusive to steel seen end-on (no leader-dot spec).
+    assert.ok(!('dotRadiusMm' in GL_CHIP), 'junction-dot terminator is gone from the language');
+    assert.equal(GL_CHIP.leaderArrowMm, 46);
     assert.ok(GL_LINE_WEIGHTS_PX.rebar > GL_LINE_WEIGHTS_PX.outline, 'rebar is the boldest linework');
     assert.ok(GL_LINE_WEIGHTS_PX.outline > GL_LINE_WEIGHTS_PX.construction);
     assert.ok(GL_LINE_WEIGHTS_PX.construction > GL_LINE_WEIGHTS_PX.annotation);

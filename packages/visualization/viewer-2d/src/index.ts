@@ -126,6 +126,14 @@ export interface SheetCallout {
   readonly label: string;
   readonly heightMm: number;
   readonly family: BarFamily | 'ink' | 'accent';
+  /**
+   * Routed reference-line path from the chip edge to the target (ISO 3766
+   * reference line: never strikes another annotation box; kinked at most twice
+   * around obstacles). Absent = straight chipAt→target line. The terminator is
+   * an ink arrowhead at the target — the plan's solid dots stay exclusive to
+   * steel seen end-on.
+   */
+  readonly leaderPathMm?: readonly (readonly [number, number])[];
 }
 
 export type SheetPrimitive = SheetPolyline | SheetCircle | SheetText | SheetCallout;
@@ -134,7 +142,7 @@ export interface Sheet2DView {
   /** `PLAN`, `SECTION A-A`, `SECTION B-B`, … */
   readonly id: string;
   readonly title: string;
-  /** Scale line shown with the view title (e.g. `SCALE 1:25`). */
+  /** Scale line shown with the view title (e.g. `SCALE 1:50`). */
   readonly scaleText: string;
   /** Materials line shown with the view title (grades + standard). */
   readonly materialsLabel: string;
@@ -157,7 +165,7 @@ export interface FootingSheetViewModel {
 
 /** Sheet presentation context (view titles). Unknown values stay blank — never invented. */
 export interface FootingSheetOptions {
-  /** Plot scale label shown with each view title (default `1:25`). */
+  /** Plot scale label shown with each view title (default `1:50`). */
   readonly sheetScaleLabel?: string;
   /** Reinforcing-steel grade shown on the materials line (e.g. `B500BWR`). */
   readonly steelGradeId?: string;
@@ -365,9 +373,133 @@ function chipWidthMm(label: string, heightMm: number): number {
   return textRunWidthMm(label, heightMm * GL_CHIP.textHeightRatio) + 2 * GL_CHIP.padXMm;
 }
 
+interface MmBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+function primitiveBox(primitive: SheetPrimitive): MmBox | null {
+  const corners =
+    primitive.kind === 'text'
+      ? textBoxPoints(primitive.positionMm, primitive.text, primitive.heightMm, primitive.textAnchor, primitive.rotationDeg)
+      : primitive.kind === 'callout'
+        ? chipBoxPoints(primitive.chipAt, primitive.label, primitive.heightMm)
+        : null;
+  if (!corners) return null;
+  const xs = corners.map((q) => q[0]);
+  const ys = corners.map((q) => q[1]);
+  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+}
+
+function pointInBox(p: readonly [number, number], b: MmBox, clearance: number): boolean {
+  return p[0] >= b.minX - clearance && p[0] <= b.maxX + clearance && p[1] >= b.minY - clearance && p[1] <= b.maxY + clearance;
+}
+
+function segmentIntersectsBox(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  box: MmBox,
+  clearance: number,
+): boolean {
+  if (pointInBox(a, box, clearance) || pointInBox(b, box, clearance)) return true;
+  // Liang–Barsky clip against the inflated box: any part of the segment inside counts.
+  const minX = box.minX - clearance;
+  const maxX = box.maxX + clearance;
+  const minY = box.minY - clearance;
+  const maxY = box.maxY + clearance;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-9) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, a[0] - minX) &&
+    clip(dx, maxX - a[0]) &&
+    clip(-dy, a[1] - minY) &&
+    clip(dy, maxY - a[1])
+  );
+}
+
+function segmentClear(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  boxes: readonly MmBox[],
+  clearance: number,
+): boolean {
+  return !boxes.some((box) => segmentIntersectsBox(a, b, box, clearance));
+}
+
 /**
- * Split an axis-aligned line into segments that avoid existing text boxes —
- * drafting practice: reference lines break around annotation, never strike it.
+ * ISO 3766 reference-line routing: straight when clear, else kinked around the
+ * obstructing annotation boxes (at most two kinks). Deterministic: candidate
+ * kinks are the obstacle corners sorted by detour length.
+ */
+function leaderPathAvoiding(
+  fromMm: readonly [number, number],
+  toMm: readonly [number, number],
+  boxes: readonly MmBox[],
+): (readonly [number, number])[] {
+  const clearance = 60;
+  // Kink candidates sit CLEAR of the clearance band so the detour segments
+  // themselves graze nothing (a corner exactly on the inflated boundary would
+  // read as intersecting the very box it routes around).
+  const kinkOffset = clearance + 80;
+  // The target lies on geometry (and may sit under an annotation of its own
+  // chain): boxes containing an endpoint never obstruct the line.
+  const obstacles = boxes.filter((b) => !pointInBox(fromMm, b, 0) && !pointInBox(toMm, b, 0));
+  if (segmentClear(fromMm, toMm, obstacles, clearance)) return [fromMm, toMm];
+  const candidates: (readonly [number, number])[] = [];
+  for (const b of obstacles) {
+    if (!segmentIntersectsBox(fromMm, toMm, b, clearance)) continue;
+    candidates.push(
+      [b.minX - kinkOffset, b.minY - kinkOffset],
+      [b.minX - kinkOffset, b.maxY + kinkOffset],
+      [b.maxX + kinkOffset, b.minY - kinkOffset],
+      [b.maxX + kinkOffset, b.maxY + kinkOffset],
+    );
+  }
+  const detour = (c: readonly [number, number]): number =>
+    Math.hypot(c[0] - fromMm[0], c[1] - fromMm[1]) + Math.hypot(toMm[0] - c[0], toMm[1] - c[1]);
+  candidates.sort((p, q) => detour(p) - detour(q) || p[0] - q[0] || p[1] - q[1]);
+  for (const c of candidates) {
+    if (segmentClear(fromMm, c, obstacles, clearance) && segmentClear(c, toMm, obstacles, clearance)) {
+      return [fromMm, c, toMm];
+    }
+  }
+  for (const c of candidates) {
+    for (const c2 of [
+      [c[0], toMm[1]] as const,
+      [toMm[0], c[1]] as const,
+    ]) {
+      if (
+        segmentClear(fromMm, c, obstacles, clearance) &&
+        segmentClear(c, c2, obstacles, clearance) &&
+        segmentClear(c2, toMm, obstacles, clearance)
+      ) {
+        return [fromMm, c, c2, toMm];
+      }
+    }
+  }
+  return [fromMm, toMm];
+}
+
+/**
+ * Split an axis-aligned line into segments that avoid existing annotation
+ * boxes (texts and callout chips) — drafting practice: lines break around
+ * annotation, never strike it.
  */
 function segmentsAvoidingTexts(
   fromMm: readonly [number, number],
@@ -380,14 +512,19 @@ function segmentsAvoidingTexts(
   const fixed = horizontal ? fromMm[1] : fromMm[0];
   const blocked: (readonly [number, number])[] = [];
   for (const primitive of existing) {
-    if (primitive.kind !== 'text') continue;
-    const box = textBoxPoints(
-      primitive.positionMm,
-      primitive.text,
-      primitive.heightMm,
-      primitive.textAnchor,
-      primitive.rotationDeg,
-    );
+    const box =
+      primitive.kind === 'text'
+        ? textBoxPoints(
+            primitive.positionMm,
+            primitive.text,
+            primitive.heightMm,
+            primitive.textAnchor,
+            primitive.rotationDeg,
+          )
+        : primitive.kind === 'callout'
+          ? chipBoxPoints(primitive.chipAt, primitive.label, primitive.heightMm)
+          : null;
+    if (!box) continue;
     const xs = box.map((q) => q[0]);
     const ys = box.map((q) => q[1]);
     const lo = horizontal ? Math.min(...ys) : Math.min(...xs);
@@ -469,9 +606,11 @@ export function buildFootingSheetViewModel(
   options: FootingSheetOptions = {},
 ): FootingSheetViewModel {
   const { plan } = drawing;
-  const scaleLabel = options.sheetScaleLabel ?? '1:25';
+  // Standard sheet scale (ISO 5455 preferred): sheets are set out at 1:50.
+  const scaleLabel = options.sheetScaleLabel ?? '1:50';
   const primitives: SheetPrimitive[] = [];
   const allPoints: (readonly [number, number])[] = [...plan.outlineMm];
+  const deferredAxisLines: { from: readonly [number, number]; to: readonly [number, number] }[] = [];
 
   // --- Plan geometry (z-order: fill, bars, opaque supports, annotations) ---
   if (plan.blinding) {
@@ -633,15 +772,9 @@ export function buildFootingSheetViewModel(
           allPoints.push([wx, lineY + awayY * 60]);
         }
       }
-      primitives.push({
-        kind: 'polyline',
-        layer: 'annotation',
-        pointsMm: [
-          [from[0], lineY],
-          [to[0], lineY],
-        ],
-        closed: false,
-      });
+      // Main chain line defers to the end of the build so it can break
+      // around chips placed later (pills, callouts) as well as texts.
+      deferredAxisLines.push({ from: [from[0], lineY], to: [to[0], lineY] });
       for (const wx of [from[0], to[0]]) {
         primitives.push({
           kind: 'polyline',
@@ -699,15 +832,7 @@ export function buildFootingSheetViewModel(
           allPoints.push([lineX + awayX * 60, wy]);
         }
       }
-      primitives.push({
-        kind: 'polyline',
-        layer: 'annotation',
-        pointsMm: [
-          [lineX, from[1]],
-          [lineX, to[1]],
-        ],
-        closed: false,
-      });
+      deferredAxisLines.push({ from: [lineX, from[1]], to: [lineX, to[1]] });
       for (const wy of [from[1], to[1]]) {
         primitives.push({
           kind: 'polyline',
@@ -847,6 +972,33 @@ export function buildFootingSheetViewModel(
       const starterX = Math.min(Math.max(anchor[0], geomMinX + 500), geomMaxX - 500);
       pushCallout([starterX, geomMinY - 560], anchor, label, 'rebar-starter', CHIP_H);
     }
+  }
+
+  // Resolve the deferred dimension chain lines now that every annotation box
+  // (texts + chips) is known: reference lines break around annotation.
+  for (const line of deferredAxisLines) {
+    for (const seg of segmentsAvoidingTexts(line.from, line.to, primitives)) {
+      primitives.push({ kind: 'polyline', layer: 'annotation', pointsMm: seg, closed: false });
+    }
+  }
+  // Route every callout reference line around other annotation boxes and end
+  // it in an ink arrowhead at the target (the plan's solid dots stay exclusive
+  // to steel seen end-on).
+  const annotationBoxes = primitives.map((primitive) => primitiveBox(primitive));
+  for (const [index, primitive] of primitives.entries()) {
+    if (primitive.kind !== 'callout') continue;
+    const others = annotationBoxes.filter((_, j) => j !== index).filter((b): b is MmBox => b !== null);
+    const path = leaderPathAvoiding(primitive.chipAt, primitive.targetMm, others);
+    primitives[index] = { ...primitive, leaderPathMm: path };
+    allPoints.push(...path);
+    const prev = path[path.length - 2] ?? primitive.chipAt;
+    const deg = (Math.atan2(primitive.targetMm[1] - prev[1], primitive.targetMm[0] - prev[0]) * 180) / Math.PI;
+    primitives.push({
+      kind: 'polyline',
+      layer: 'annotation',
+      pointsMm: arrowHeadPoints(primitive.targetMm, deg, GL_CHIP.leaderArrowMm),
+      closed: true,
+    });
   }
 
   const materialsLabel = options.steelGradeId

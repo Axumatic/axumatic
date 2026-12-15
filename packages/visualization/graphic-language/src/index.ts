@@ -226,8 +226,8 @@ export const GL_CHIP = Object.freeze({
   padXMm: 34,
   padYMm: 22,
   radiusMm: 34,
-  /** Junction dot radius at the leader target. */
-  dotRadiusMm: 22,
+  /** Reference-line arrowhead size at the leader target (ink, ISO 3766). */
+  leaderArrowMm: 46,
   /** Per-family chip ink: border + label text. 'accent' = section-reference pills. */
   inkByFamily: Object.freeze({
     'rebar-x': BAR_FAMILIES['rebar-x'].color,
