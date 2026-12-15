@@ -34,11 +34,17 @@ import {
 import { useViewport2D, Viewport2DControls, ViewportToolContext, type ViewportTool } from './viewport-2d';
 import {
   applyPropertiesDraft,
+  bottomBarFieldPaths,
   derivedBottomLevelMm,
+  hasDifferentXYBottomRebar,
+  hasRectangularPlan,
   readPropertiesDraft,
+  setSharedDraftValues,
   BAR_DIAMETER_OPTIONS,
   CONCRETE_GRADE_OPTIONS,
+  COVER_FIELD_PATHS,
   MANDREL_OPTIONS,
+  PLAN_SIZE_FIELD_PATHS,
   STEEL_GRADE_OPTIONS,
   type PropertiesDraft,
 } from './properties-edit';
@@ -1451,6 +1457,7 @@ export function App() {
                       workspace={workspace}
                       memberUnit={projectUnits?.memberDimensionUnit ?? 'mm'}
                       onChanged={() => void refreshModeling()}
+                      regenerate={generateElement}
                       exports={deliverableExports.filter(
                         (record) => record.elementObjectId === workspace?.element.objectId,
                       )}
@@ -2513,16 +2520,18 @@ interface FootingFormState {
 }
 
 /**
- * Form defaults = valid F1 example (spec §3). Numeric values stay strings in
- * form state; the payload builder derives BOF = TOF − thickness (§3B) and never
- * mutates the engineer's entries (ENG-002).
+ * Form defaults = valid F1 example (spec §3): square plan and one shared
+ * bottom-mat reinforcement for both directions until the engineer opts into
+ * independent values. Numeric values stay strings in form state; the payload
+ * builder derives BOF = TOF − thickness (§3B) and never mutates the engineer's
+ * entries (ENG-002).
  */
 const FOOTING_FORM_DEFAULTS: FootingFormState = {
   footingMark: 'F1',
   description: 'Isolated pad footing under grid A/1',
   gridReference: 'A/1',
   planLengthMm: '2400',
-  planWidthMm: '1800',
+  planWidthMm: '2400',
   thicknessMm: '400',
   topLevelMm: '-150',
   'column.lengthMm': '400',
@@ -2537,10 +2546,10 @@ const FOOTING_FORM_DEFAULTS: FootingFormState = {
   'reinforcement.coverSideMm': '50',
   'reinforcement.coverTopMm': '50',
   'reinforcement.bottomMatLowerDirection': 'alongLength',
-  'reinforcement.bottomMat.alongLength.barDiameterMm': '16',
+  'reinforcement.bottomMat.alongLength.barDiameterMm': '25',
   'reinforcement.bottomMat.alongLength.spacingMm': '150',
   'reinforcement.bottomMat.alongLength.barShape': 'straight',
-  'reinforcement.bottomMat.alongWidth.barDiameterMm': '12',
+  'reinforcement.bottomMat.alongWidth.barDiameterMm': '25',
   'reinforcement.bottomMat.alongWidth.spacingMm': '150',
   'reinforcement.bottomMat.alongWidth.barShape': 'straight',
   'reinforcement.topMat.topMatLowerDirection': 'alongLength',
@@ -2738,6 +2747,8 @@ function FootingFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [livePreview, setLivePreview] = useState(true);
   const [previewTab, setPreviewTab] = useState<'plan' | 'section-aa' | 'section-bb' | '3d'>('plan');
+  const [rectangularFooting, setRectangularFooting] = useState(false);
+  const [differentXYRebar, setDifferentXYRebar] = useState(false);
   const [includePedestal, setIncludePedestal] = useState(false);
   const [includeTopMat, setIncludeTopMat] = useState(false);
   const [includeStarterBars, setIncludeStarterBars] = useState(false);
@@ -2751,6 +2762,10 @@ function FootingFormModal({
   const toggles = { includePedestal, includeTopMat, includeStarterBars, includeBlinding, includeGroundLevel };
   const setValue = (key: string, value: string) =>
     setValues((prev) => ({ ...prev, [key]: value }));
+  // Shared controls write every field they share in one edit; the per-direction
+  // values stay in form state so switching presentation never deletes them.
+  const setShared = (paths: readonly string[], value: string) =>
+    setValues((prev) => setSharedDraftValues(prev, paths, value));
 
   const derivedBof = Number(values['topLevelMm'] ?? 0) - Number(values['thicknessMm'] ?? 0);
   const starterPositionsCheck =
@@ -2869,27 +2884,52 @@ function FootingFormModal({
             <fieldset className="form-section">
               <legend>02 · FOOTING GEOMETRY</legend>
               <div className="form-grid">
-                <label className={fieldClass('planLengthMm')}>
-                  <span>Footing dimension X *</span>
-                  <span className="unit-input">
-                    <input
-                      type="number"
-                      value={values['planLengthMm'] ?? ''}
-                      onChange={(e) => setValue('planLengthMm', e.target.value)}
-                    />
-                    <em>mm</em>
-                  </span>
-                </label>
-                <label className={fieldClass('planWidthMm')}>
-                  <span>Footing dimension Y *</span>
-                  <span className="unit-input">
-                    <input
-                      type="number"
-                      value={values['planWidthMm'] ?? ''}
-                      onChange={(e) => setValue('planWidthMm', e.target.value)}
-                    />
-                    <em>mm</em>
-                  </span>
+                {rectangularFooting ? (
+                  <>
+                    <label className={fieldClass('planLengthMm')}>
+                      <span>Length X *</span>
+                      <span className="unit-input">
+                        <input
+                          type="number"
+                          value={values['planLengthMm'] ?? ''}
+                          onChange={(e) => setValue('planLengthMm', e.target.value)}
+                        />
+                        <em>mm</em>
+                      </span>
+                    </label>
+                    <label className={fieldClass('planWidthMm')}>
+                      <span>Width Y *</span>
+                      <span className="unit-input">
+                        <input
+                          type="number"
+                          value={values['planWidthMm'] ?? ''}
+                          onChange={(e) => setValue('planWidthMm', e.target.value)}
+                        />
+                        <em>mm</em>
+                      </span>
+                    </label>
+                  </>
+                ) : (
+                  <label className={fieldClass('planLengthMm')}>
+                    <span>Footing size *</span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['planLengthMm'] ?? ''}
+                        onChange={(e) => setShared(PLAN_SIZE_FIELD_PATHS, e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                    <small>Length = Width = {values['planLengthMm'] ?? ''} mm</small>
+                  </label>
+                )}
+                <label className="switch-row">
+                  <input
+                    type="checkbox"
+                    checked={rectangularFooting}
+                    onChange={(e) => setRectangularFooting(e.target.checked)}
+                  />
+                  <span>Rectangular footing</span>
                 </label>
                 <label className={fieldClass('thicknessMm')}>
                   <span>Footing thickness *</span>
@@ -3033,10 +3073,12 @@ function FootingFormModal({
             <fieldset className="form-section">
               <legend>04 · BOTTOM REINFORCEMENT</legend>
               <div className="form-grid">
+                {differentXYRebar ? (
+                  <>
                 <label className={fieldClass('reinforcement.bottomMat.alongLength.barDiameterMm')}>
-                  <span>Bottom bars X — diameter *</span>
+                  <span>X-direction bars — diameter *</span>
                   <select
-                    value={values['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '16'}
+                    value={values['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '25'}
                     onChange={(e) => setValue('reinforcement.bottomMat.alongLength.barDiameterMm', e.target.value)}
                   >
                     {BAR_DIAMETER_OPTIONS.map((d) => (
@@ -3045,7 +3087,7 @@ function FootingFormModal({
                   </select>
                 </label>
                 <label className={fieldClass('reinforcement.bottomMat.alongLength.spacingMm')}>
-                  <span>Bottom bars X — spacing *</span>
+                  <span>X-direction bars — spacing *</span>
                   <span className="unit-input">
                     <input
                       type="number"
@@ -3062,7 +3104,7 @@ function FootingFormModal({
                   </small>
                 </label>
                 <label className={fieldClass('reinforcement.bottomMat.alongLength.barShape')}>
-                  <span>Bottom bars X — bar shape *</span>
+                  <span>X-direction bars — bar shape *</span>
                   <select
                     value={values['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight'}
                     onChange={(e) => setValue('reinforcement.bottomMat.alongLength.barShape', e.target.value)}
@@ -3074,7 +3116,7 @@ function FootingFormModal({
                 </label>
                 {(values['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
                   <label className={fieldClass('reinforcement.bottomMat.alongLength.hookHeightMm')}>
-                    <span>Bottom bars X — end leg height * <em>(engineer-supplied)</em></span>
+                    <span>X-direction bars — end leg height * <em>(engineer-supplied)</em></span>
                     <span className="unit-input">
                       <input
                         type="number"
@@ -3086,9 +3128,9 @@ function FootingFormModal({
                   </label>
                 ) : null}
                 <label className={fieldClass('reinforcement.bottomMat.alongWidth.barDiameterMm')}>
-                  <span>Bottom bars Y — diameter *</span>
+                  <span>Y-direction bars — diameter *</span>
                   <select
-                    value={values['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? '12'}
+                    value={values['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? '25'}
                     onChange={(e) => setValue('reinforcement.bottomMat.alongWidth.barDiameterMm', e.target.value)}
                   >
                     {BAR_DIAMETER_OPTIONS.map((d) => (
@@ -3097,7 +3139,7 @@ function FootingFormModal({
                   </select>
                 </label>
                 <label className={fieldClass('reinforcement.bottomMat.alongWidth.spacingMm')}>
-                  <span>Bottom bars Y — spacing *</span>
+                  <span>Y-direction bars — spacing *</span>
                   <span className="unit-input">
                     <input
                       type="number"
@@ -3114,7 +3156,7 @@ function FootingFormModal({
                   </small>
                 </label>
                 <label className={fieldClass('reinforcement.bottomMat.alongWidth.barShape')}>
-                  <span>Bottom bars Y — bar shape *</span>
+                  <span>Y-direction bars — bar shape *</span>
                   <select
                     value={values['reinforcement.bottomMat.alongWidth.barShape'] ?? 'straight'}
                     onChange={(e) => setValue('reinforcement.bottomMat.alongWidth.barShape', e.target.value)}
@@ -3126,7 +3168,7 @@ function FootingFormModal({
                 </label>
                 {(values['reinforcement.bottomMat.alongWidth.barShape'] ?? 'straight') !== 'straight' ? (
                   <label className={fieldClass('reinforcement.bottomMat.alongWidth.hookHeightMm')}>
-                    <span>Bottom bars Y — end leg height * <em>(engineer-supplied)</em></span>
+                    <span>Y-direction bars — end leg height * <em>(engineer-supplied)</em></span>
                     <span className="unit-input">
                       <input
                         type="number"
@@ -3137,6 +3179,71 @@ function FootingFormModal({
                     </span>
                   </label>
                 ) : null}
+                  </>
+                ) : (
+                  <>
+                <label className={fieldClass('reinforcement.bottomMat.alongLength.barDiameterMm')}>
+                  <span>Bar diameter (Ø) *</span>
+                  <select
+                    value={values['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '25'}
+                    onChange={(e) => setShared(bottomBarFieldPaths('barDiameterMm'), e.target.value)}
+                  >
+                    {BAR_DIAMETER_OPTIONS.map((d) => (
+                      <option key={d} value={d}>Ø{d}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongLength.spacingMm')}>
+                  <span>Bar spacing *</span>
+                  <span className="unit-input">
+                    <input
+                      type="number"
+                      value={values['reinforcement.bottomMat.alongLength.spacingMm'] ?? ''}
+                      onChange={(e) => setShared(bottomBarFieldPaths('spacingMm'), e.target.value)}
+                    />
+                    <em>mm</em>
+                  </span>
+                  <small className="notation-chip">
+                    {formatBarCallout(
+                      Number(values['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? 0),
+                      Number(values['reinforcement.bottomMat.alongLength.spacingMm'] ?? 0),
+                    )}
+                  </small>
+                </label>
+                <label className={fieldClass('reinforcement.bottomMat.alongLength.barShape')}>
+                  <span>Bar shape *</span>
+                  <select
+                    value={values['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight'}
+                    onChange={(e) => setShared(bottomBarFieldPaths('barShape'), e.target.value)}
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="u-bar">U-bar (90° legs, both ends)</option>
+                    <option value="l-bar">L-bar (90° leg, staggered)</option>
+                  </select>
+                </label>
+                {(values['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
+                  <label className={fieldClass('reinforcement.bottomMat.alongLength.hookHeightMm')}>
+                    <span>End leg height * <em>(engineer-supplied)</em></span>
+                    <span className="unit-input">
+                      <input
+                        type="number"
+                        value={values['reinforcement.bottomMat.alongLength.hookHeightMm'] ?? ''}
+                        onChange={(e) => setShared(bottomBarFieldPaths('hookHeightMm'), e.target.value)}
+                      />
+                      <em>mm</em>
+                    </span>
+                  </label>
+                ) : null}
+                  </>
+                )}
+                <label className="switch-row">
+                  <input
+                    type="checkbox"
+                    checked={differentXYRebar}
+                    onChange={(e) => setDifferentXYRebar(e.target.checked)}
+                  />
+                  <span>Different X/Y reinforcement</span>
+                </label>
               </div>
               <p className="form-hint">
                 X-direction bars run parallel to the X axis and are distributed across the Y dimension;
@@ -3244,17 +3351,6 @@ function FootingFormModal({
                     </span>
                   </label>
                 ) : null}
-                  <label className={fieldClass('reinforcement.coverTopMm')}>
-                    <span>Top reinforcement cover *</span>
-                    <span className="unit-input">
-                      <input
-                        type="number"
-                        value={values['reinforcement.coverTopMm'] ?? ''}
-                        onChange={(e) => setValue('reinforcement.coverTopMm', e.target.value)}
-                      />
-                      <em>mm</em>
-                    </span>
-                  </label>
                 </div>
               ) : null}
             </fieldset>
@@ -3395,27 +3491,19 @@ function FootingFormModal({
               <legend>07 · CONCRETE COVER &amp; MATERIALS</legend>
               <div className="form-grid">
                 <label className={fieldClass('reinforcement.coverBottomMm')}>
-                  <span>Bottom cover *</span>
+                  <span>Concrete cover *</span>
                   <span className="unit-input">
                     <input
                       type="number"
                       value={values['reinforcement.coverBottomMm'] ?? ''}
-                      onChange={(e) => setValue('reinforcement.coverBottomMm', e.target.value)}
+                      onChange={(e) => setShared(COVER_FIELD_PATHS, e.target.value)}
                     />
                     <em>mm</em>
                   </span>
-                  <small>Clear distance from the concrete surface to the nearest bar surface.</small>
-                </label>
-                <label className={fieldClass('reinforcement.coverSideMm')}>
-                  <span>Side / edge cover *</span>
-                  <span className="unit-input">
-                    <input
-                      type="number"
-                      value={values['reinforcement.coverSideMm'] ?? ''}
-                      onChange={(e) => setValue('reinforcement.coverSideMm', e.target.value)}
-                    />
-                    <em>mm</em>
-                  </span>
+                  <small>
+                    Applied to bottom, top and side faces. The same value positions the bottom
+                    reinforcement, the top reinforcement when enabled, and the side/edge bars.
+                  </small>
                 </label>
                 <label className={fieldClass('concreteGradeId')}>
                   <span>Concrete grade <em>(member override)</em></span>
@@ -3984,11 +4072,13 @@ function ModelingPropertiesPanel({
   workspace,
   memberUnit,
   onChanged,
+  regenerate,
   exports,
 }: {
   workspace: ModelingWorkspace | null;
   memberUnit: 'mm' | 'cm' | 'm';
   onChanged: () => void;
+  regenerate: (objectId: string) => Promise<void>;
   exports: readonly DeliverableExportView[];
 }) {
   const input = (workspace?.element.authoritativeInput ?? {}) as Record<string, unknown>;
@@ -3997,16 +4087,26 @@ function ModelingPropertiesPanel({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Presentation modes for the shared fields. They only switch which controls
+  // are shown — the draft always carries every path, so switching modes never
+  // deletes entered values.
+  const [rectangularPlan, setRectangularPlan] = useState(() => hasRectangularPlan(readPropertiesDraft(input, memberUnit)));
+  const [differentXY, setDifferentXY] = useState(() => hasDifferentXYBottomRebar(readPropertiesDraft(input, memberUnit)));
 
   // Re-initialise the draft whenever the stored input actually changes.
   useEffect(() => {
-    setDraft(readPropertiesDraft(input, memberUnit));
+    const next = readPropertiesDraft(input, memberUnit);
+    setDraft(next);
+    setRectangularPlan(hasRectangularPlan(next));
+    setDifferentXY(hasDifferentXYBottomRebar(next));
     setFieldErrors({});
     setFormError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fingerprint, memberUnit]);
 
   const set = (path: string, value: string) => setDraft((prev) => ({ ...prev, [path]: value }));
+  const setSharedDraft = (paths: readonly string[], value: string) =>
+    setDraft((prev) => setSharedDraftValues(prev, paths, value));
   const dirty = useMemo(() => {
     if (!workspace) return false;
     return JSON.stringify(draft) !== JSON.stringify(readPropertiesDraft(input, memberUnit));
@@ -4043,7 +4143,7 @@ function ModelingPropertiesPanel({
     setFormError(null);
     void window.axumatic
       .modelingUpdateElementInput(element.objectId, built.input)
-      .then((result) => {
+      .then(async (result) => {
         if (!result.ok) {
           const map: Record<string, string> = {};
           for (const issue of result.issues) {
@@ -4053,6 +4153,9 @@ function ModelingPropertiesPanel({
           setFormError(result.message ?? 'Inputs were rejected. No changes were stored.');
           return;
         }
+        // Applying approved inputs regenerates the design automatically so the
+        // drawings and schedules are never left behind the stored parameters.
+        await regenerate(element.objectId);
         onChanged();
       })
       .finally(() => setSaving(false));
@@ -4112,20 +4215,40 @@ function ModelingPropertiesPanel({
         >
           <span className="inspector-static">Isolated</span>
         </InspectorEditRow>
-        <InspectorEditRow label={`Length (${memberUnit})`} error={fieldErrors['planLengthMm'] ?? null}>
+        {rectangularPlan ? (
+          <>
+            <InspectorEditRow label={`Length X (${memberUnit})`} error={fieldErrors['planLengthMm'] ?? null}>
+              <input
+                type="number"
+                value={draft['planLengthMm'] ?? ''}
+                onChange={(e) => set('planLengthMm', e.target.value)}
+              />
+            </InspectorEditRow>
+            <InspectorEditRow label={`Width Y (${memberUnit})`} error={fieldErrors['planWidthMm'] ?? null}>
+              <input
+                type="number"
+                value={draft['planWidthMm'] ?? ''}
+                onChange={(e) => set('planWidthMm', e.target.value)}
+              />
+            </InspectorEditRow>
+          </>
+        ) : (
+          <InspectorEditRow label={`Footing size (${memberUnit})`} error={fieldErrors['planLengthMm'] ?? null}>
+            <input
+              type="number"
+              value={draft['planLengthMm'] ?? ''}
+              onChange={(e) => setSharedDraft(PLAN_SIZE_FIELD_PATHS, e.target.value)}
+            />
+          </InspectorEditRow>
+        )}
+        <label className="switch-row">
           <input
-            type="number"
-            value={draft['planLengthMm'] ?? ''}
-            onChange={(e) => set('planLengthMm', e.target.value)}
+            type="checkbox"
+            checked={rectangularPlan}
+            onChange={(e) => setRectangularPlan(e.target.checked)}
           />
-        </InspectorEditRow>
-        <InspectorEditRow label={`Width (${memberUnit})`} error={fieldErrors['planWidthMm'] ?? null}>
-          <input
-            type="number"
-            value={draft['planWidthMm'] ?? ''}
-            onChange={(e) => set('planWidthMm', e.target.value)}
-          />
-        </InspectorEditRow>
+          <span>Rectangular footing</span>
+        </label>
         <InspectorEditRow label={`Depth (${memberUnit})`} error={fieldErrors['thicknessMm'] ?? null}>
           <input
             type="number"
@@ -4197,73 +4320,98 @@ function ModelingPropertiesPanel({
       </InspectorSection>
 
       <InspectorSection title="Reinforcement">
-        <InspectorEditRow
-          label="Bottom bars X — Ø"
-          error={fieldErrors['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? null}
-        >
-          <select
-            value={draft['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '16'}
-            onChange={(e) => set('reinforcement.bottomMat.alongLength.barDiameterMm', e.target.value)}
-          >
-            {BAR_DIAMETER_OPTIONS.map((d) => (
-              <option key={d} value={d}>Ø{d}</option>
-            ))}
-          </select>
-        </InspectorEditRow>
-        <InspectorEditRow
-          label="Bottom bars X — spacing"
-          unit="mm"
-          error={fieldErrors['reinforcement.bottomMat.alongLength.spacingMm'] ?? null}
-        >
+        {differentXY ? (
+          <>
+            <InspectorEditRow
+              label="Bottom bars X — Ø"
+              error={fieldErrors['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '25'}
+                onChange={(e) => set('reinforcement.bottomMat.alongLength.barDiameterMm', e.target.value)}
+              >
+                {BAR_DIAMETER_OPTIONS.map((d) => (
+                  <option key={d} value={d}>Ø{d}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            <InspectorEditRow
+              label="Bottom bars X — spacing"
+              unit="mm"
+              error={fieldErrors['reinforcement.bottomMat.alongLength.spacingMm'] ?? null}
+            >
+              <input
+                type="number"
+                value={draft['reinforcement.bottomMat.alongLength.spacingMm'] ?? ''}
+                onChange={(e) => set('reinforcement.bottomMat.alongLength.spacingMm', e.target.value)}
+              />
+            </InspectorEditRow>
+            <InspectorEditRow
+              label="Bottom bars Y — Ø"
+              error={fieldErrors['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? '25'}
+                onChange={(e) => set('reinforcement.bottomMat.alongWidth.barDiameterMm', e.target.value)}
+              >
+                {BAR_DIAMETER_OPTIONS.map((d) => (
+                  <option key={d} value={d}>Ø{d}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            <InspectorEditRow
+              label="Bottom bars Y — spacing"
+              unit="mm"
+              error={fieldErrors['reinforcement.bottomMat.alongWidth.spacingMm'] ?? null}
+            >
+              <input
+                type="number"
+                value={draft['reinforcement.bottomMat.alongWidth.spacingMm'] ?? ''}
+                onChange={(e) => set('reinforcement.bottomMat.alongWidth.spacingMm', e.target.value)}
+              />
+            </InspectorEditRow>
+          </>
+        ) : (
+          <>
+            <InspectorEditRow
+              label="Bar diameter (Ø)"
+              error={fieldErrors['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.bottomMat.alongLength.barDiameterMm'] ?? '25'}
+                onChange={(e) => setSharedDraft(bottomBarFieldPaths('barDiameterMm'), e.target.value)}
+              >
+                {BAR_DIAMETER_OPTIONS.map((d) => (
+                  <option key={d} value={d}>Ø{d}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            <InspectorEditRow
+              label="Bar spacing"
+              unit="mm"
+              error={fieldErrors['reinforcement.bottomMat.alongLength.spacingMm'] ?? null}
+            >
+              <input
+                type="number"
+                value={draft['reinforcement.bottomMat.alongLength.spacingMm'] ?? ''}
+                onChange={(e) => setSharedDraft(bottomBarFieldPaths('spacingMm'), e.target.value)}
+              />
+            </InspectorEditRow>
+          </>
+        )}
+        <label className="switch-row">
           <input
-            type="number"
-            value={draft['reinforcement.bottomMat.alongLength.spacingMm'] ?? ''}
-            onChange={(e) => set('reinforcement.bottomMat.alongLength.spacingMm', e.target.value)}
+            type="checkbox"
+            checked={differentXY}
+            onChange={(e) => setDifferentXY(e.target.checked)}
           />
-        </InspectorEditRow>
-        <InspectorEditRow
-          label="Bottom bars Y — Ø"
-          error={fieldErrors['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? null}
-        >
-          <select
-            value={draft['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? '12'}
-            onChange={(e) => set('reinforcement.bottomMat.alongWidth.barDiameterMm', e.target.value)}
-          >
-            {BAR_DIAMETER_OPTIONS.map((d) => (
-              <option key={d} value={d}>Ø{d}</option>
-            ))}
-          </select>
-        </InspectorEditRow>
-        <InspectorEditRow
-          label="Bottom bars Y — spacing"
-          unit="mm"
-          error={fieldErrors['reinforcement.bottomMat.alongWidth.spacingMm'] ?? null}
-        >
-          <input
-            type="number"
-            value={draft['reinforcement.bottomMat.alongWidth.spacingMm'] ?? ''}
-            onChange={(e) => set('reinforcement.bottomMat.alongWidth.spacingMm', e.target.value)}
-          />
-        </InspectorEditRow>
-        <InspectorEditRow label="Cover — bottom" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
+          <span>Different X/Y reinforcement</span>
+        </label>
+        <InspectorEditRow label="Concrete cover" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
           <input
             type="number"
             value={draft['reinforcement.coverBottomMm'] ?? ''}
-            onChange={(e) => set('reinforcement.coverBottomMm', e.target.value)}
-          />
-        </InspectorEditRow>
-        <InspectorEditRow label="Cover — top" unit="mm" error={fieldErrors['reinforcement.coverTopMm'] ?? null}>
-          <input
-            type="number"
-            value={draft['reinforcement.coverTopMm'] ?? ''}
-            onChange={(e) => set('reinforcement.coverTopMm', e.target.value)}
-          />
-        </InspectorEditRow>
-        <InspectorEditRow label="Cover — side" unit="mm" error={fieldErrors['reinforcement.coverSideMm'] ?? null}>
-          <input
-            type="number"
-            value={draft['reinforcement.coverSideMm'] ?? ''}
-            onChange={(e) => set('reinforcement.coverSideMm', e.target.value)}
+            onChange={(e) => setSharedDraft(COVER_FIELD_PATHS, e.target.value)}
           />
         </InspectorEditRow>
         <InspectorEditRow

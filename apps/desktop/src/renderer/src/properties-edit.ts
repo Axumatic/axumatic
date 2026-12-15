@@ -152,6 +152,59 @@ export function applyPropertiesDraft(
   return { ok: true, input: clone };
 }
 
+// ---------------------------------------------------------------------------
+// Shared-field helpers (form simplification). One control writes every input
+// path it shares; switching between shared and per-direction presentation never
+// deletes the values held for hidden fields — the draft always carries every
+// path and only explicit edits change values.
+// ---------------------------------------------------------------------------
+
+export const COVER_FIELD_PATHS: readonly string[] = Object.freeze([
+  'reinforcement.coverBottomMm',
+  'reinforcement.coverTopMm',
+  'reinforcement.coverSideMm',
+]);
+
+export const PLAN_SIZE_FIELD_PATHS: readonly string[] = Object.freeze([
+  'planLengthMm',
+  'planWidthMm',
+]);
+
+export type BottomBarField = 'barDiameterMm' | 'spacingMm' | 'barShape' | 'hookHeightMm';
+
+/** Both directions' field paths for one bottom-mat bar property. */
+export function bottomBarFieldPaths(field: BottomBarField): readonly string[] {
+  return Object.freeze([
+    `reinforcement.bottomMat.alongLength.${field}`,
+    `reinforcement.bottomMat.alongWidth.${field}`,
+  ]);
+}
+
+/** Returns a copy of `draft` with `value` written to every listed path; all other keys are untouched. */
+export function setSharedDraftValues(
+  draft: PropertiesDraft,
+  paths: readonly string[],
+  value: string,
+): PropertiesDraft {
+  const next: PropertiesDraft = { ...draft };
+  for (const path of paths) next[path] = value;
+  return next;
+}
+
+/** True when the two bottom-mat directions hold different diameter or spacing values. */
+export function hasDifferentXYBottomRebar(draft: PropertiesDraft): boolean {
+  for (const field of ['barDiameterMm', 'spacingMm'] as const) {
+    const paths = bottomBarFieldPaths(field);
+    if ((draft[paths[0]] ?? '') !== (draft[paths[1]] ?? '')) return true;
+  }
+  return false;
+}
+
+/** True when the plan holds different length and width values. */
+export function hasRectangularPlan(draft: PropertiesDraft): boolean {
+  return (draft['planLengthMm'] ?? '') !== (draft['planWidthMm'] ?? '');
+}
+
 /** Derived display value: bottomLevelMm = topLevelMm − thicknessMm (mm). */
 export function derivedBottomLevelMm(draft: PropertiesDraft, memberUnit: MemberUnit): number | null {
   const tof = Number((draft['topLevelMm'] ?? '').trim());

@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   applyPropertiesDraft,
+  bottomBarFieldPaths,
   derivedBottomLevelMm,
+  hasDifferentXYBottomRebar,
+  hasRectangularPlan,
   readPropertiesDraft,
+  setSharedDraftValues,
+  COVER_FIELD_PATHS,
+  PLAN_SIZE_FIELD_PATHS,
   type PropertiesDraft,
 } from '../src/renderer/src/properties-edit.ts';
 
@@ -112,5 +118,82 @@ describe('properties inspector editing (ENG-002: unedited values preserved)', ()
     if (built.ok) return;
     assert.equal(built.fieldPath, 'planWidthMm');
     assert.equal(built.message, 'Enter a valid number.');
+  });
+});
+
+describe('shared form fields (simplification rules: shared applies to both, separate stays independent, switching never deletes)', () => {
+  it('writes every shared path in one edit and leaves every other value untouched (rule 3)', () => {
+    const draft: PropertiesDraft = {
+      'planLengthMm': '2400',
+      'planWidthMm': '1800',
+      'thicknessMm': '400',
+      'reinforcement.coverBottomMm': '50',
+      'reinforcement.coverTopMm': '40',
+      'reinforcement.coverSideMm': '30',
+      'reinforcement.bottomMat.alongLength.barDiameterMm': '16',
+      'reinforcement.bottomMat.alongWidth.barDiameterMm': '12',
+    };
+    const covered = setSharedDraftValues(draft, COVER_FIELD_PATHS, '75');
+    assert.equal(covered['reinforcement.coverBottomMm'], '75');
+    assert.equal(covered['reinforcement.coverTopMm'], '75');
+    assert.equal(covered['reinforcement.coverSideMm'], '75');
+    // every non-shared value survives exactly
+    assert.equal(covered['planLengthMm'], '2400');
+    assert.equal(covered['thicknessMm'], '400');
+    assert.equal(covered['reinforcement.bottomMat.alongLength.barDiameterMm'], '16');
+    // and the original draft is not mutated
+    assert.equal(draft['reinforcement.coverTopMm'], '40');
+  });
+
+  it('shared diameter/spacing edits apply to both directions (rules 1 + 2)', () => {
+    const draft = readPropertiesDraft(ORIGINAL, 'mm');
+    assert.equal(hasDifferentXYBottomRebar(draft), true); // fixture is Ø16 / Ø12
+    const shared = setSharedDraftValues(draft, bottomBarFieldPaths('barDiameterMm'), '25');
+    const spaced = setSharedDraftValues(shared, bottomBarFieldPaths('spacingMm'), '200');
+    assert.equal(spaced['reinforcement.bottomMat.alongLength.barDiameterMm'], '25');
+    assert.equal(spaced['reinforcement.bottomMat.alongWidth.barDiameterMm'], '25');
+    assert.equal(spaced['reinforcement.bottomMat.alongLength.spacingMm'], '200');
+    assert.equal(spaced['reinforcement.bottomMat.alongWidth.spacingMm'], '200');
+    assert.equal(hasDifferentXYBottomRebar(spaced), false);
+    // the merged result carries the same values the engine reads (rule 4)
+    const built = applyPropertiesDraft(ORIGINAL, spaced, 'mm');
+    assert.equal(built.ok, true);
+    if (built.ok) {
+      const reinf = built.input['reinforcement'] as Record<string, unknown>;
+      const bottom = reinf['bottomMat'] as Record<string, Record<string, unknown>>;
+      assert.equal(bottom['alongLength']!['barDiameterMm'], 25);
+      assert.equal(bottom['alongWidth']!['barDiameterMm'], 25);
+      assert.equal(bottom['alongLength']!['spacingMm'], 200);
+      assert.equal(bottom['alongWidth']!['spacingMm'], 200);
+    }
+  });
+
+  it('detects rectangular plans and per-direction reinforcement from stored values', () => {
+    const draft = readPropertiesDraft(ORIGINAL, 'mm');
+    assert.equal(hasRectangularPlan(draft), true); // 2400 x 1800
+    assert.equal(hasDifferentXYBottomRebar(draft), true);
+    const square = setSharedDraftValues(draft, PLAN_SIZE_FIELD_PATHS, '2400');
+    assert.equal(hasRectangularPlan(square), false);
+    // equal diameters + equal spacings read as shared
+    const sameDia = setSharedDraftValues(draft, bottomBarFieldPaths('barDiameterMm'), '20');
+    assert.equal(hasDifferentXYBottomRebar(sameDia), false);
+    // a differing spacing alone flips the X/Y mode even when diameters match
+    const ySpacingOnly = setSharedDraftValues(sameDia, [bottomBarFieldPaths('spacingMm')[1]!], '175');
+    assert.equal(hasDifferentXYBottomRebar(ySpacingOnly), true);
+    const sameAll = setSharedDraftValues(ySpacingOnly, bottomBarFieldPaths('spacingMm'), '150');
+    assert.equal(hasDifferentXYBottomRebar(sameAll), false);
+  });
+
+  it('a shared concrete cover applies to bottom, top and side in the merged input', () => {
+    const draft = readPropertiesDraft(ORIGINAL, 'mm');
+    const covered = setSharedDraftValues(draft, COVER_FIELD_PATHS, '60');
+    const built = applyPropertiesDraft(ORIGINAL, covered, 'mm');
+    assert.equal(built.ok, true);
+    if (built.ok) {
+      const reinf = built.input['reinforcement'] as Record<string, unknown>;
+      assert.equal(reinf['coverBottomMm'], 60);
+      assert.equal(reinf['coverTopMm'], 60);
+      assert.equal(reinf['coverSideMm'], 60);
+    }
   });
 });
