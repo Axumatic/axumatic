@@ -2263,17 +2263,23 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
                         : style.fill === 'ink' || style.fill === 'family'
                           ? style.stroke
                           : 'none';
-            return (
-              <polyline
-                key={key}
-                points={primitive.pointsMm.map(([x, y]) => `${x},${-y}`).join(' ')}
-                fill={fill}
-                stroke={style.stroke}
-                strokeWidth={style.strokeWidthPx}
-                strokeDasharray={dash}
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
+            const points = primitive.pointsMm.map(([x, y]) => `${x},${-y}`).join(' ');
+            const shared = {
+              fill,
+              stroke: style.stroke,
+              strokeWidth: style.strokeWidthPx,
+              strokeDasharray: dash,
+              strokeLinejoin: 'round' as const,
+              vectorEffect: 'non-scaling-stroke' as const,
+            };
+            // Closed shapes must render as <polygon>: an SVG <polyline> never
+            // strokes the closing segment (last→first), which silently dropped
+            // one edge of every closed shape (the missing left edge of the
+            // footing outline and support boxes).
+            return primitive.closed ? (
+              <polygon key={key} points={points} {...shared} />
+            ) : (
+              <polyline key={key} points={points} {...shared} />
             );
           }
           if (primitive.kind === 'circle') {
