@@ -12,14 +12,15 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-14, standard 1:50 scale + wording drop)
+## Verification baseline (2026-12-14, workspace annotation professionalism)
 
-- **15 packages · 139 / 139 tests · 0 failures** — desktop 37 · module 32 ·
-  application 12 · geometry 8 · database 7 · units 6 · dxf 6 · viewer-2d 5 ·
-  **pdf 4** · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
+- **15 packages · 140 / 140 tests · 0 failures** — desktop 37 · module 32 ·
+  application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
+  pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 138/138/0 (light-theme UI fixes) · 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
+- Previous baselines: 139/139/0 (1:50 scale + wording drop) ·
+  138/138/0 (light-theme UI fixes) · 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
   133/133/0 (PDF design-language parity) ·
   133/133/0 (layout polish) · 131/131/0 (Excel export) ·
   130/130/0 (PDF export) · 129/129/0 (sheet presentation) · 125/125/0 (P1.1) ·
@@ -114,10 +115,38 @@ Keep it that way.
 | P2b | PDF parity with the design-cloned sheet presentation (light / print-ready theme per user): family colours + end-on leg dots, aggregate poche, cream chips, grid bubbles, A-A pills, sheet-style view titles, centred dims — inside the kept ISO frame + title block + schedules | ✅ shipped | PR #33 |
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
+| P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-14 — Workspace annotation professionalism (dark + light)
+
+- **User review (image-19)**: "fix the texts on the workspace like the
+  annotations its not professional … for both dark and light mode".
+- **Forensics (raw-pixel analysis + engine repro of the user's exact
+  2400×2400 state)**: (1) the 02-mat chip's reference line ran straight
+  through the COLUMN chip; (2) the A-A pill sat on the Y-chain dimension
+  line; (3) leaders terminated in solid dots, polluting the end-on-steel dot
+  language (PR #31); (4) chip label text sat at the chip's top edge (baseline
+  math overhangs the box); (5) the workspace header still read `SCALE 1:25`
+  against the standard 1:50 exports.
+- **Fixes (geometry — theme-independent by construction)**: `SheetCallout`
+  gains `leaderPathMm` — ISO 3766 reference lines route around other
+  annotation boxes (≤2 kinks, deterministic corner candidates clear of the
+  clearance band); the terminator is an ink arrowhead at the target
+  (`GL_CHIP.leaderArrowMm`, `dotRadiusMm` removed from the language spec);
+  dimension chain lines defer to end-of-build and break around chips/texts
+  (`segmentsAvoidingTexts` now sees callout boxes — grid axes benefit too);
+  chip label baseline centres the capitals on the chip (0.35 × textH below
+  centre); sheet label default `1:50`.
+- **Tests**: viewer-2d 5→6 (new: leader paths never strike annotation boxes,
+  arrowheads at every target, chains break around pills) + graphic-language
+  spec pin (dot terminator gone, `leaderArrowMm` = 46).
+- **Verification**: **140/140/0 · typecheck 0 · build 0**. Repro renders
+  (both themes) inspected: kinked leaders, centred chip texts, broken chain at
+  the pill, arrowheads at targets, no leader dots.
 
 ### 2026-12-14 — Standard 1:50 export scale + experimental-wording drop
 

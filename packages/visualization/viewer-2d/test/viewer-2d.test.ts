@@ -5,6 +5,7 @@ import {
   buildFootingSheetViewModel,
   parseStructuralDxfSheet,
   type SheetCallout,
+  type SheetPolyline,
   type SheetText,
 } from '../src/index.ts';
 
@@ -379,6 +380,109 @@ describe('@axumatic/viewer-2d annotation placement (no overlaps)', () => {
         const b = boxes[j]!.box;
         const overlap = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
         assert.ok(!overlap, `annotations overlap: "${boxes[i]!.name}" vs "${boxes[j]!.name}"`);
+      }
+    }
+  });
+
+  it('routes every callout reference line around other annotation boxes and ends it in an ink arrowhead at the target', () => {
+    // 2400 × 2400 state: the straight 02-mat leader runs through the COLUMN
+    // chip and the A-A pill crosses the Y-chain dim line — both must resolve
+    // by routing/line breaks, never by drawing through another annotation.
+    const drawing = {
+      plan: {
+        outlineMm: [[-1200, -1200], [1200, -1200], [1200, 1200], [-1200, 1200]],
+        orientationDeg: 0,
+        thicknessMm: 400,
+        topLevelMm: -150,
+        bottomLevelMm: -550,
+        concreteGradeId: 'C25',
+        gridReference: 'A/1',
+        column: {
+          outlineMm: [[-200, -200], [200, -200], [200, 200], [-200, 200]],
+          pedestalHeightMm: 300,
+        },
+        covers: { coverBottomMm: 50, coverTopMm: 50, coverSideMm: 50 },
+        matLayers: [
+          {
+            direction: 'alongLength', layer: 'lower', barMark: '01', barDiameterMm: 25,
+            hookHeightMm: 0, count: 8, callout: 'Ø25 @ 300 mm c/c', positionsMm: [-1050, -750, -450, -150, 150, 450, 750, 1050], runStartMm: -1050, runEndMm: 1050,
+          },
+          {
+            direction: 'alongWidth', layer: 'upper', barMark: '02', barDiameterMm: 12,
+            hookHeightMm: 0, count: 8, callout: 'Ø12 @ 300 mm c/c', positionsMm: [-1050, -750, -450, -150, 150, 450, 750, 1050], runStartMm: -1050, runEndMm: 1050,
+          },
+        ],
+        dimensions: [
+          { id: 'overall-length', label: '2400', fromMm: [-1200, -1200], toMm: [1200, -1200] },
+          { id: 'overall-width', label: '2400', fromMm: [-1200, -1200], toMm: [-1200, 1200] },
+          { id: 'column-length', label: '400', fromMm: [-200, -200], toMm: [200, -200] },
+          { id: 'column-width', label: '400', fromMm: [-200, -200], toMm: [-200, 200] },
+        ],
+        notes: [],
+      },
+      sections: [],
+    } as const;
+
+    const model = buildFootingSheetViewModel(drawing as never, 'F1');
+    const plan = model.views[0]!;
+    const callouts = plan.primitives.filter((p): p is SheetCallout => p.kind === 'callout');
+    assert.ok(callouts.length >= 6, 'pills, mat chips and labels are present');
+
+    type Box = { minX: number; maxX: number; minY: number; maxY: number };
+    const chipBox = (c: SheetCallout): Box => {
+      const textH = c.heightMm * 0.72;
+      const w = c.label.length * textH * 0.7 + 2 * 40;
+      const h = c.heightMm + 2 * 30;
+      return { minX: c.chipAt[0] - w / 2, maxX: c.chipAt[0] + w / 2, minY: c.chipAt[1] - h / 2, maxY: c.chipAt[1] + h / 2 };
+    };
+    const crosses = (a: readonly [number, number], b: readonly [number, number], box: Box, slack: number): boolean => {
+      for (let t = 0; t <= 1.0001; t += 0.02) {
+        const x = a[0] + (b[0] - a[0]) * t;
+        const y = a[1] + (b[1] - a[1]) * t;
+        if (x > box.minX + slack && x < box.maxX - slack && y > box.minY + slack && y < box.maxY - slack) return true;
+      }
+      return false;
+    };
+
+    for (const [i, c] of callouts.entries()) {
+      const path = c.leaderPathMm;
+      assert.ok(path && path.length >= 2, `callout ${c.label} carries a reference-line path`);
+      assert.deepEqual(path![path!.length - 1], c.targetMm, `callout ${c.label} reference line ends at its target`);
+      for (const [j, other] of callouts.entries()) {
+        if (i === j) continue;
+        const box = chipBox(other);
+        for (let k = 0; k + 1 < path!.length; k += 1) {
+          assert.ok(
+            !crosses(path![k]!, path![k + 1]!, box, 10),
+            `callout ${c.label} reference line strikes the ${other.label} chip`,
+          );
+        }
+      }
+      // Terminator: an ink arrowhead polygon at the target (the plan's solid
+      // dots stay exclusive to steel seen end-on — never line terminators).
+      const arrow = plan.primitives.find(
+        (p) =>
+          p.kind === 'polyline' &&
+          p.closed &&
+          p.layer === 'annotation' &&
+          p.pointsMm.length === 3 &&
+          Math.abs(p.pointsMm[0]![0] - c.targetMm[0]) < 1 &&
+          Math.abs(p.pointsMm[0]![1] - c.targetMm[1]) < 1,
+      );
+      assert.ok(arrow, `callout ${c.label} ends in an arrowhead at the target`);
+    }
+
+    // Dimension chain lines break around the A-A pills instead of striking them.
+    const pillBoxes = callouts.filter((c) => c.family === 'accent').map(chipBox);
+    const linePolys = plan.primitives.filter((p): p is SheetPolyline => p.kind === 'polyline' && !p.closed && p.layer === 'annotation');
+    for (const poly of linePolys) {
+      for (let k = 0; k + 1 < poly.pointsMm.length; k += 1) {
+        for (const box of pillBoxes) {
+          assert.ok(
+            !crosses(poly.pointsMm[k]!, poly.pointsMm[k + 1]!, box, 10),
+            'annotation line strikes a section pill',
+          );
+        }
       }
     }
   });

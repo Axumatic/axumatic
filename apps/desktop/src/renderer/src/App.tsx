@@ -2310,23 +2310,24 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
             </text>
           );
         })}
-        {/* Callout leaders + junction dots first … */}
+        {/* Callout reference lines first (routed clear of other annotations;
+            the ink arrowhead at the target is an ordinary annotation polygon) … */}
         {view.primitives
           .filter((primitive) => primitive.kind === 'callout')
-          .map((primitive, index) => (
-            <g key={`cl-${index}`}>
-              <line
-                x1={primitive.chipAt[0]}
-                y1={-primitive.chipAt[1]}
-                x2={primitive.targetMm[0]}
-                y2={-primitive.targetMm[1]}
+          .map((primitive, index) => {
+            const path = primitive.leaderPathMm ?? [primitive.chipAt, primitive.targetMm];
+            return (
+              <polyline
+                key={`cl-${index}`}
+                points={path.map(([x, y]) => `${x},${-y}`).join(' ')}
+                fill="none"
                 stroke={palette.ink}
                 strokeWidth={GL_CHIP.strokeWidthPx}
+                strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
               />
-              <circle cx={primitive.targetMm[0]} cy={-primitive.targetMm[1]} r={GL_CHIP.dotRadiusMm} fill={palette.ink} />
-            </g>
-          ))}
+            );
+          })}
         {/* … then the opaque chips, so every chip covers the lines it crosses. */}
         {view.primitives
           .filter((primitive) => primitive.kind === 'callout')
@@ -2356,7 +2357,9 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
                 <text
                   className="sheet-annotation"
                   x={primitive.chipAt[0]}
-                  y={-primitive.chipAt[1] - textH * 0.25}
+                  // Baseline set so the capitals centre on the chip (cap height
+                  // ≈ 0.7 × font size → baseline 0.35 × textH below centre).
+                  y={-primitive.chipAt[1] + textH * 0.35}
                   fontSize={textH}
                   textAnchor="middle"
                   fill={chipInk}
