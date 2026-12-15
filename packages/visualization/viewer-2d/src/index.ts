@@ -728,10 +728,11 @@ export function buildFootingSheetViewModel(
   }
 
   // Opaque supports over the bars (Study 01: the column hides what passes under).
-  // The column carries its own bright mark tone (marker) so its lines stay
-  // clearly visible against the bar grid in every theme.
+  // Support marks are paper knockouts with the bright marker edge — the same
+  // treatment the PDF deliverable gives column + pedestal — so the support box
+  // reads as its own solid mark, never as footing poche.
   if (plan.pedestal) {
-    primitives.push({ kind: 'polyline', layer: 'concrete-plan', pointsMm: plan.pedestal.outlineMm, closed: true });
+    primitives.push({ kind: 'polyline', layer: 'column-outline', pointsMm: plan.pedestal.outlineMm, closed: true });
   }
   primitives.push({ kind: 'polyline', layer: 'column-outline', pointsMm: plan.column.outlineMm, closed: true });
 

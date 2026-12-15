@@ -35,6 +35,9 @@ describe('@axumatic/graphic-language (system-wide 2D vocabulary — Study 01)', 
     assert.equal(LAYER_GRAPHICS['concrete-plan'].fill, 'plan');
     assert.equal(LAYER_GRAPHICS['concrete-cut'].fill, 'cut');
     assert.equal(LAYER_GRAPHICS['soil-cut'].fill, 'soil');
+    // Support marks (column/pedestal) are opaque paper knockouts over the bar
+    // grid — their own solid mark, never footing poche or transparent speckle.
+    assert.equal(LAYER_GRAPHICS['column-outline'].fill, 'paper');
     // No layer mixes hatch into plan semantics.
     assert.ok(!Object.values(LAYER_GRAPHICS).some((s) => s.fill === 'plan' && s.dashPx));
   });

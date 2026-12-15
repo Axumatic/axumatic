@@ -105,9 +105,10 @@ export const GL_LINE_WEIGHTS_PX = Object.freeze({
 //   'soil'        soil fill (renderers add the hatch pattern)
 //   'family'      solid family colour (bar CUT DOTS and starter dots — rule 4)
 //   'plain'       solid brand-accent poche (plain / unreinforced concrete in CUT)
+//   'paper'       opaque paper knockout (support marks hide what passes under)
 // ---------------------------------------------------------------------------
 
-export type GraphicFill = 'none' | 'ink' | 'plan' | 'cut' | 'soil' | 'family' | 'plain';
+export type GraphicFill = 'none' | 'ink' | 'plan' | 'cut' | 'soil' | 'family' | 'plain' | 'paper';
 
 export type GraphicLayer =
   | 'concrete-plan'
@@ -143,7 +144,9 @@ export const LAYER_GRAPHICS: Readonly<Record<GraphicLayer, GraphicLayerStyle>> =
     /** Resolved to the theme's `marker` tone (bright structural mark). */
     stroke: GL_MATERIALS.outline,
     strokeWidthPx: GL_LINE_WEIGHTS_PX.column,
-    fill: 'plan',
+    /** Opaque paper knockout over the bar grid — the support reads as its own
+     *  solid mark (Study 01), never as footing poche or transparent speckle. */
+    fill: 'paper',
     family: null,
   }),
   'concrete-cut': Object.freeze({

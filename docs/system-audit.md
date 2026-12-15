@@ -12,14 +12,14 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-14, workspace annotation professionalism)
+## Verification baseline (2026-12-14, column support-mark identity)
 
-- **15 packages · 140 / 140 tests · 0 failures** — desktop 37 · module 32 ·
+- **15 packages · 140 / 140 tests · 0 failures** (pins extended, count stable) — desktop 37 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
   pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 139/139/0 (1:50 scale + wording drop) ·
+- Previous baselines: 140/140/0 (workspace annotations) · 139/139/0 (1:50 scale + wording drop) ·
   138/138/0 (light-theme UI fixes) · 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
   133/133/0 (PDF design-language parity) ·
   133/133/0 (layout polish) · 131/131/0 (Excel export) ·
@@ -116,10 +116,36 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
+| P2f | Column support-mark identity (review): the plan's column/pedestal box is an opaque **paper knockout** with the bright marker edge (Study 01 / PDF `drawSupport` parity) — it hides the bars under it and reads as its own solid mark instead of transparent footing speckle; `GraphicFill` gains `'paper'` | ✅ shipped | PR #39 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-14 — Column support-mark identity (dark + light)
+
+- **User review**: "the column box feels very similar and hard to identify the
+  column box so we need to fix that".
+- **Root cause**: the plan's column box was filled `plan` = the aggregate
+  speckle pattern (transparent between speckles) — the SAME surface as the
+  footing poche, so the support vanished into it and the bars showed through,
+  contradicting the code's own intent ("opaque supports over the bars — the
+  column hides what passes under").
+- **The approved design mock** (`design-reviews/12-footing-plan-view.png`,
+  pixel-mapped): the column box is a **paper-filled knockout with a bright
+  white (marker) border** that cleanly covers the bars beneath it. The PDF
+  already rendered it that way (`drawSupport` = `fillAndStroke(paper, marker)`)
+  — the workspace was the outlier.
+- **Fix (workspace parity with design + PDF)**: `GraphicFill` gains `'paper'`
+  (opaque paper knockout); `column-outline` fills `paper` + marker stroke; the
+  pedestal outline now shares the support treatment (was `concrete-plan`
+  speckle). Theme-correct by construction: dark = white frame on paper, light =
+  near-black frame on paper.
+- **Tests**: pins extended (no count change) — graphic-language asserts
+  `column-outline.fill === 'paper'`; viewer-2d asserts the support box resolves
+  to the paper knockout.
+- **Verification**: **140/140/0 · typecheck 0 · build 0**. Repro renders (both
+  themes) inspected: the column reads as its own solid mark over the bar grid.
 
 ### 2026-12-14 — Workspace annotation professionalism (dark + light)
 
