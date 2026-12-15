@@ -143,6 +143,11 @@ describe('@axumatic/viewer-2d (dxf-render 1.7.2 + three 0.187.0 integration)', (
     assert.equal(planFill.length, 1);
     const columnOutline = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'column-outline' && p.closed);
     assert.equal(columnOutline.length, 1, 'the column outline is its own mark tone');
+    assert.equal(
+      LAYER_GRAPHICS[columnOutline[0]!.layer].fill,
+      'paper',
+      'the support box is an opaque paper knockout that hides the bars under it',
+    );
     // Continuous family rebar: X orange family, Y blue family — every run a plain line.
     const xRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-x');
     const yRuns = plan.primitives.filter((p) => p.kind === 'polyline' && p.layer === 'rebar-y');

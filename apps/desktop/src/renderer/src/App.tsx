@@ -2256,7 +2256,9 @@ function SheetSvgView({ view, theme }: { view: Sheet2DView; theme: string }) {
                     ? 'url(#gl-aggregate)'
                     : style.fill === 'soil'
                       ? 'url(#gl-soil)'
-                      : style.fill === 'plain'
+                      : style.fill === 'paper'
+                        ? palette.paper
+                        : style.fill === 'plain'
                         ? palette.plainConcreteFill
                         : style.fill === 'ink' || style.fill === 'family'
                           ? style.stroke
