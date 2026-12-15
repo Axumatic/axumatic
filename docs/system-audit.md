@@ -12,9 +12,9 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-15, closed-shape edge fix)
+## Verification baseline (2026-12-15, input form simplification)
 
-- **15 packages · 141 / 141 tests · 0 failures** (renderer pin added) — desktop 38 · module 32 ·
+- **15 packages · 149 / 149 tests · 0 failures** (shared-field helpers + form pins) — desktop 46 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
   pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
@@ -116,12 +116,33 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
+| P2h | Input form simplification (New Isolated Footing dialog + properties inspector): one shared **Concrete cover** applied to bottom/top/side; shared bottom X/Y diameter + spacing (and shape/end leg) behind a **Different X/Y reinforcement** toggle (default OFF); square-by-default **Footing size** behind a **Rectangular footing** toggle; **Apply changes auto-regenerates** the design; mode switching never deletes entered values (helpers + pins) | ✅ shipped | PR #42 |
 | P2g | Missing left edge of the footing/support outlines: closed sheet polylines render as `<polygon>` (an SVG `<polyline>` never strokes the closing segment, so one edge of every closed shape was silently dropped) + renderer regression pin | ✅ shipped | PR #40 |
 | P2f | Column support-mark identity (review): the plan's column/pedestal box is an opaque **paper knockout** with the bright marker edge (Study 01 / PDF `drawSupport` parity) — it hides the bars under it and reads as its own solid mark instead of transparent footing speckle; `GraphicFill` gains `'paper'` | ✅ shipped | PR #39 |
 | P3 | More elements (column, beam, slab, stairs) — later, as approved | ☐ not started | |
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-15 — Input form simplification (shared fields + auto-regenerate)
+
+- User spec: one shared concrete cover; shared bottom X/Y diameter+spacing behind
+  a "Different X/Y reinforcement" toggle (default OFF); square-by-default
+  "Footing size" behind a "Rectangular footing" toggle; Apply changes must
+  auto-regenerate the design. Rules: shared applies to both directions, separate
+  stays independent, mode switching never silently deletes entered values, and
+  the detailing calculations are unchanged.
+- Implemented in BOTH input surfaces (New Isolated Footing dialog + properties
+  inspector) with the exact approved labels; shared controls write every field
+  path they share through pure helpers in `properties-edit.ts`. Payload builders
+  and the engine are untouched (`buildFootingInput` / `applyPropertiesDraft`
+  diffs are UI-only) — rule 5. Inspector **Apply changes** now regenerates the
+  artifacts right after the input revision is accepted.
+- Tests: shared-field helper suite (rules 1–3, merged-input truth for rule 4) +
+  form-simplification pins (labels, shared writes, auto-regenerate wiring,
+  clean product strings) — desktop 38→46.
+- **Verification**: **149/149/0 · typecheck 0 · build 0** (baseline 141→149).
+- PR #42 merged.
 
 ### 2026-12-15 — Closed-shape edge fix (missing left line)
 
