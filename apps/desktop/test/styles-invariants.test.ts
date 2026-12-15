@@ -17,6 +17,15 @@ const stylesCss = readFileSync(new URL('../src/renderer/src/styles.css', import.
 const appTsx = readFileSync(new URL('../src/renderer/src/App.tsx', import.meta.url), 'utf8');
 
 describe('@axumatic/desktop renderer style invariants (light theme + explorer tree)', () => {
+  it('renders closed sheet shapes as polygons so every edge is stroked', () => {
+    // SVG <polyline> never draws the closing segment (last→first), which
+    // silently dropped one edge of every closed shape (the missing left edge
+    // of the footing outline and support boxes). Closed shapes must be
+    // <polygon>; open runs stay <polyline>.
+    assert.ok(/primitive\.closed\s*\?\s*\(\s*<polygon/.test(appTsx), 'closed primitives render as <polygon>');
+    assert.ok(/:\s*\(\s*<polyline/.test(appTsx), 'open primitives stay <polyline>');
+  });
+
   it('keeps light-theme field backgrounds on the longhand so select arrows never tile', () => {
     const block = /:root\[data-theme='light'\] input,\s*:root\[data-theme='light'\] select,\s*:root\[data-theme='light'\] textarea \{([^}]*)\}/.exec(stylesCss);
     assert.ok(block, 'light input/select/textarea rule exists');
