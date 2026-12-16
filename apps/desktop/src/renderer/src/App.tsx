@@ -1217,24 +1217,25 @@ export function App() {
                   />
                 )}
 
-                {!explorerCollapsed ? (
-                  <div
-                    className="dock-splitter"
-                    onPointerDown={(event) => {
-                      const start = event.clientX;
-                      const initial = explorerWidth;
+                {/* Always rendered: the workbench grid has 5 fixed columns and each
+                    child must keep its slot, even at 0px width when collapsed. */}
+                <div
+                  className="dock-splitter"
+                  onPointerDown={(event) => {
+                    if (explorerCollapsed) return;
+                    const start = event.clientX;
+                    const initial = explorerWidth;
                       event.currentTarget.setPointerCapture(event.pointerId);
-                      const move = (e: PointerEvent) =>
-                        setExplorerWidth(Math.max(180, Math.min(480, initial + e.clientX - start)));
-                      const up = () => {
-                        window.removeEventListener('pointermove', move);
-                        window.removeEventListener('pointerup', up);
-                      };
-                      window.addEventListener('pointermove', move);
-                      window.addEventListener('pointerup', up);
-                    }}
-                  />
-                ) : null}
+                    const move = (e: PointerEvent) =>
+                      setExplorerWidth(Math.max(180, Math.min(480, initial + e.clientX - start)));
+                    const up = () => {
+                      window.removeEventListener('pointermove', move);
+                      window.removeEventListener('pointerup', up);
+                    };
+                    window.addEventListener('pointermove', move);
+                    window.addEventListener('pointerup', up);
+                  }}
+                />
 
                 <section className="viewport">
                   <div className="view-toolbar">
@@ -1423,24 +1424,23 @@ export function App() {
                   </div>
                 </section>
 
-                {!propertiesCollapsed ? (
-                  <div
-                    className="dock-splitter"
-                    onPointerDown={(event) => {
-                      const start = event.clientX;
-                      const initial = propertiesWidth;
+                <div
+                  className="dock-splitter"
+                  onPointerDown={(event) => {
+                    if (propertiesCollapsed) return;
+                    const start = event.clientX;
+                    const initial = propertiesWidth;
                       event.currentTarget.setPointerCapture(event.pointerId);
-                      const move = (e: PointerEvent) =>
-                        setPropertiesWidth(Math.max(220, Math.min(440, initial + start - e.clientX)));
-                      const up = () => {
-                        window.removeEventListener('pointermove', move);
-                        window.removeEventListener('pointerup', up);
-                      };
-                      window.addEventListener('pointermove', move);
-                      window.addEventListener('pointerup', up);
-                    }}
-                  />
-                ) : null}
+                    const move = (e: PointerEvent) =>
+                      setPropertiesWidth(Math.max(220, Math.min(440, initial + start - e.clientX)));
+                    const up = () => {
+                      window.removeEventListener('pointermove', move);
+                      window.removeEventListener('pointerup', up);
+                    };
+                    window.addEventListener('pointermove', move);
+                    window.addEventListener('pointerup', up);
+                  }}
+                />
 
                 {propertiesCollapsed ? (
                   <button
@@ -2895,6 +2895,15 @@ function FootingFormModal({
             <fieldset className="form-section">
               <legend>02 · FOOTING GEOMETRY</legend>
               <div className="form-grid">
+                <label className="switch-row">
+                  <input
+                    type="checkbox"
+                    checked={rectangularFooting}
+                    onChange={(e) => setRectangularFooting(e.target.checked)}
+                  />
+                  <span>Rectangular footing</span>
+                  <small>When off, one size applies to both plan dimensions (Length = Width).</small>
+                </label>
                 {rectangularFooting ? (
                   <>
                     <label className={fieldClass('planLengthMm')}>
@@ -2934,15 +2943,6 @@ function FootingFormModal({
                     <small>Length = Width = {values['planLengthMm'] ?? ''} mm</small>
                   </label>
                 )}
-                <label className="switch-row">
-                  <input
-                    type="checkbox"
-                    checked={rectangularFooting}
-                    onChange={(e) => setRectangularFooting(e.target.checked)}
-                  />
-                  <span>Rectangular footing</span>
-                  <small>When off, one size applies to both plan dimensions (Length = Width).</small>
-                </label>
                 <label className={fieldClass('thicknessMm')}>
                   <span>Footing thickness *</span>
                   <span className="unit-input">
@@ -3085,6 +3085,15 @@ function FootingFormModal({
             <fieldset className="form-section">
               <legend>04 · BOTTOM REINFORCEMENT</legend>
               <div className="form-grid">
+                <label className="switch-row">
+                  <input
+                    type="checkbox"
+                    checked={differentXYRebar}
+                    onChange={(e) => setDifferentXYRebar(e.target.checked)}
+                  />
+                  <span>Different X/Y reinforcement</span>
+                  <small>When off, both directions share one diameter, spacing and bar shape.</small>
+                </label>
                 {differentXYRebar ? (
                   <>
                 <label className={fieldClass('reinforcement.bottomMat.alongLength.barDiameterMm')}>
@@ -3248,15 +3257,6 @@ function FootingFormModal({
                 ) : null}
                   </>
                 )}
-                <label className="switch-row">
-                  <input
-                    type="checkbox"
-                    checked={differentXYRebar}
-                    onChange={(e) => setDifferentXYRebar(e.target.checked)}
-                  />
-                  <span>Different X/Y reinforcement</span>
-                  <small>When off, both directions share one diameter, spacing and bar shape.</small>
-                </label>
               </div>
               <p className="form-hint">
                 X-direction bars run parallel to the X axis and are distributed across the Y dimension;
@@ -4228,6 +4228,15 @@ function ModelingPropertiesPanel({
         >
           <span className="inspector-static">Isolated</span>
         </InspectorEditRow>
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={rectangularPlan}
+            onChange={(e) => setRectangularPlan(e.target.checked)}
+          />
+          <span>Rectangular footing</span>
+          <small>When off, one size applies to both plan dimensions (Length = Width).</small>
+        </label>
         {rectangularPlan ? (
           <>
             <InspectorEditRow label={`Length X (${memberUnit})`} error={fieldErrors['planLengthMm'] ?? null}>
@@ -4254,15 +4263,6 @@ function ModelingPropertiesPanel({
             />
           </InspectorEditRow>
         )}
-        <label className="switch-row">
-          <input
-            type="checkbox"
-            checked={rectangularPlan}
-            onChange={(e) => setRectangularPlan(e.target.checked)}
-          />
-          <span>Rectangular footing</span>
-          <small>When off, one size applies to both plan dimensions (Length = Width).</small>
-        </label>
         <InspectorEditRow label={`Depth (${memberUnit})`} error={fieldErrors['thicknessMm'] ?? null}>
           <input
             type="number"
@@ -4334,6 +4334,15 @@ function ModelingPropertiesPanel({
       </InspectorSection>
 
       <InspectorSection title="Reinforcement">
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={differentXY}
+            onChange={(e) => setDifferentXY(e.target.checked)}
+          />
+          <span>Different X/Y reinforcement</span>
+          <small>When off, both directions share one diameter and spacing.</small>
+        </label>
         {differentXY ? (
           <>
             <InspectorEditRow
@@ -4413,15 +4422,6 @@ function ModelingPropertiesPanel({
             </InspectorEditRow>
           </>
         )}
-        <label className="switch-row">
-          <input
-            type="checkbox"
-            checked={differentXY}
-            onChange={(e) => setDifferentXY(e.target.checked)}
-          />
-          <span>Different X/Y reinforcement</span>
-          <small>When off, both directions share one diameter and spacing.</small>
-        </label>
         <InspectorEditRow label="Concrete cover" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
           <input
             type="number"

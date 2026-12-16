@@ -12,9 +12,9 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-15, form UX professionalism)
+## Verification baseline (2026-12-16, dock grid fix + toggle placement)
 
-- **15 packages · 151 / 151 tests · 0 failures** (switch + reopen pins) — desktop 48 · module 32 ·
+- **15 packages · 153 / 153 tests · 0 failures** (placement + grid pins) — desktop 50 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
   pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
@@ -116,6 +116,7 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
+| P2j | Dock collapse correctness + toggle grouping (review): the workbench keeps **stable grid children** (both splitters always render at 0px when collapsed) so collapsing a dock no longer shifts the canvas into a 0px column or hides the other restore rail — Project Explorer and Properties now close/reopen identically (× , restore rail, View menu); mode toggles moved to the **top of the group they control** (a bottom-placed toggle reads as belonging to the next field) | ✅ shipped | PR #44 |
 | P2i | Form/panel UX professionalism (review image-21): checkboxes render as **compact switches** (engaged = clay `#DF895E`, both themes — replaces the legacy square-check and the native accent checkbox, incl. the `background` shorthand trap removal), mode toggles carry **hint lines** stating what changes when off, and collapsed docks are **reopenable from the View menu** (Project Explorer / Properties) with clearly visible restore rails | ✅ shipped | PR #43 |
 | P2h | Input form simplification (New Isolated Footing dialog + properties inspector): one shared **Concrete cover** applied to bottom/top/side; shared bottom X/Y diameter + spacing (and shape/end leg) behind a **Different X/Y reinforcement** toggle (default OFF); square-by-default **Footing size** behind a **Rectangular footing** toggle; **Apply changes auto-regenerates** the design; mode switching never deletes entered values (helpers + pins) | ✅ shipped | PR #42 |
 | P2g | Missing left edge of the footing/support outlines: closed sheet polylines render as `<polygon>` (an SVG `<polyline>` never strokes the closing segment, so one edge of every closed shape was silently dropped) + renderer regression pin | ✅ shipped | PR #40 |
@@ -124,6 +125,26 @@ Keep it that way.
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-16 — Dock grid fix + toggle placement
+
+- User review: (1) the mode toggle at the bottom of its group "looks like it is
+  for the next one" — move the ON/OFF control to the top of the fields it
+  governs; (2) closing the Project Explorer "destroys everything" and the
+  Properties panel needs the same close/reopen behavior.
+- **Root cause (2)**: the workbench is a 5-column grid, but the splitter rows
+  rendered conditionally (`!collapsed ? … : null`) — collapsing a dock removed
+  a grid child and shifted every later child one column left: the canvas landed
+  in the 0px splitter column (layout destroyed) and the opposite dock's restore
+  rail landed in a 0px column (unreachable). Fix: both splitters always render
+  (0px wide, inert when collapsed) so all 5 columns keep their slots. Both
+  docks now close/reopen identically: × in the panel header, the restore rail,
+  and the View menu entries.
+- **Fix (1)**: "Rectangular footing" and "Different X/Y reinforcement" lead
+  their groups in both input surfaces (dialog + inspector), hint lines kept.
+- Tests: toggle-placement pins + stable-grid-children pins — desktop 48→50.
+- **Verification**: **153/153/0 · typecheck 0 · build 0** (baseline 151→153).
+- PR #44 merged.
 
 ### 2026-12-15 — Form UX professionalism (switch controls + dock reopen)
 

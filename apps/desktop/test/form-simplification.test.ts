@@ -65,6 +65,31 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
     assert.ok(appTsx.includes('When off, both directions share one diameter'), 'X/Y hint present');
   });
 
+  it('mode toggles sit at the top of the group they control', () => {
+    // A toggle placed after its fields reads as if it belongs to the NEXT
+    // field — it must lead its group.
+    assert.ok(
+      /02 · FOOTING GEOMETRY<\/legend>\s*<div className="form-grid">\s*<label className="switch-row">/.test(appTsx),
+      'Rectangular footing leads the geometry fields',
+    );
+    assert.ok(
+      /04 · BOTTOM REINFORCEMENT<\/legend>\s*<div className="form-grid">\s*<label className="switch-row">/.test(appTsx),
+      'Different X/Y reinforcement leads the reinforcement fields',
+    );
+  });
+
+  it('the workbench keeps stable grid children so collapsing a dock never shifts the layout', () => {
+    // The workbench is a 5-column grid; every row child must always render
+    // (0px when collapsed) or columns shift and the canvas is destroyed.
+    const splitterCount = (appTsx.match(/className="dock-splitter"/g) ?? []).length;
+    assert.equal(splitterCount, 2, 'both splitters render unconditionally');
+    assert.ok(!/Collapsed \? \(\s*<div\s*className="dock-splitter"/.test(appTsx), 'no ternary hides a splitter');
+    const gridIdx = appTsx.indexOf('gridTemplateColumns: [');
+    assert.ok(gridIdx > 0, 'workbench grid template present');
+    const grid = appTsx.slice(gridIdx, gridIdx + 320);
+    assert.ok(grid.includes('minmax(300px,1fr)'), 'center viewport column stays between the docks');
+  });
+
   it('new product strings carry no internal process wording', () => {
     for (const label of ['Concrete cover', 'Footing size', 'Rectangular footing', 'Different X/Y reinforcement']) {
       assert.ok(!/\b(PR|P2|task|phase|TODO|FIXME)[\s#-]*\d/i.test(label), `clean label: ${label}`);
