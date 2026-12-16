@@ -800,6 +800,17 @@ export function App() {
       { label: 'Home', kbd: 'Alt+Home', action: () => setPage('home') },
       { label: 'Project Workspace', disabled: !project, action: () => setPage('workspace') },
       'sep',
+      {
+        label: 'Project Explorer',
+        disabled: !project || page !== 'workspace',
+        action: () => setExplorerCollapsed((collapsed) => !collapsed),
+      },
+      {
+        label: 'Properties',
+        disabled: !project || page !== 'workspace',
+        action: () => setPropertiesCollapsed((collapsed) => !collapsed),
+      },
+      'sep',
       { label: 'Fullscreen', action: () => void window.axumatic.toggleFullscreen() },
     ],
     Tools: [
@@ -2930,6 +2941,7 @@ function FootingFormModal({
                     onChange={(e) => setRectangularFooting(e.target.checked)}
                   />
                   <span>Rectangular footing</span>
+                  <small>When off, one size applies to both plan dimensions (Length = Width).</small>
                 </label>
                 <label className={fieldClass('thicknessMm')}>
                   <span>Footing thickness *</span>
@@ -3243,6 +3255,7 @@ function FootingFormModal({
                     onChange={(e) => setDifferentXYRebar(e.target.checked)}
                   />
                   <span>Different X/Y reinforcement</span>
+                  <small>When off, both directions share one diameter, spacing and bar shape.</small>
                 </label>
               </div>
               <p className="form-hint">
@@ -4248,6 +4261,7 @@ function ModelingPropertiesPanel({
             onChange={(e) => setRectangularPlan(e.target.checked)}
           />
           <span>Rectangular footing</span>
+          <small>When off, one size applies to both plan dimensions (Length = Width).</small>
         </label>
         <InspectorEditRow label={`Depth (${memberUnit})`} error={fieldErrors['thicknessMm'] ?? null}>
           <input
@@ -4406,6 +4420,7 @@ function ModelingPropertiesPanel({
             onChange={(e) => setDifferentXY(e.target.checked)}
           />
           <span>Different X/Y reinforcement</span>
+          <small>When off, both directions share one diameter and spacing.</small>
         </label>
         <InspectorEditRow label="Concrete cover" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
           <input

@@ -51,6 +51,20 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
     assert.ok(after.indexOf('await regenerate(element.objectId)') < after.indexOf('onChanged();'), 'regeneration precedes the refresh');
   });
 
+  it('collapsed docks stay reopenable from the View menu and carry hint lines', () => {
+    const viewIdx = appTsx.indexOf("View: [");
+    assert.ok(viewIdx > 0, 'View menu exists');
+    const view = appTsx.slice(viewIdx, viewIdx + 900);
+    assert.ok(view.includes("label: 'Project Explorer'"), 'View menu reopens the explorer');
+    assert.ok(view.includes("label: 'Properties'"), 'View menu reopens properties');
+    assert.ok(/setPropertiesCollapsed\(\(collapsed\) => !collapsed\)/.test(view), 'Properties menu item toggles the panel');
+    assert.ok(/setExplorerCollapsed\(\(collapsed\) => !collapsed\)/.test(view), 'Explorer menu item toggles the panel');
+    assert.ok(appTsx.includes('dock-restore-bar'), 'restore rail kept for direct reopen');
+    // Mode toggles explain their effect so the control is never ambiguous.
+    assert.ok(appTsx.includes('When off, one size applies to both plan dimensions (Length = Width).'), 'rectangular hint present');
+    assert.ok(appTsx.includes('When off, both directions share one diameter'), 'X/Y hint present');
+  });
+
   it('new product strings carry no internal process wording', () => {
     for (const label of ['Concrete cover', 'Footing size', 'Rectangular footing', 'Different X/Y reinforcement']) {
       assert.ok(!/\b(PR|P2|task|phase|TODO|FIXME)[\s#-]*\d/i.test(label), `clean label: ${label}`);

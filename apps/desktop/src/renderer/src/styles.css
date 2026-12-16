@@ -158,34 +158,7 @@ select:hover {
   border-color: color-mix(in srgb, var(--ax-clay) 45%, transparent);
 }
 
-input[type='checkbox'] {
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border-radius: 4px;
-  background: var(--ax-canvas-mid);
-  cursor: pointer;
-  position: relative;
-  flex: none;
-}
-
-input[type='checkbox']:checked {
-  background: var(--ax-grad-bar);
-  border-color: transparent;
-}
-
-input[type='checkbox']:checked::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 2px;
-  width: 4px;
-  height: 8px;
-  border: solid var(--ax-on-clay);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
+/* Checkboxes render as compact switches — see the switch block near .switch-row. */
 
 kbd {
   font-family: var(--font-ui);
@@ -2904,27 +2877,36 @@ kbd {
   background: #f4ebe5;
 }
 
-/* Collapsed dock restore bars */
+/* Collapsed dock restore bars — clearly visible rails, not hairlines. */
 .dock-restore-bar {
   border: 0;
-  background: #1f1611;
-  color: var(--ax-tree-muted);
+  border-inline: 1px solid var(--ax-line);
+  background: #241912;
+  color: var(--ax-text-2);
   font-family: inherit;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
   writing-mode: vertical-rl;
   text-orientation: mixed;
   cursor: pointer;
-  padding: 12px 0;
+  padding: 14px 0;
+  transition: color 120ms ease, background-color 120ms ease;
 }
+
 .dock-restore-bar:hover {
-  color: var(--ax-node-sel-bar);
-  background: #241912;
+  color: var(--ax-clay);
+  background: #2c1e15;
 }
+
 :root[data-theme='light'] .dock-restore-bar {
   background: #f4ebe5;
-  color: var(--ax-tree-muted);
+  color: var(--ax-text-2);
+}
+
+:root[data-theme='light'] .dock-restore-bar:hover {
+  color: var(--ax-clay);
+  background: #efdfd4;
 }
 
 /* --- Explorer tree (design rows: folder/element/group + count badges) --- */
@@ -3443,22 +3425,93 @@ kbd {
   padding: 1px 8px;
   color: var(--ax-brand-clay) !important;
 }
+/* ---- Checkbox = compact switch (engaged = brand clay). Real UI, both themes. ---- */
+input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  border: 1px solid var(--ax-line);
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background-color: var(--ax-tree-muted);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type='checkbox']:checked {
+  background-color: #df895e;
+  border-color: #df895e;
+}
+
+input[type='checkbox']:checked::after {
+  background-color: #ffffff;
+  transform: translateX(11px);
+}
+
+input[type='checkbox']:focus-visible {
+  outline: 2px solid #df895e;
+  outline-offset: 2px;
+}
+
+:root[data-theme='light'] input[type='checkbox'] {
+  background-color: #ffffff;
+}
+
+:root[data-theme='light'] input[type='checkbox']::after {
+  background-color: #6e7a87;
+}
+
+:root[data-theme='light'] input[type='checkbox']:checked {
+  background-color: #df895e;
+  border-color: #df895e;
+}
+
 .switch-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 8px;
-  font-family: var(--ax-font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ax-text);
+  column-gap: 10px;
+  row-gap: 3px;
   margin: 8px 0;
   cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ax-text-2);
 }
-.switch-row input {
-  accent-color: var(--ax-brand-clay);
-  width: 14px;
-  height: 14px;
+
+.switch-row > span {
+  grid-column: 2;
+}
+
+.switch-row > small {
+  grid-column: 2;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  color: var(--ax-muted);
+}
+
+/* Mode toggles inside the form grid span the grid so their hint reads as a unit. */
+.form-grid > .switch-row {
+  grid-column: 1 / -1;
+  margin: 2px 0 6px;
 }
 .form-hint {
   margin: 8px 0 0;

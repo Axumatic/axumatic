@@ -17,6 +17,18 @@ const stylesCss = readFileSync(new URL('../src/renderer/src/styles.css', import.
 const appTsx = readFileSync(new URL('../src/renderer/src/App.tsx', import.meta.url), 'utf8');
 
 describe('@axumatic/desktop renderer style invariants (light theme + explorer tree)', () => {
+  it('checkbox switches use the clay engaged state with background-color longhands', () => {
+    // Brand law: engaged states use clay #DF895E (exact, both themes); controls
+    // are real UI (track + thumb), never native accent-color checkboxes.
+    assert.ok(/input\[type='checkbox'\]:checked\s*\{[^}]*background-color: #df895e/.test(stylesCss), 'checked switch fills clay');
+    assert.ok(/input\[type='checkbox'\]::after/.test(stylesCss), 'switch renders a thumb');
+    assert.ok(/input\[type='checkbox'\]\s*\{[^}]*appearance: none/.test(stylesCss), 'native checkbox appearance replaced');
+    assert.ok(!/input\[type='checkbox'\][^{]*\{[^}]*\baccent-color:/.test(stylesCss), 'no accent-color reliance');
+    for (const m of stylesCss.matchAll(/input\[type='checkbox'\][^{]*\{([^}]*)\}/g)) {
+      assert.ok(!/(^|\n)\s*background:\s/.test(m[1]!), 'switch rules use background-color longhand');
+    }
+  });
+
   it('renders closed sheet shapes as polygons so every edge is stroked', () => {
     // SVG <polyline> never draws the closing segment (last→first), which
     // silently dropped one edge of every closed shape (the missing left edge
