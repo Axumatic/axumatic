@@ -31,6 +31,12 @@ of truth for the drawing vocabulary).
 - Product strings are professional: standard notices are fine; no internal
   process wording (task/PR/phase identifiers, workflow vocabulary) anywhere in
   code, UI, backend or exports (regression-tested).
+- **Checkboxes are compact switches** (rounded track + sliding thumb, real UI):
+  **engaged = brand clay `#DF895E`** in both themes (brand: clay for engaged
+  states), off = neutral track. Mode toggles (controls that reveal or replace
+  fields) carry a short hint line stating what changes when they are off.
+  Collapsed dock restore rails are clearly visible labels with clay hover —
+  every collapsible panel is reopenable from the View menu.
 
 ## 2D graphic language (Study 01 — governs plan & cut)
 

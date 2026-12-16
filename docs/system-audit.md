@@ -12,9 +12,9 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-15, input form simplification)
+## Verification baseline (2026-12-15, form UX professionalism)
 
-- **15 packages · 149 / 149 tests · 0 failures** (shared-field helpers + form pins) — desktop 46 · module 32 ·
+- **15 packages · 151 / 151 tests · 0 failures** (switch + reopen pins) — desktop 48 · module 32 ·
   application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
   pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
@@ -116,6 +116,7 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
+| P2i | Form/panel UX professionalism (review image-21): checkboxes render as **compact switches** (engaged = clay `#DF895E`, both themes — replaces the legacy square-check and the native accent checkbox, incl. the `background` shorthand trap removal), mode toggles carry **hint lines** stating what changes when off, and collapsed docks are **reopenable from the View menu** (Project Explorer / Properties) with clearly visible restore rails | ✅ shipped | PR #43 |
 | P2h | Input form simplification (New Isolated Footing dialog + properties inspector): one shared **Concrete cover** applied to bottom/top/side; shared bottom X/Y diameter + spacing (and shape/end leg) behind a **Different X/Y reinforcement** toggle (default OFF); square-by-default **Footing size** behind a **Rectangular footing** toggle; **Apply changes auto-regenerates** the design; mode switching never deletes entered values (helpers + pins) | ✅ shipped | PR #42 |
 | P2g | Missing left edge of the footing/support outlines: closed sheet polylines render as `<polygon>` (an SVG `<polyline>` never strokes the closing segment, so one edge of every closed shape was silently dropped) + renderer regression pin | ✅ shipped | PR #40 |
 | P2f | Column support-mark identity (review): the plan's column/pedestal box is an opaque **paper knockout** with the bright marker edge (Study 01 / PDF `drawSupport` parity) — it hides the bars under it and reads as its own solid mark instead of transparent footing speckle; `GraphicFill` gains `'paper'` | ✅ shipped | PR #39 |
@@ -123,6 +124,29 @@ Keep it that way.
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-15 — Form UX professionalism (switch controls + dock reopen)
+
+- User review (image-21): the mode checkbox looked unprofessional and its UX
+  was confusing; closing the Properties panel left no discoverable way to reopen
+  it; general UX polish requested.
+- **Switch control**: all checkboxes now render as compact switches (track +
+  sliding thumb, real UI) with **engaged = brand clay `#DF895E`** in both
+  themes (brand law: clay for engaged states). Replaces the legacy 16px square
+  checkmark block (which used the `background` shorthand — removed) and the
+  native `accent-color` checkbox behind the mode toggles. Vocabulary recorded
+  in `DESIGN_RULES.md` (Application chrome).
+- **Toggle clarity**: mode toggles ("Rectangular footing", "Different X/Y
+  reinforcement", both surfaces) carry hint lines stating exactly what changes
+  when off; label typography matches form fields (no more uppercase chip look).
+- **Dock reopen**: the View menu now lists **Project Explorer** and
+  **Properties** (toggle, disabled outside the workspace); the collapsed-dock
+  restore rails got visible contrast + clay hover in both themes (the rail
+  existed but read as a hairline).
+- Tests: switch CSS pin (clay engaged + longhands + no accent-color) and
+  reopen/hint pins — desktop 46→48. The pin also caught the legacy shorthand.
+- **Verification**: **151/151/0 · typecheck 0 · build 0** (baseline 149→151).
+- PR #43 merged.
 
 ### 2026-12-15 — Input form simplification (shared fields + auto-regenerate)
 
