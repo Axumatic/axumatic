@@ -231,12 +231,12 @@ describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedule
       },
       bbsMethodLabel: 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B)',
       scheduleRows: [
-        { barMark: '01', shapeDescription: 'Straight bar', barDiameterMm: 16, steelGradeId: 'B500BWR', quantity: 4, cutLengthMm: 2300, totalLengthMm: 9200, totalMassKg: 14.52 },
-        { barMark: '02', shapeDescription: 'Straight bar with U-hooks', barDiameterMm: 12, steelGradeId: 'B500BWR', quantity: 3, cutLengthMm: 1700, totalLengthMm: 5100, totalMassKg: 4.54 },
+        { barMark: '01', shapeDescription: 'Straight bar', shapeCode: '00', shapeDimensionsText: 'A=2300', barDiameterMm: 16, steelGradeId: 'B500BWR', quantity: 4, cutLengthMm: 2300, totalLengthMm: 9200, totalMassKg: 14.52 },
+        { barMark: '02', shapeDescription: 'Straight bar with U-hooks', shapeCode: '21', shapeDimensionsText: 'A=150, B=1400, (C)=150', barDiameterMm: 12, steelGradeId: 'B500BWR', quantity: 3, cutLengthMm: 1700, totalLengthMm: 5100, totalMassKg: 4.54 },
       ],
       bbsRows: [
-        { barMark: '01', shapeDescription: 'Straight bar', barDiameterMm: 16, steelGradeId: 'B500BWR', quantity: 4, cutLengthMm: 2300, totalLengthMm: 9200, totalMassKg: 14.52, outerLegLengthsMm: [2300], bendAnglesDeg: [], innerMandrelDiameterMm: 64 },
-        { barMark: '02', shapeDescription: 'Straight bar with U-hooks', barDiameterMm: 12, steelGradeId: 'B500BWR', quantity: 3, cutLengthMm: 1700, totalLengthMm: 5100, totalMassKg: 4.54, outerLegLengthsMm: [1400, 150, 150], bendAnglesDeg: [90, 90], innerMandrelDiameterMm: 48 },
+        { barMark: '01', shapeDescription: 'Straight bar', shapeCode: '00', shapeDimensionsText: 'A=2300', barDiameterMm: 16, steelGradeId: 'B500BWR', quantity: 4, cutLengthMm: 2300, totalLengthMm: 9200, totalMassKg: 14.52, outerLegLengthsMm: [2300], bendAnglesDeg: [], innerMandrelDiameterMm: 64 },
+        { barMark: '02', shapeDescription: 'Straight bar with U-hooks', shapeCode: '21', shapeDimensionsText: 'A=150, B=1400, (C)=150', barDiameterMm: 12, steelGradeId: 'B500BWR', quantity: 3, cutLengthMm: 1700, totalLengthMm: 5100, totalMassKg: 4.54, outerLegLengthsMm: [150, 1400, 150], bendAnglesDeg: [90, 90], innerMandrelDiameterMm: 48 },
       ],
       roundingNotes: ['Cut lengths exact to 0.001 mm; presentation rounding step 5 mm per BBS preference.'],
     });
@@ -255,6 +255,10 @@ describe('@axumatic/exchange-pdf deliverable sheets (V1 drawing sheet + schedule
     assert.match(textLayer, /BARBENDINGSCHEDULE/);
     assert.match(textLayer, /LEGEND/);
     assert.match(textLayer, /2300\.0/);
+    // BS 8666 shape identity: code + A/B/C bending dimensions with the free dimension marked.
+    assert.match(textLayer, /BS8666shape/);
+    assert.match(textLayer, /BendingDims/);
+    assert.match(textLayer, /A=150,B=1400/);
     assert.match(textLayer, /TOTALLLENGTH|TOTALL/);
     // Standard foundation-sheet scale (ISO 5455 preferred series).
     assert.match(textLayer, /1:50/);

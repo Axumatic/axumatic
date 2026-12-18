@@ -90,6 +90,14 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
     assert.ok(grid.includes('minmax(300px,1fr)'), 'center viewport column stays between the docks');
   });
 
+  it('schedules BS 8666 shape codes with A/B/C bending dimensions and free-dimension marking', () => {
+    assert.ok(appTsx.includes('Bending dims (mm)'), 'schedule table exposes bending dims');
+    assert.ok(appTsx.includes("String(row['shapeDimensionsText']"), 'bending dims use the lettered payload text');
+    assert.ok(appTsx.includes('BS 8666 shape '), 'shape code attributed to BS 8666');
+    assert.ok(appTsx.includes('(${dimension.letter})'), 'free dimension printed in parentheses on the sketch');
+    assert.ok(appTsx.includes('labelFor'), 'sketch glyphs carry dimension letters');
+  });
+
   it('new product strings carry no internal process wording', () => {
     for (const label of ['Concrete cover', 'Footing size', 'Rectangular footing', 'Different X/Y reinforcement']) {
       assert.ok(!/\b(PR|P2|task|phase|TODO|FIXME)[\s#-]*\d/i.test(label), `clean label: ${label}`);

@@ -7,6 +7,7 @@
 import {
   describeBbsCutLengthMethod,
   fromCanonicalMm,
+  labelBbsShapeDimensions,
   summarizeMassKg,
   validateUnitAndDraftingPreferences,
   type UnitAndDraftingPreferences,
@@ -86,6 +87,45 @@ function setPixel(rgba: Buffer, w: number, x: number, y: number, r: number, g: n
   rgba[idx + 3] = 255;
 }
 
+/**
+ * Tiny 3×5 bitmap font for the sketch's BS 8666 dimension letters (rows are
+ * 3-bit masks, most significant bit = leftmost pixel).
+ */
+const TEXT_3X5: Readonly<Record<string, readonly number[]>> = {
+  A: [0b010, 0b101, 0b111, 0b101, 0b101],
+  B: [0b110, 0b101, 0b110, 0b101, 0b110],
+  C: [0b011, 0b100, 0b100, 0b100, 0b011],
+  D: [0b110, 0b101, 0b101, 0b101, 0b110],
+  E: [0b111, 0b100, 0b110, 0b100, 0b111],
+  '(': [0b001, 0b010, 0b010, 0b010, 0b001],
+  ')': [0b100, 0b010, 0b010, 0b010, 0b100],
+};
+
+function text3x5Width(text: string): number {
+  return text.length === 0 ? 0 : text.length * 4 - 1;
+}
+
+function drawText3x5(rgba: Buffer, w: number, h: number, x: number, y: number, text: string): void {
+  let cursorX = x;
+  for (const ch of text) {
+    const rows = TEXT_3X5[ch];
+    if (rows) {
+      for (let r = 0; r < rows.length; r += 1) {
+        for (let c = 0; c < 3; c += 1) {
+          if (((rows[r]! >> (2 - c)) & 1) === 1) {
+            const px = cursorX + c;
+            const py = y + r;
+            if (px >= 0 && px < w && py >= 0 && py < h) {
+              setPixel(rgba, w, px, py, 0xb8, 0x5f, 0x38);
+            }
+          }
+        }
+      }
+    }
+    cursorX += 4;
+  }
+}
+
 function drawThickLine(
   rgba: Buffer,
   w: number,
@@ -141,6 +181,23 @@ function shapeGlyphPng(
   } else {
     drawThickLine(rgba, W, H, x0, midY, x1, midY, t);
   }
+  // BS 8666 dimension letters beside each leg (free dimension in parentheses).
+  const { dimensions } = labelBbsShapeDimensions(outerLegLengthsMm, bendAnglesDeg);
+  const labelFor = (index: number): string => {
+    const dimension = dimensions[index];
+    if (!dimension) return '';
+    return dimension.isFreeDimension ? `(${dimension.letter})` : dimension.letter;
+  };
+  if (bendCount >= 2 && hookPx > 0) {
+    drawText3x5(rgba, W, H, x0 + 3, midY - 2, labelFor(0));
+    drawText3x5(rgba, W, H, 26, midY + hookPx / 2 - 7, labelFor(1));
+    drawText3x5(rgba, W, H, x1 - 3 - text3x5Width(labelFor(2)), midY - 2, labelFor(2));
+  } else if (bendCount === 1 && hookPx > 0) {
+    drawText3x5(rgba, W, H, 18, midY - hookPx / 2 + 3, labelFor(1));
+    drawText3x5(rgba, W, H, x1 - 3 - text3x5Width(labelFor(0)), midY - 2, labelFor(0));
+  } else {
+    drawText3x5(rgba, W, H, 26, midY - 9, labelFor(0));
+  }
   return encodePng(W, H, rgba);
 }
 
@@ -163,6 +220,11 @@ function shapeGlyphFor(row: {
     }
   }
   return { legs, bends };
+}
+
+/** Shape name with its BS 8666 code, e.g. `BS 8666 shape 21 — U-bar with …`. */
+function shapeNameWithCode(row: { readonly shapeCode?: string; readonly shapeDescription: string }): string {
+  return row.shapeCode ? `BS 8666 shape ${row.shapeCode} — ${row.shapeDescription}` : row.shapeDescription;
 }
 
 type CellStyle = Partial<ExcelJS.Style>;
@@ -224,6 +286,11 @@ export interface BbsWorkbookRow {
   readonly outerLegLengthsMm?: readonly number[];
   /** Interior bend angles (`deg`) — drives the schedule shape sketch. */
   readonly bendAnglesDeg?: readonly number[];
+  /**
+   * BS 8666 bending dimensions with letters and the free dimension in
+   * parentheses (e.g. `A=450, B=1200, (C)=450`) when the payload carries them.
+   */
+  readonly shapeDimensionsText?: string;
   readonly diameterMm: number;
   readonly spacingMm?: number;
   readonly countPerMember: number;
@@ -312,7 +379,7 @@ export async function generateBbsWorkbookBuffer(
     const dataRow = sheet.addRow([
       row.barMark,
       '',
-      row.shapeDescription,
+      shapeNameWithCode(row),
       row.diameterMm,
       row.countPerMember,
       row.memberCount,
@@ -321,7 +388,7 @@ export async function generateBbsWorkbookBuffer(
       Number(totalLengthM.toFixed(3)),
       Number(row.unitMassKgPerM.toFixed(3)),
       Number(totalMassKg.toFixed(2)),
-      row.shapeDescription,
+      row.shapeDimensionsText ?? row.shapeDescription,
     ]);
     dataRow.height = 22;
     const alignments: readonly ('left' | 'center' | 'right')[] = [
@@ -374,6 +441,11 @@ export interface DeliverableScheduleRow {
   readonly outerLegLengthsMm?: readonly number[];
   /** Interior bend angles (`deg`) — drives the schedule shape sketch. */
   readonly bendAnglesDeg?: readonly number[];
+  /**
+   * BS 8666 bending dimensions with letters and the free dimension in
+   * parentheses (e.g. `A=450, B=1200, (C)=450`) when the payload carries them.
+   */
+  readonly shapeDimensionsText?: string;
   readonly barDiameterMm: number;
   readonly steelGradeId: string;
   readonly quantity: number;
@@ -494,7 +566,7 @@ export async function generateDeliverablesWorkbookBuffer(
     const dataRow = scheduleSheet.addRow([
       row.barMark,
       '',
-      row.shapeDescription,
+      shapeNameWithCode(row),
       row.barDiameterMm,
       row.steelGradeId,
       row.quantity,
@@ -571,7 +643,7 @@ export async function generateDeliverablesWorkbookBuffer(
     'Dia (mm)',
     'Steel Grade',
     'Quantity',
-    'Outer Legs (mm)',
+    'Bending Dims (mm)',
     'Bends (deg)',
     'Inner Mandrel Dia (mm)',
     'Outer Leg Sum (mm)',
@@ -590,11 +662,11 @@ export async function generateDeliverablesWorkbookBuffer(
     const dataRow = bbsSheet.addRow([
       row.barMark,
       '',
-      row.shapeDescription,
+      shapeNameWithCode(row),
       row.barDiameterMm,
       row.steelGradeId,
       row.quantity,
-      row.outerLegLengthsMm.join(' + '),
+      row.shapeDimensionsText ?? row.outerLegLengthsMm.join(' + '),
       row.bendAnglesDeg.join(', ') || '—',
       row.innerMandrelDiameterMm,
       breakdown ? breakdown.outerLegSumMm : row.outerLegLengthsMm.reduce((a, b) => a + b, 0),

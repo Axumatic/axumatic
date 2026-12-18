@@ -56,6 +56,7 @@ import {
   ETHIOPIAN_STEEL_GRADES,
   describeBbsCutLengthMethod,
   getRebarCatalogEntry,
+  labelBbsShapeDimensions,
   isEthiopianRebarDiameterMm,
   resolveEc2Table8_1NMandrel,
   type BbsCutLengthMethod,
@@ -2907,11 +2908,20 @@ function buildScheduleRows(
   return [...byMark.values()].map(({ plan, quantity, usedIn }) => {
     const catalogEntry = getRebarCatalogEntry(plan.barDiameterMm);
     const totalLengthMm = plan.cut.exactCutLengthMm * quantity;
+    // BS 8666 bending dimensions: letters along the scheduled legs, free
+    // dimension (tolerance absorber) in parentheses per Table 5 formulas.
+    const shapeDimensions = labelBbsShapeDimensions(plan.outerLegLengthsMm, plan.bendAnglesDeg);
     return {
       barMark: plan.barMark,
       shapeCode: shapeCodeFor(plan),
       shapeKey: plan.shapeKey,
       shapeDescription: plan.shapeDescription,
+      shapeDimensions: shapeDimensions.dimensions.map((dimension) => ({
+        letter: dimension.letter,
+        valueMm: round6(dimension.valueMm),
+        isFreeDimension: dimension.isFreeDimension,
+      })),
+      shapeDimensionsText: shapeDimensions.text,
       barDiameterMm: plan.barDiameterMm,
       steelGradeId: input.steelGradeId,
       quantity,

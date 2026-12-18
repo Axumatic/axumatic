@@ -523,6 +523,8 @@ describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deli
       const scheduleRows = (schedule['rows'] as Record<string, any>[]).map((r) => ({
         barMark: r['barMark'] as string,
         shapeDescription: r['shapeDescription'] as string,
+        shapeCode: r['shapeCode'] as string | undefined,
+        shapeDimensionsText: r['shapeDimensionsText'] as string | undefined,
         barDiameterMm: r['barDiameterMm'] as number,
         steelGradeId: r['steelGradeId'] as string,
         quantity: r['quantity'] as number,
@@ -533,6 +535,8 @@ describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deli
       const bbsRows: ExcelDeliverableBbsRow[] = (bbs['rows'] as Record<string, any>[]).map((r) => ({
         barMark: r['barMark'] as string,
         shapeDescription: r['shapeDescription'] as string,
+        shapeCode: r['shapeCode'] as string | undefined,
+        shapeDimensionsText: r['shapeDimensionsText'] as string | undefined,
         barDiameterMm: r['barDiameterMm'] as number,
         steelGradeId: r['steelGradeId'] as string,
         quantity: r['quantity'] as number,
@@ -544,6 +548,25 @@ describe('@axumatic/module-isolated-footing (Step 5: persistent bar marks + deli
         innerMandrelDiameterMm: r['innerMandrelDiameterMm'] as number,
         cutLengthBreakdownMm: r['cutLengthBreakdownMm'] as ExcelDeliverableBbsRow['cutLengthBreakdownMm'],
       }));
+
+      // BS 8666 bending-dimension letters: letters follow the scheduled legs and
+      // the free dimension (Table 5 tolerance absorber) is parenthesized.
+      for (const r of bbs['rows'] as Record<string, any>[]) {
+        const dims = r['shapeDimensions'] as { letter: string; valueMm: number; isFreeDimension: boolean }[];
+        const legs = r['outerLegLengthsMm'] as number[];
+        const bends = r['bendAnglesDeg'] as number[];
+        assert.equal(dims.length, legs.length);
+        assert.equal(
+          dims.filter((d) => d.isFreeDimension).length,
+          bends.length > 0 && legs.length >= 2 ? 1 : 0,
+        );
+        assert.equal(
+          r['shapeDimensionsText'],
+          dims
+            .map((d) => `${d.isFreeDimension ? `(${d.letter})` : d.letter}=${d.valueMm}`)
+            .join(', '),
+        );
+      }
 
       // Payload marks equal ledger marks (reconcile before publish invariant).
       const ledgerMarks = harness.repo

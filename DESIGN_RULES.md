@@ -93,3 +93,18 @@ clay. Selective by design — a legend column is not part of the vocabulary.
   CES 149:2015 Table 8.1N; grades per CES 101 / ISO 6935-2). No overlapping
   text or geometry; ASCII-safe text with `%%` codes in DXF.
 - Ethiopian catalog data stays separate from generic defaults.
+
+## BBS shape identity (BS 8666:2020)
+
+- Every scheduled bar shows its **BS 8666 shape code** (`00` straight, `11`
+  one 90° bend, `21` two 90° bends / U) attributed as `BS 8666 shape NN` in
+  the app, PDF and Excel schedules.
+- Bending dimensions are lettered along the bar's scheduled legs in order
+  (`A`, `B`, `C`, …) and the **free dimension** — the one absorbing
+  fabrication tolerances (BS 8666 Table 5 formulas / 8.1.3) — is printed in
+  parentheses: shape 11 → `(B)`, shape 21 → `(C)`, straight (00) → single `A`
+  with no parentheses. Text form: `A=450, B=1200, (C)=450`.
+- The schedule shape sketches (app SVG, PDFKit vectors, Excel PNG) carry the
+  same letters next to their legs; the free dimension keeps its parentheses on
+  the sketch too. Letters follow leg order on every surface — never reorder
+  legs to match a letter.

@@ -1070,6 +1070,50 @@ export function computeBbsCalculationPreferencesFingerprint(
 }
 
 /** Human-readable standards-accurate disclosure string for BBS headers (`ISO 3766:2003` Clause 7.2(e)/7.3(e), `ADR-0005`). */
+/**
+ * One scheduled bending dimension with its BS 8666 letter (Table 5 / 8.1.3):
+ * letters run along the bar's outer legs in order (A, B, C, …) and the free
+ * dimension — the one absorbing fabrication tolerances — is printed in
+ * parentheses. BS 8666 Table 5 marks the LAST dimension as free for the bent
+ * shapes (11: A + (B) − 0.5r − d; 21: A + B + (C) − r − 2d); straight bars
+ * (00) carry a single dimension A with no free dimension.
+ */
+export type BbsShapeDimension = {
+  readonly letter: string;
+  readonly valueMm: number;
+  readonly isFreeDimension: boolean;
+};
+
+export type BbsShapeDimensionLabel = {
+  readonly dimensions: readonly BbsShapeDimension[];
+  /** Rendered form, e.g. `A=450, B=1200, (C)=450`. */
+  readonly text: string;
+};
+
+const BBS_DIMENSION_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * Label a bar's outer legs with BS 8666 bending-dimension letters.
+ * The dimension letters follow the scheduled leg order; the free dimension is
+ * the last leg whenever the bar carries at least one bend.
+ */
+export function labelBbsShapeDimensions(
+  outerLegLengthsMm: readonly number[],
+  bendAnglesDeg: readonly number[],
+): BbsShapeDimensionLabel {
+  const hasBend = bendAnglesDeg.length > 0;
+  const last = outerLegLengthsMm.length - 1;
+  const dimensions: BbsShapeDimension[] = outerLegLengthsMm.map((valueMm, index) => ({
+    letter: BBS_DIMENSION_LETTERS[index] ?? `D${index + 1}`,
+    valueMm,
+    isFreeDimension: hasBend && outerLegLengthsMm.length >= 2 && index === last,
+  }));
+  const text = dimensions
+    .map((dimension) => `${dimension.isFreeDimension ? `(${dimension.letter})` : dimension.letter}=${dimension.valueMm}`)
+    .join(', ');
+  return { dimensions, text };
+}
+
 export function describeBbsCutLengthMethod(method: BbsCutLengthMethod): string {
   if (method === 'mandrel-centerline-arc') {
     return 'Exact Neutral-Axis Centerline Arc Geometry (ISO 3766:2003 Clause 7.2(e) Method B — Centreline)';
