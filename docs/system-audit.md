@@ -116,6 +116,7 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
+| P2k | **Steel shapes & cut lengths (BS 8666 scheduling)** — researched 2026-12-16, plan presented, awaiting approval: A/B/C dimension letters + free-dimension convention + sketch letters in schedules (app/PDF/Excel); codified **BS 8666 formula method** (r-aware, Method A outside-dims) alongside exact centreline (ISO 3766 Method B) and the labelled site 2Ø convention; bend-validity advisories (P end projection ≥5d/90mm per BS 8666 7.4, ≥4d straight between bends + Table 4 X minima, unused `minimumStraightHookTailMultiplier` wired); mandrel advisory = max(EC2 Table 8.1N 4Ø/7Ø, BS 8666 former 2r = 4d/7d/8d/14d by Ø); BS rounding (dims 5mm, total up 25mm) + Table 7 tolerance notes; ISO 3766 §7.2/7.3 schedule columns | ⏳ planned | — |
 | P2j | Dock collapse correctness + toggle grouping (review): the workbench keeps **stable grid children** (both splitters always render at 0px when collapsed) so collapsing a dock no longer shifts the canvas into a 0px column or hides the other restore rail — Project Explorer and Properties now close/reopen identically (× , restore rail, View menu); mode toggles moved to the **top of the group they control** (a bottom-placed toggle reads as belonging to the next field) | ✅ shipped | PR #44 |
 | P2i | Form/panel UX professionalism (review image-21): checkboxes render as **compact switches** (engaged = clay `#DF895E`, both themes — replaces the legacy square-check and the native accent checkbox, incl. the `background` shorthand trap removal), mode toggles carry **hint lines** stating what changes when off, and collapsed docks are **reopenable from the View menu** (Project Explorer / Properties) with clearly visible restore rails | ✅ shipped | PR #43 |
 | P2h | Input form simplification (New Isolated Footing dialog + properties inspector): one shared **Concrete cover** applied to bottom/top/side; shared bottom X/Y diameter + spacing (and shape/end leg) behind a **Different X/Y reinforcement** toggle (default OFF); square-by-default **Footing size** behind a **Rectangular footing** toggle; **Apply changes auto-regenerates** the design; mode switching never deletes entered values (helpers + pins) | ✅ shipped | PR #42 |
@@ -125,6 +126,40 @@ Keep it that way.
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-16 — Research: steel bar shapes & cut lengths (planning only)
+
+- User asked for deep research on L/U bar shapes, steel lengths and similar,
+  then a plan before any implementation. Findings preserved:
+  - **BS 8666:2020** = scheduling standard for Ethiopia (BS-era practice, no
+    conflicting local shape standard; CES 149 = ES EN 1992-1-1 covers mandrels).
+    Shape map confirmed: 00 straight, 11 = one 90° bend `L = A + (B) − 0.5r − d`,
+    21 = two 90° bends (U) `L = A + B + (C) − r − 2d`; dimensions measured
+    OUTSIDE-to-OUTSIDE (Cl. 7.1); one dimension in parentheses = free dimension
+    absorbing tolerances (8.1.3); 99 + dimensioned sketch for anything else.
+  - **The site "2Ø per 90°" rule IS BS 8666 at the minimum radius** (r = 2d for
+    d ≤ 16: 0.5r + d = 2d; U: r + 2d = 4d = 2d/bend) — but under-deducts when
+    the actual former is larger (d = 20: r = 3.5d → 2.75d/bend). Codified method
+    must be r-aware.
+  - **ISO 3766:2003 Cl. 7.2(e)**: schedules must state Method A (outside dims)
+    or Method B (centreline) — current labels verified correct (centreline-arc =
+    Method B; 2Ø = empirical non-codified). Schedule columns per §7.2/7.3:
+    member, mark, steel type, Ø, cut length + method, quantities, total length,
+    shape code, end hooks, bending dims (sketch), revision index.
+  - **Bend-validity minima**: end legs/hooks ≥ 5d straight beyond the bend curve
+    & ≥ 90 mm practical (BS 8666 7.4 = the 5Ø tail rule, currently uncoded);
+    ≥ 4d straight between adjacent bends, X ≥ 10d/75mm (≤16) or 13d (>16);
+    tolerances Table 7 (cut ±25; bend ±5 / +5–10 / +5–25 by size); rounding:
+    dims to nearest 5 mm, cut length rounded UP to 25 mm multiple (7.2).
+  - **Mandrels**: EC2 Table 8.1N (4Ø ≤16, 7Ø >16) matches BS 8666 formers for
+    d ≤ 25 (2r = 4d/7d) but BS 8666 is stricter at Ø32 (8d) and Ø40 (14d).
+  - Site practice (Ethiopian contractors, IS/BBS templates): 1d/2d/3d/4d per
+    45/90/135/180° bend (= 2d·(α/90) at standard angles), mass d²/162 kg/m
+    (identical to our 7850 kg/m³ catalog), QA/QC double-check convention.
+- Plan (5 one-at-a-time steps: S1 shape/dimension letters → S2 codified methods
+  → S3 validity advisories → S4 rounding/tolerances → S5 ISO schedule layout)
+  presented in chat; implementation starts on user approval.
+- No code changed in this step.
 
 ### 2026-12-16 — Dock grid fix + toggle placement
 
