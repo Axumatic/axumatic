@@ -98,6 +98,30 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
     assert.ok(appTsx.includes('labelFor'), 'sketch glyphs carry dimension letters');
   });
 
+  it('Properties manages bar shapes end to end with the form vocabulary', () => {
+    for (const label of [
+      'Bottom bars X — bar shape',
+      'Bottom bars X — end leg height',
+      'Bottom bars Y — bar shape',
+      'Bottom bars Y — end leg height',
+      'Top bars X — bar shape',
+      'Top bars X — end leg height',
+      'Top bars Y — bar shape',
+      'Top bars Y — end leg height',
+      'Starter bars — bar shape / anchorage',
+      'Starter bars — bottom hook leg length',
+    ]) {
+      assert.ok(appTsx.includes(label), `label present: ${label}`);
+    }
+    for (const option of ['U-bar (90° legs, both ends)', 'L-bar (90° leg, staggered)', 'Bent 90° at bottom']) {
+      assert.ok(appTsx.includes(option), `shape option present: ${option}`);
+    }
+    assert.ok(
+      appTsx.includes('When off, both directions share one diameter, spacing and bar shape.'),
+      'X/Y hint covers shape (form parity)',
+    );
+  });
+
   it('new product strings carry no internal process wording', () => {
     for (const label of ['Concrete cover', 'Footing size', 'Rectangular footing', 'Different X/Y reinforcement']) {
       assert.ok(!/\b(PR|P2|task|phase|TODO|FIXME)[\s#-]*\d/i.test(label), `clean label: ${label}`);

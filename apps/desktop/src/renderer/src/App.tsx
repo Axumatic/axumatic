@@ -41,10 +41,12 @@ import {
   readPropertiesDraft,
   setSharedDraftValues,
   BAR_DIAMETER_OPTIONS,
+  BAR_SHAPE_OPTIONS,
   CONCRETE_GRADE_OPTIONS,
   COVER_FIELD_PATHS,
   MANDREL_OPTIONS,
   PLAN_SIZE_FIELD_PATHS,
+  STARTER_SHAPE_OPTIONS,
   STEEL_GRADE_OPTIONS,
   type PropertiesDraft,
 } from './properties-edit';
@@ -4180,6 +4182,9 @@ function ModelingPropertiesPanel({
   const anyStale = element.slots.some((slot) => slot.freshnessState === 'stale');
   const generated = element.slots.some((slot) => slot.currentRevisionId);
   const bottomLevel = derivedBottomLevelMm(draft, memberUnit);
+  const reinforcement = input['reinforcement'] as Record<string, unknown> | undefined;
+  const hasTopMat = Boolean(reinforcement && typeof reinforcement === 'object' && reinforcement['topMat']);
+  const hasStarters = Boolean(input['starterBars']);
 
   const apply = () => {
     const built = applyPropertiesDraft(input, draft, memberUnit);
@@ -4378,7 +4383,7 @@ function ModelingPropertiesPanel({
             onChange={(e) => setDifferentXY(e.target.checked)}
           />
           <span>Different X/Y reinforcement</span>
-          <small>When off, both directions share one diameter and spacing.</small>
+          <small>When off, both directions share one diameter, spacing and bar shape.</small>
         </label>
         {differentXY ? (
           <>
@@ -4407,6 +4412,32 @@ function ModelingPropertiesPanel({
               />
             </InspectorEditRow>
             <InspectorEditRow
+              label="Bottom bars X — bar shape"
+              error={fieldErrors['reinforcement.bottomMat.alongLength.barShape'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight'}
+                onChange={(e) => set('reinforcement.bottomMat.alongLength.barShape', e.target.value)}
+              >
+                {BAR_SHAPE_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            {(draft['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
+              <InspectorEditRow
+                label="Bottom bars X — end leg height"
+                unit="mm"
+                error={fieldErrors['reinforcement.bottomMat.alongLength.hookHeightMm'] ?? null}
+              >
+                <input
+                  type="number"
+                  value={draft['reinforcement.bottomMat.alongLength.hookHeightMm'] ?? ''}
+                  onChange={(e) => set('reinforcement.bottomMat.alongLength.hookHeightMm', e.target.value)}
+                />
+              </InspectorEditRow>
+            ) : null}
+            <InspectorEditRow
               label="Bottom bars Y — Ø"
               error={fieldErrors['reinforcement.bottomMat.alongWidth.barDiameterMm'] ?? null}
             >
@@ -4430,6 +4461,32 @@ function ModelingPropertiesPanel({
                 onChange={(e) => set('reinforcement.bottomMat.alongWidth.spacingMm', e.target.value)}
               />
             </InspectorEditRow>
+            <InspectorEditRow
+              label="Bottom bars Y — bar shape"
+              error={fieldErrors['reinforcement.bottomMat.alongWidth.barShape'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.bottomMat.alongWidth.barShape'] ?? 'straight'}
+                onChange={(e) => set('reinforcement.bottomMat.alongWidth.barShape', e.target.value)}
+              >
+                {BAR_SHAPE_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            {(draft['reinforcement.bottomMat.alongWidth.barShape'] ?? 'straight') !== 'straight' ? (
+              <InspectorEditRow
+                label="Bottom bars Y — end leg height"
+                unit="mm"
+                error={fieldErrors['reinforcement.bottomMat.alongWidth.hookHeightMm'] ?? null}
+              >
+                <input
+                  type="number"
+                  value={draft['reinforcement.bottomMat.alongWidth.hookHeightMm'] ?? ''}
+                  onChange={(e) => set('reinforcement.bottomMat.alongWidth.hookHeightMm', e.target.value)}
+                />
+              </InspectorEditRow>
+            ) : null}
           </>
         ) : (
           <>
@@ -4457,8 +4514,90 @@ function ModelingPropertiesPanel({
                 onChange={(e) => setSharedDraft(bottomBarFieldPaths('spacingMm'), e.target.value)}
               />
             </InspectorEditRow>
+            <InspectorEditRow
+              label="Bar shape"
+              error={fieldErrors['reinforcement.bottomMat.alongLength.barShape'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight'}
+                onChange={(e) => setSharedDraft(bottomBarFieldPaths('barShape'), e.target.value)}
+              >
+                {BAR_SHAPE_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            {(draft['reinforcement.bottomMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
+              <InspectorEditRow
+                label="End leg height"
+                unit="mm"
+                error={fieldErrors['reinforcement.bottomMat.alongLength.hookHeightMm'] ?? null}
+              >
+                <input
+                  type="number"
+                  value={draft['reinforcement.bottomMat.alongLength.hookHeightMm'] ?? ''}
+                  onChange={(e) => setSharedDraft(bottomBarFieldPaths('hookHeightMm'), e.target.value)}
+                />
+              </InspectorEditRow>
+            ) : null}
           </>
         )}
+        {hasTopMat ? (
+          <>
+            <InspectorEditRow
+              label="Top bars X — bar shape"
+              error={fieldErrors['reinforcement.topMat.alongLength.barShape'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.topMat.alongLength.barShape'] ?? 'straight'}
+                onChange={(e) => set('reinforcement.topMat.alongLength.barShape', e.target.value)}
+              >
+                {BAR_SHAPE_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            {(draft['reinforcement.topMat.alongLength.barShape'] ?? 'straight') !== 'straight' ? (
+              <InspectorEditRow
+                label="Top bars X — end leg height"
+                unit="mm"
+                error={fieldErrors['reinforcement.topMat.alongLength.hookHeightMm'] ?? null}
+              >
+                <input
+                  type="number"
+                  value={draft['reinforcement.topMat.alongLength.hookHeightMm'] ?? ''}
+                  onChange={(e) => set('reinforcement.topMat.alongLength.hookHeightMm', e.target.value)}
+                />
+              </InspectorEditRow>
+            ) : null}
+            <InspectorEditRow
+              label="Top bars Y — bar shape"
+              error={fieldErrors['reinforcement.topMat.alongWidth.barShape'] ?? null}
+            >
+              <select
+                value={draft['reinforcement.topMat.alongWidth.barShape'] ?? 'straight'}
+                onChange={(e) => set('reinforcement.topMat.alongWidth.barShape', e.target.value)}
+              >
+                {BAR_SHAPE_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            {(draft['reinforcement.topMat.alongWidth.barShape'] ?? 'straight') !== 'straight' ? (
+              <InspectorEditRow
+                label="Top bars Y — end leg height"
+                unit="mm"
+                error={fieldErrors['reinforcement.topMat.alongWidth.hookHeightMm'] ?? null}
+              >
+                <input
+                  type="number"
+                  value={draft['reinforcement.topMat.alongWidth.hookHeightMm'] ?? ''}
+                  onChange={(e) => set('reinforcement.topMat.alongWidth.hookHeightMm', e.target.value)}
+                />
+              </InspectorEditRow>
+            ) : null}
+          </>
+        ) : null}
         <InspectorEditRow label="Concrete cover" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
           <input
             type="number"
@@ -4479,6 +4618,36 @@ function ModelingPropertiesPanel({
             ))}
           </select>
         </InspectorEditRow>
+        {hasStarters ? (
+          <>
+            <InspectorEditRow
+              label="Starter bars — bar shape / anchorage"
+              error={fieldErrors['starterBars.shape'] ?? null}
+            >
+              <select
+                value={draft['starterBars.shape'] ?? 'straight'}
+                onChange={(e) => set('starterBars.shape', e.target.value)}
+              >
+                {STARTER_SHAPE_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </InspectorEditRow>
+            {(draft['starterBars.shape'] ?? 'straight') !== 'straight' ? (
+              <InspectorEditRow
+                label="Starter bars — bottom hook leg length"
+                unit="mm"
+                error={fieldErrors['starterBars.bottomHookLengthMm'] ?? null}
+              >
+                <input
+                  type="number"
+                  value={draft['starterBars.bottomHookLengthMm'] ?? ''}
+                  onChange={(e) => set('starterBars.bottomHookLengthMm', e.target.value)}
+                />
+              </InspectorEditRow>
+            ) : null}
+          </>
+        ) : null}
       </InspectorSection>
 
       <InspectorSection title="Provenance">

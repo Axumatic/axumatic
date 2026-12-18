@@ -108,3 +108,10 @@ clay. Selective by design — a legend column is not part of the vocabulary.
   same letters next to their legs; the free dimension keeps its parentheses on
   the sketch too. Letters follow leg order on every surface — never reorder
   legs to match a letter.
+- **Shape editing parity (form ↔ Properties)**: both surfaces manage bar shapes
+  with identical vocabulary ("Straight", "U-bar (90° legs, both ends)",
+  "L-bar (90° leg, staggered)", "Bent 90° at bottom") and identical semantics:
+  the end-leg height applies only while the shape is not straight — switching
+  to straight removes the leg key from the stored input; optional sections
+  (top mat, starter bars) are never fabricated by the inspector; legacy records
+  without a shape key resolve exactly like the engine (positive leg → U-bar).

@@ -300,6 +300,41 @@ describe('@axumatic/desktop properties inspector input editing (inline updates)'
     }
   });
 
+  it('round-trips shape edits end to end: u-bar with leg applies, u-bar without leg is rejected at the field', async () => {
+    const { dir, session } = await createSession();
+    try {
+      const modeling = session.modeling;
+      const element = modeling.createFooting(structuredClone(VALID_FOOTING_INPUT));
+
+      const shaped = structuredClone(VALID_FOOTING_INPUT) as Record<string, any>;
+      shaped['reinforcement']['bottomMat']['alongLength']['barShape'] = 'u-bar';
+      shaped['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 150;
+      const updated = modeling.updateElementInput(element.objectId, shaped);
+      assert.equal(updated.authoritativeRevision, 2);
+      const stored = updated.authoritativeInput as Record<string, any>;
+      assert.equal(stored['reinforcement']['bottomMat']['alongLength']['barShape'], 'u-bar');
+      assert.equal(stored['reinforcement']['bottomMat']['alongLength']['hookHeightMm'], 150);
+
+      const missing = structuredClone(shaped) as Record<string, any>;
+      delete missing['reinforcement']['bottomMat']['alongLength']['hookHeightMm'];
+      try {
+        modeling.updateElementInput(element.objectId, missing);
+        assert.fail('expected ModelingValidationError');
+      } catch (error) {
+        assert.ok(error instanceof ModelingValidationError, `unexpected error: ${String(error)}`);
+        assert.ok(
+          error.issues.some(
+            (issue) => issue.fieldPath === 'reinforcement.bottomMat.alongLength.hookHeightMm',
+          ),
+          'leg-height issue maps onto the inspector field path',
+        );
+      }
+    } finally {
+      session.closeActiveProject();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rejects an invalid edit with field-specific issues and stores nothing', async () => {
     const { dir, session } = await createSession();
     try {

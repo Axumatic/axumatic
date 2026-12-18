@@ -18,6 +18,25 @@ type FieldKind = 'number-length' | 'number-plain' | 'select';
 type EditableField = {
   readonly path: string;
   readonly kind: FieldKind;
+  /**
+   * End-leg companion of a shape field: applies only while the paired shape is
+   * not 'straight'; the key is removed when it is (form semantics — straight
+   * bars carry no leg height).
+   */
+  readonly legFor?: string;
+  /**
+   * Section guard: the field is read/written only when this path exists in the
+   * stored input, so optional sections (top mat, starter bars) are never
+   * fabricated (ENG-002).
+   */
+  readonly presentOnlyWith?: string;
+  /**
+   * Select fallback when the stored input predates the key: derive 'u-bar' when
+   * this leg path is positive, else 'straight' (engine resolveBarShape parity).
+   */
+  readonly shapeFallbackFrom?: string;
+  /** Select fallback when the stored input predates the key. */
+  readonly defaultWhenMissing?: string;
 };
 
 /** Editable inspector fields — paths match the form field paths exactly. */
@@ -33,12 +52,68 @@ export const EDITABLE_PROPERTIES_FIELDS: readonly EditableField[] = Object.freez
   { path: 'orientationDeg', kind: 'number-plain' },
   { path: 'reinforcement.bottomMat.alongLength.barDiameterMm', kind: 'select' },
   { path: 'reinforcement.bottomMat.alongLength.spacingMm', kind: 'number-plain' },
+  {
+    path: 'reinforcement.bottomMat.alongLength.barShape',
+    kind: 'select',
+    shapeFallbackFrom: 'reinforcement.bottomMat.alongLength.hookHeightMm',
+  },
+  {
+    path: 'reinforcement.bottomMat.alongLength.hookHeightMm',
+    kind: 'number-plain',
+    legFor: 'reinforcement.bottomMat.alongLength.barShape',
+  },
   { path: 'reinforcement.bottomMat.alongWidth.barDiameterMm', kind: 'select' },
   { path: 'reinforcement.bottomMat.alongWidth.spacingMm', kind: 'number-plain' },
+  {
+    path: 'reinforcement.bottomMat.alongWidth.barShape',
+    kind: 'select',
+    shapeFallbackFrom: 'reinforcement.bottomMat.alongWidth.hookHeightMm',
+  },
+  {
+    path: 'reinforcement.bottomMat.alongWidth.hookHeightMm',
+    kind: 'number-plain',
+    legFor: 'reinforcement.bottomMat.alongWidth.barShape',
+  },
   { path: 'reinforcement.coverBottomMm', kind: 'number-plain' },
   { path: 'reinforcement.coverTopMm', kind: 'number-plain' },
   { path: 'reinforcement.coverSideMm', kind: 'number-plain' },
   { path: 'innerMandrelDiameterMm', kind: 'select' },
+  {
+    path: 'reinforcement.topMat.alongLength.barShape',
+    kind: 'select',
+    presentOnlyWith: 'reinforcement.topMat',
+    shapeFallbackFrom: 'reinforcement.topMat.alongLength.hookHeightMm',
+  },
+  {
+    path: 'reinforcement.topMat.alongLength.hookHeightMm',
+    kind: 'number-plain',
+    legFor: 'reinforcement.topMat.alongLength.barShape',
+    presentOnlyWith: 'reinforcement.topMat',
+  },
+  {
+    path: 'reinforcement.topMat.alongWidth.barShape',
+    kind: 'select',
+    presentOnlyWith: 'reinforcement.topMat',
+    shapeFallbackFrom: 'reinforcement.topMat.alongWidth.hookHeightMm',
+  },
+  {
+    path: 'reinforcement.topMat.alongWidth.hookHeightMm',
+    kind: 'number-plain',
+    legFor: 'reinforcement.topMat.alongWidth.barShape',
+    presentOnlyWith: 'reinforcement.topMat',
+  },
+  {
+    path: 'starterBars.shape',
+    kind: 'select',
+    presentOnlyWith: 'starterBars',
+    defaultWhenMissing: 'straight',
+  },
+  {
+    path: 'starterBars.bottomHookLengthMm',
+    kind: 'number-plain',
+    legFor: 'starterBars.shape',
+    presentOnlyWith: 'starterBars',
+  },
 ]);
 
 export const CONCRETE_GRADE_OPTIONS: readonly string[] = Object.freeze([
@@ -53,6 +128,19 @@ export const BAR_DIAMETER_OPTIONS: readonly string[] = Object.freeze([
 export const MANDREL_OPTIONS: readonly string[] = Object.freeze([
   '48', '56', '64', '80', '112', '140', '175',
 ]);
+
+/** Mat bar-shape options — values and labels match the footing form exactly. */
+export const BAR_SHAPE_OPTIONS: readonly (readonly [string, string])[] = Object.freeze([
+  ['straight', 'Straight'],
+  ['u-bar', 'U-bar (90° legs, both ends)'],
+  ['l-bar', 'L-bar (90° leg, staggered)'],
+] as const);
+
+/** Starter-bar shape options — values and labels match the footing form exactly. */
+export const STARTER_SHAPE_OPTIONS: readonly (readonly [string, string])[] = Object.freeze([
+  ['straight', 'Straight'],
+  ['bent-90-bottom', 'Bent 90° at bottom'],
+] as const);
 
 function readPath(target: Record<string, unknown>, path: string): unknown {
   let node: unknown = target;
@@ -74,6 +162,17 @@ function setPath(target: Record<string, unknown>, path: string, value: unknown):
   node[keys[keys.length - 1]!] = value;
 }
 
+function deletePath(target: Record<string, unknown>, path: string): void {
+  const keys = path.split('.');
+  let node: Record<string, unknown> = target;
+  for (const key of keys.slice(0, -1)) {
+    const next = node[key];
+    if (!next || typeof next !== 'object') return;
+    node = next as Record<string, unknown>;
+  }
+  delete node[keys[keys.length - 1]];
+}
+
 function lengthToDisplay(mm: number, unit: MemberUnit): string {
   const converted = unit === 'm' ? mm / 1000 : unit === 'cm' ? mm / 10 : mm;
   return String(converted.toFixed(unit === 'm' ? 3 : unit === 'cm' ? 1 : 0));
@@ -90,10 +189,20 @@ export function readPropertiesDraft(
 ): PropertiesDraft {
   const draft: PropertiesDraft = {};
   for (const field of EDITABLE_PROPERTIES_FIELDS) {
+    if (field.presentOnlyWith && readPath(input, field.presentOnlyWith) === undefined) continue;
     const raw = readPath(input, field.path);
     if (field.kind === 'select') {
-      draft[field.path] =
-        typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : '';
+      if (typeof raw === 'string') {
+        draft[field.path] = raw;
+      } else if (typeof raw === 'number') {
+        draft[field.path] = String(raw);
+      } else if (field.shapeFallbackFrom) {
+        // Stored input predates the shape key: mirror the engine resolver.
+        const leg = readPath(input, field.shapeFallbackFrom);
+        draft[field.path] = typeof leg === 'number' && leg > 0 ? 'u-bar' : 'straight';
+      } else {
+        draft[field.path] = field.defaultWhenMissing ?? '';
+      }
     } else {
       const mm = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
       draft[field.path] = field.kind === 'number-length' ? lengthToDisplay(mm, memberUnit) : String(mm);
@@ -117,6 +226,14 @@ export function applyPropertiesDraft(
 ): ApplyPropertiesResult {
   const clone = structuredClone(original) as Record<string, unknown>;
   for (const field of EDITABLE_PROPERTIES_FIELDS) {
+    if (field.presentOnlyWith && readPath(original, field.presentOnlyWith) === undefined) continue;
+    if (field.legFor) {
+      // Straight bars carry no end-leg height: drop the key exactly as the form does.
+      if (readPath(clone, field.legFor) === 'straight') {
+        deletePath(clone, field.path);
+        continue;
+      }
+    }
     const text = (draft[field.path] ?? '').trim();
     if (field.kind === 'select') {
       // Preserve the stored type: numeric-backed selects (Ø, mandrel) stay numbers.
@@ -191,9 +308,9 @@ export function setSharedDraftValues(
   return next;
 }
 
-/** True when the two bottom-mat directions hold different diameter or spacing values. */
+/** True when the two bottom-mat directions hold different diameter, spacing, shape or end-leg values. */
 export function hasDifferentXYBottomRebar(draft: PropertiesDraft): boolean {
-  for (const field of ['barDiameterMm', 'spacingMm'] as const) {
+  for (const field of ['barDiameterMm', 'spacingMm', 'barShape', 'hookHeightMm'] as const) {
     const paths = bottomBarFieldPaths(field);
     if ((draft[paths[0]] ?? '') !== (draft[paths[1]] ?? '')) return true;
   }
