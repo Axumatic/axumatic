@@ -33,13 +33,13 @@ const ORIGINAL = {
     coverSideMm: 50,
     bottomMatLowerDirection: 'alongLength',
     bottomMat: {
-      alongLength: { barDiameterMm: 16, spacingMm: 150 },
-      alongWidth: { barDiameterMm: 12, spacingMm: 150 },
+      alongLength: { barDiameterMm: 16, spacingMm: 150, barShape: 'straight' },
+      alongWidth: { barDiameterMm: 12, spacingMm: 150, barShape: 'straight' },
     },
     topMat: {
       topMatLowerDirection: 'alongLength',
-      alongLength: { barDiameterMm: 12, spacingMm: 150 },
-      alongWidth: { barDiameterMm: 12, spacingMm: 150 },
+      alongLength: { barDiameterMm: 12, spacingMm: 150, barShape: 'straight' },
+      alongWidth: { barDiameterMm: 12, spacingMm: 150, barShape: 'straight' },
     },
   },
   starterBars: {
@@ -118,6 +118,76 @@ describe('properties inspector editing (ENG-002: unedited values preserved)', ()
     if (built.ok) return;
     assert.equal(built.fieldPath, 'planWidthMm');
     assert.equal(built.message, 'Enter a valid number.');
+  });
+
+  it('manages bar shapes end to end: u-bar with leg applies, straight drops the leg key', () => {
+    const draft = readPropertiesDraft(ORIGINAL as never, 'mm');
+    assert.equal(draft['reinforcement.bottomMat.alongLength.barShape'], 'straight');
+    draft['reinforcement.bottomMat.alongLength.barShape'] = 'u-bar';
+    draft['reinforcement.bottomMat.alongLength.hookHeightMm'] = '150';
+    const built = applyPropertiesDraft(ORIGINAL as never, draft, 'mm');
+    assert.ok(built.ok);
+    if (!built.ok) return;
+    const length = built.input['reinforcement'] as Record<string, any>;
+    assert.equal(length['bottomMat']['alongLength']['barShape'], 'u-bar');
+    assert.equal(length['bottomMat']['alongLength']['hookHeightMm'], 150);
+
+    // Switching back to straight removes the end-leg key exactly like the form.
+    const back = readPropertiesDraft(built.input as never, 'mm');
+    assert.equal(back['reinforcement.bottomMat.alongLength.hookHeightMm'], '150');
+    back['reinforcement.bottomMat.alongLength.barShape'] = 'straight';
+    const straight = applyPropertiesDraft(built.input as never, back, 'mm');
+    assert.ok(straight.ok);
+    if (!straight.ok) return;
+    const straightLength = (straight.input['reinforcement'] as Record<string, any>)['bottomMat']['alongLength'];
+    assert.equal(straightLength['barShape'], 'straight');
+    assert.equal('hookHeightMm' in straightLength, false, 'straight bars carry no end-leg height');
+  });
+
+  it('derives legacy shapes from the stored leg height and never fabricates optional sections', () => {
+    // Legacy record: barShape keys predate the schema; hook height carries the signal.
+    const legacy = structuredClone(ORIGINAL) as Record<string, any>;
+    delete legacy['reinforcement']['bottomMat']['alongLength']['barShape'];
+    delete legacy['reinforcement']['bottomMat']['alongWidth']['barShape'];
+    legacy['reinforcement']['bottomMat']['alongLength']['hookHeightMm'] = 150;
+
+    const draft = readPropertiesDraft(legacy as never, 'mm');
+    assert.equal(draft['reinforcement.bottomMat.alongLength.barShape'], 'u-bar');
+    assert.equal(draft['reinforcement.bottomMat.alongWidth.barShape'], 'straight');
+
+    // A record with NO top mat and NO starter bars never gains those sections.
+    const minimal = structuredClone(ORIGINAL) as Record<string, any>;
+    delete minimal['reinforcement']['topMat'];
+    delete minimal['starterBars'];
+    const minimalDraft = readPropertiesDraft(minimal as never, 'mm');
+    assert.ok(!('reinforcement.topMat.alongLength.barShape' in minimalDraft));
+    assert.ok(!('starterBars.shape' in minimalDraft));
+    const untouched = readPropertiesDraft(minimal as never, 'mm');
+    const built = applyPropertiesDraft(minimal as never, untouched, 'mm');
+    assert.ok(built.ok);
+    if (!built.ok) return;
+    assert.ok(!('topMat' in (built.input['reinforcement'] as Record<string, any>)));
+    assert.ok(!('starterBars' in built.input));
+
+    // Starter shape edits round-trip; straight drops the bottom-hook key.
+    const starterDraft = readPropertiesDraft(ORIGINAL as never, 'mm');
+    assert.equal(starterDraft['starterBars.shape'], 'straight');
+    starterDraft['starterBars.shape'] = 'bent-90-bottom';
+    starterDraft['starterBars.bottomHookLengthMm'] = '200';
+    const bent = applyPropertiesDraft(ORIGINAL as never, starterDraft, 'mm');
+    assert.ok(bent.ok);
+    if (!bent.ok) return;
+    const starters = bent.input['starterBars'] as Record<string, any>;
+    assert.equal(starters['shape'], 'bent-90-bottom');
+    assert.equal(starters['bottomHookLengthMm'], 200);
+
+    const straightStarter = readPropertiesDraft(bent.input as never, 'mm');
+    straightStarter['starterBars.shape'] = 'straight';
+    const dropped = applyPropertiesDraft(bent.input as never, straightStarter, 'mm');
+    assert.ok(dropped.ok);
+    if (!dropped.ok) return;
+    const droppedStarters = dropped.input['starterBars'] as Record<string, any>;
+    assert.equal('bottomHookLengthMm' in droppedStarters, false);
   });
 });
 
