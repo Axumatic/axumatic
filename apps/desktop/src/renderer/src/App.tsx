@@ -2445,19 +2445,53 @@ function ShapeGlyph({ row }: { row: Record<string, unknown> }) {
   const main = sorted[0] ?? 1;
   const hook = sorted[1] ?? 0;
   const hookRatio = main > 0 ? Math.min(Math.max(hook / main, 0.12), 0.4) : 0;
+  // BS 8666 dimension letters (from the schedule row); free dimension in parentheses.
+  const dims =
+    (row['shapeDimensions'] as { readonly letter: string; readonly isFreeDimension: boolean }[] | undefined) ??
+    legs.map((_, index) => ({
+      letter: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[index] ?? `D${index + 1}`,
+      isFreeDimension: bends.length > 0 && index === legs.length - 1,
+    }));
+  const labelFor = (index: number): string => {
+    const dimension = dims[index];
+    if (!dimension) return '';
+    return dimension.isFreeDimension ? `(${dimension.letter})` : dimension.letter;
+  };
+  const textStyle = {
+    fontSize: '0.095',
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fill: 'currentColor',
+  } as const;
   let points: string;
+  let labels: ReactNode = null;
   if (bendCount >= 2 && hookRatio > 0) {
     points = `0,0 0,${hookRatio} 1,${hookRatio} 1,0`;
+    labels = (
+      <>
+        <text x={-0.02} y={hookRatio / 2 + 0.032} textAnchor="end" style={textStyle}>{labelFor(0)}</text>
+        <text x={0.5} y={hookRatio + 0.11} textAnchor="middle" style={textStyle}>{labelFor(1)}</text>
+        <text x={1.02} y={hookRatio / 2 + 0.032} textAnchor="start" style={textStyle}>{labelFor(2)}</text>
+      </>
+    );
   } else if (bendCount === 1 && hookRatio > 0) {
     points = `0,0 1,0 1,${hookRatio}`;
+    labels = (
+      <>
+        <text x={0.5} y={-0.05} textAnchor="middle" style={textStyle}>{labelFor(1)}</text>
+        <text x={1.03} y={hookRatio / 2 + 0.032} textAnchor="start" style={textStyle}>{labelFor(0)}</text>
+      </>
+    );
   } else {
     points = `0,0 1,0`;
+    labels = (
+      <text x={0.5} y={0.15} textAnchor="middle" style={textStyle}>{labelFor(0)}</text>
+    );
   }
   return (
     <svg
-      width="26"
-      height="16"
-      viewBox="-0.08 -0.12 1.16 0.62"
+      width="30"
+      height="18"
+      viewBox="-0.17 -0.17 1.37 0.74"
       preserveAspectRatio="xMidYMid meet"
       aria-hidden="true"
       style={{ verticalAlign: 'middle', marginRight: 6 }}
@@ -2470,6 +2504,7 @@ function ShapeGlyph({ row }: { row: Record<string, unknown> }) {
         strokeLinejoin="round"
         strokeLinecap="round"
       />
+      {labels}
     </svg>
   );
 }
@@ -2491,7 +2526,7 @@ function ScheduleTable({
             <th>Ø</th>
             <th>Grade</th>
             <th>Qty</th>
-            {withBreakdown ? <th>Outer legs (mm)</th> : null}
+            {withBreakdown ? <th>Bending dims (mm)</th> : null}
             {withBreakdown ? <th>Bends (°)</th> : null}
             <th>Cut length (mm)</th>
             <th>Total length (m)</th>
@@ -2504,13 +2539,15 @@ function ScheduleTable({
               <td className="mono">{String(row['barMark'])}</td>
               <td>
                 <ShapeGlyph row={row} />
-                {String(row['shapeDescription'])}
+                <span className="mono">BS 8666 shape {String(row['shapeCode'] ?? '')}</span> — {String(row['shapeDescription'])}
               </td>
               <td className="mono">Ø{String(row['barDiameterMm'])}</td>
               <td>{String(row['steelGradeId'])}</td>
               <td className="mono">{String(row['quantity'])}</td>
               {withBreakdown ? (
-                <td className="mono">{(row['outerLegLengthsMm'] as number[]).join(' + ')}</td>
+                <td className="mono">
+                  {String(row['shapeDimensionsText'] ?? (row['outerLegLengthsMm'] as number[]).join(' + '))}
+                </td>
               ) : null}
               {withBreakdown ? (
                 <td className="mono">{((row['bendAnglesDeg'] as number[]).join(', ') || '—')}</td>

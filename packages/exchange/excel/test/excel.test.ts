@@ -167,7 +167,8 @@ describe('@axumatic/exchange-excel (independent OOXML ZIP/XML verification)', ()
           barMark: '01', diameterMm: 16, countPerMember: 4, memberCount: 1,
           cutLengthMm: 2400, cutLengthDisplay: 2400, unitMassKgPerM: bar16.linearMassKgPerM,
           shapeDescription: 'U-bar 250 + 1900 + 250 mm',
-          shapeCode: '21', outerLegLengthsMm: [1900, 250, 250], bendAnglesDeg: [90, 90],
+          shapeCode: '21', outerLegLengthsMm: [250, 1900, 250], bendAnglesDeg: [90, 90],
+          shapeDimensionsText: 'A=250, B=1900, (C)=250',
         },
       ],
     });
@@ -176,6 +177,9 @@ describe('@axumatic/exchange-excel (independent OOXML ZIP/XML verification)', ()
     assert.match(corpus, /Axumatic — Bar Bending Schedule/);
     assert.match(corpus, /Sketch/);
     assert.match(corpus, /Total Steel Mass/);
+    // BS 8666 shape identity in the workbook text corpus.
+    assert.match(corpus, /BS 8666 shape 21/);
+    assert.ok(corpus.includes('A=250, B=1900, (C)=250'), 'lettered dims with free dimension');
     // The shape sketch is embedded as a real PNG image part.
     const names = listZipNames(bytes);
     const media = names.filter((k) => k.includes('media'));
@@ -261,13 +265,15 @@ describe('@axumatic/exchange-excel deliverable workbook (V1 schedule + BBS outpu
         {
           barMark: '02',
           shapeDescription: 'Straight bar with U-hooks',
+          shapeCode: '21',
+          shapeDimensionsText: 'A=150, B=1400, (C)=150',
           barDiameterMm: 12,
           steelGradeId: 'B500BWR',
           quantity: 3,
           cutLengthMm: cut12,
           totalLengthMm: cut12 * 3,
           totalMassKg: ((cut12 * 3) / 1000) * catalog12.linearMassKgPerM,
-          outerLegLengthsMm: [1400, 150, 150],
+          outerLegLengthsMm: [150, 1400, 150],
           bendAnglesDeg: [90, 90],
           innerMandrelDiameterMm: 48,
         },
@@ -291,6 +297,10 @@ describe('@axumatic/exchange-excel deliverable workbook (V1 schedule + BBS outpu
     assert.ok(allXml.includes('presentation rounding step 5 mm'), 'rounding note');
     assert.ok(allXml.includes('never silently overwritten'), 'FILE-005 lifecycle note');
     assert.ok(allXml.includes('Draft for engineering review'), 'review status');
+    // BS 8666 shape identity: code + A/B/C bending dimensions with the free dimension marked.
+    assert.ok(allXml.includes('Bending Dims (mm)'), 'BBS bending dims column');
+    assert.ok(allXml.includes('BS 8666 shape 21'), 'shape code attribution');
+    assert.ok(allXml.includes('A=150, B=1400, (C)=150'), 'lettered bending dims with free dimension');
 
     // Rounded cut length 2303 mm -> 2305 mm at a 5 mm step appears as a numeric cell.
     assert.match(allXml, /<v>2305(\.0+)?<\/v>/);

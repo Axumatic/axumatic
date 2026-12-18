@@ -12,14 +12,14 @@ general CAD application and it performs **no heavy CAE** — no structural
 analysis, no code checks, no certification. Validation and detailing only,
 with explicit non-certification notices in the UI and in every deliverable.
 
-## Verification baseline (2026-12-16, dock grid fix + toggle placement)
+## Verification baseline (2026-12-16, S1 steel shape identity)
 
-- **15 packages · 153 / 153 tests · 0 failures** (placement + grid pins) — desktop 50 · module 32 ·
-  application 12 · geometry 8 · database 7 · units 6 · dxf 6 · **viewer-2d 6** ·
+- **15 packages · 155 / 155 tests · 0 failures** (BS 8666 shape-code + A/B/C dims) — desktop 51 · module 32 ·
+  application 12 · geometry 8 · database 7 · **units 7** · dxf 6 · **viewer-2d 6** ·
   pdf 4 · domain 3 · repositories 4 · viewer-3d 3 · excel 3 · contracts 2 ·
   graphic-language 7
 - `pnpm -r typecheck` 0 errors · `pnpm build` exit 0
-- Previous baselines: 140/140/0 (workspace annotations) · 139/139/0 (1:50 scale + wording drop) ·
+- Previous baselines: 153/153/0 (dock grid fix + toggle placement) · 140/140/0 (workspace annotations) · 139/139/0 (1:50 scale + wording drop) ·
   138/138/0 (light-theme UI fixes) · 136/136/0 (presentation polish) · 134/134/0 (DXF cut hatching) ·
   133/133/0 (PDF design-language parity) ·
   133/133/0 (layout polish) · 131/131/0 (Excel export) ·
@@ -116,7 +116,7 @@ Keep it that way.
 | P2c | DXF cut hatching (HATCH entities, sections only): ISO `AR-CONC` concrete + `EARTH` soil patterns, member-island soil banding, `S-CONC-PATT` / `S-SOIL-PATT` layers | ✅ shipped | PR #34 |
 | P2d | Presentation polish (review fixes): PDF drafting lines solid (chain line kept), shape sketch glyph beside the shape name in app + PDF + Excel schedules, no text/graphic overlaps, column in its own visible mark tone, Axumatic-branded PDF/Excel schedule styling, chip/pill/soil-band collision cleanup | ✅ shipped | PR #35 |
 | P2e | Workspace annotation professionalism (review image-19), both themes: callout reference lines routed around other annotation boxes (ISO 3766 kinked leaders) instead of striking chips/labels, terminators are ink arrowheads (plan dots stay exclusive to steel seen end-on), dimension chains break around section pills, chip label text centred on its chip, workspace sheet label `SCALE 1:50` (consistent with exports) | ✅ shipped | PR #38 |
-| P2k | **Steel shapes & cut lengths (BS 8666 scheduling)** — researched 2026-12-16, plan presented, awaiting approval: A/B/C dimension letters + free-dimension convention + sketch letters in schedules (app/PDF/Excel); codified **BS 8666 formula method** (r-aware, Method A outside-dims) alongside exact centreline (ISO 3766 Method B) and the labelled site 2Ø convention; bend-validity advisories (P end projection ≥5d/90mm per BS 8666 7.4, ≥4d straight between bends + Table 4 X minima, unused `minimumStraightHookTailMultiplier` wired); mandrel advisory = max(EC2 Table 8.1N 4Ø/7Ø, BS 8666 former 2r = 4d/7d/8d/14d by Ø); BS rounding (dims 5mm, total up 25mm) + Table 7 tolerance notes; ISO 3766 §7.2/7.3 schedule columns | ⏳ planned | — |
+| P2k | **Steel shapes & cut lengths (BS 8666 scheduling)** — plan approved 2026-12-16 (defaults: cut length stays exact centreline; site 2Ø stays as labelled 3rd option). **S1 DONE 2026-12-16**: A/B/C dimension letters + free-dimension convention + sketch letters + BS shape code in schedules (app/PDF/Excel). Remaining S2–S5: codified **BS 8666 formula method** (r-aware, Method A outside-dims) alongside exact centreline (ISO 3766 Method B) and the labelled site 2Ø convention; bend-validity advisories (P end projection ≥5d/90mm per BS 8666 7.4, ≥4d straight between bends + Table 4 X minima, unused `minimumStraightHookTailMultiplier` wired); mandrel advisory = max(EC2 Table 8.1N 4Ø/7Ø, BS 8666 former 2r = 4d/7d/8d/14d by Ø); BS rounding (dims 5mm, total up 25mm) + Table 7 tolerance notes; ISO 3766 §7.2/7.3 schedule columns | 🔶 S1/5 done | 2026-12-16 |
 | P2j | Dock collapse correctness + toggle grouping (review): the workbench keeps **stable grid children** (both splitters always render at 0px when collapsed) so collapsing a dock no longer shifts the canvas into a 0px column or hides the other restore rail — Project Explorer and Properties now close/reopen identically (× , restore rail, View menu); mode toggles moved to the **top of the group they control** (a bottom-placed toggle reads as belonging to the next field) | ✅ shipped | PR #44 |
 | P2i | Form/panel UX professionalism (review image-21): checkboxes render as **compact switches** (engaged = clay `#DF895E`, both themes — replaces the legacy square-check and the native accent checkbox, incl. the `background` shorthand trap removal), mode toggles carry **hint lines** stating what changes when off, and collapsed docks are **reopenable from the View menu** (Project Explorer / Properties) with clearly visible restore rails | ✅ shipped | PR #43 |
 | P2h | Input form simplification (New Isolated Footing dialog + properties inspector): one shared **Concrete cover** applied to bottom/top/side; shared bottom X/Y diameter + spacing (and shape/end leg) behind a **Different X/Y reinforcement** toggle (default OFF); square-by-default **Footing size** behind a **Rectangular footing** toggle; **Apply changes auto-regenerates** the design; mode switching never deletes entered values (helpers + pins) | ✅ shipped | PR #42 |
@@ -126,6 +126,28 @@ Keep it that way.
 | R1 | Remove the stray duplicate module package | ☐ not started | |
 
 ## Step log
+
+### 2026-12-16 — S1: BS 8666 shape identity in schedules (P2k step 1 of 5)
+
+- User approved the steel-shape plan with both recommendations (default cut
+  length stays exact centreline; site 2Ø method stays as a labelled third
+  option). Implemented S1 only (one step at a time):
+  - `labelBbsShapeDimensions` in `@axumatic/engineering-units`: letters run
+    along the scheduled legs (A, B, C…); the free dimension (Table 5 tolerance
+    absorber) is parenthesized — shape 11 → (B), shape 21 → (C), straight (00)
+    → single A. Text form e.g. `A=450, B=1200, (C)=450`.
+  - Schedule/BBS payload rows (both v1 payloads) gain `shapeDimensions[]` +
+    `shapeDimensionsText`; app BBS table shows `BS 8666 shape NN — …` + a
+    `Bending dims (mm)` column; sketch glyphs (app SVG / PDFKit / Excel PNG
+    3×5 bitmap font) carry the letters with the free dim in parentheses.
+  - PDF `Bending Dims` column + code-prefixed shape names; Excel `Bending Dims
+    (mm)` + `Shape / Dimensions` column + code prefix in all sheets.
+  - Letter convention pinned in DESIGN_RULES.md; rows pass through
+    deliverables adapters unchanged (optional field, non-breaking).
+- Tests 155/155/0 (units +1 lettering test; desktop +1 App pins; module e2e
+  lettering loop; module unit test `A=150, B=1900, (C)=150` pin; pdf/excel
+  corpus pins). Typecheck 0, build 0.
+- Next (on request): S2 codified cut-length methods (BS 8666 formula, r-aware).
 
 ### 2026-12-16 — Research: steel bar shapes & cut lengths (planning only)
 

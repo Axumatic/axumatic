@@ -5,6 +5,7 @@
  */
 
 import {
+  labelBbsShapeDimensions,
   validateUnitAndDraftingPreferences,
   type DrawingSheetSize,
   type UnitAndDraftingPreferences,
@@ -263,6 +264,11 @@ export interface DeliverableScheduleRow {
   readonly outerLegLengthsMm?: readonly number[];
   /** Interior bend angles (`deg`) — drives the schedule shape glyph. */
   readonly bendAnglesDeg?: readonly number[];
+  /**
+   * BS 8666 bending dimensions with letters and the free dimension in
+   * parentheses (e.g. `A=450, B=1200, (C)=450`) when the payload carries them.
+   */
+  readonly shapeDimensionsText?: string;
   readonly barDiameterMm: number;
   readonly steelGradeId: string;
   readonly quantity: number;
@@ -408,6 +414,29 @@ function drawShapeGlyph(
   } else {
     doc.moveTo(px, midY).lineTo(px + gw, midY).stroke();
   }
+  // BS 8666 dimension letters beside each leg (free dimension in parentheses).
+  const { dimensions } = labelBbsShapeDimensions(outerLegLengthsMm, bendAnglesDeg);
+  const labelFor = (index: number): string => {
+    const dimension = dimensions[index];
+    if (!dimension) return '';
+    return dimension.isFreeDimension ? `(${dimension.letter})` : dimension.letter;
+  };
+  doc.font('Helvetica').fontSize(3.5).fillColor(color);
+  const drawLetter = (label: string, lx: number, ly: number): void => {
+    if (label === '') return;
+    doc.text(label, lx, ly, { lineBreak: false });
+  };
+  const twFor = (label: string): number => doc.widthOfString(label);
+  if (bendCount >= 2 && hookPx > 0) {
+    drawLetter(labelFor(0), px + 1.2, midY - 2.6);
+    drawLetter(labelFor(1), px + gw / 2 - twFor(labelFor(1)) / 2, midY + hookPx / 2 - 4.2);
+    drawLetter(labelFor(2), px + gw - twFor(labelFor(2)) - 1.2, midY - 2.6);
+  } else if (bendCount === 1 && hookPx > 0) {
+    drawLetter(labelFor(1), px + gw / 2 - twFor(labelFor(1)) / 2, midY - hookPx / 2 + 1.2);
+    drawLetter(labelFor(0), px + gw - twFor(labelFor(0)) - 1.2, midY - 2.6);
+  } else {
+    drawLetter(labelFor(0), px + gw / 2 - twFor(labelFor(0)) / 2, midY - 4.2);
+  }
 }
 
 function drawTable(
@@ -495,7 +524,12 @@ function shapeGlyphFor(row: {
       bends = [90];
     }
   }
-  return { glyph: true, outerLegLengthsMm: legs, bendAnglesDeg: bends, text: row.shapeDescription };
+  return {
+    glyph: true,
+    outerLegLengthsMm: legs,
+    bendAnglesDeg: bends,
+    text: row.shapeCode ? `BS 8666 shape ${row.shapeCode} — ${row.shapeDescription}` : row.shapeDescription,
+  };
 }
 
 /**
@@ -1358,7 +1392,7 @@ export async function generateFootingDeliverablePdfBytes(
       { header: 'Shape', width: 36 },
       { header: 'Dia', unit: 'mm', width: 28, align: 'center' },
       { header: 'Qty', width: 26, align: 'center' },
-      { header: 'Outer Legs', unit: '(mm)', width: 92 },
+      { header: 'Bending Dims', unit: '(mm)', width: 92 },
       { header: 'Bends', unit: '(deg)', width: 42, align: 'center' },
       { header: 'Mandrel', unit: 'dia (mm)', width: 50, align: 'center' },
       { header: 'Cut L', unit: '(mm)', width: 48, align: 'right' },
@@ -1376,7 +1410,7 @@ export async function generateFootingDeliverablePdfBytes(
         { ...shapeGlyphFor(row), text: undefined } as unknown as string,
         String(row.barDiameterMm),
         String(row.quantity),
-        row.outerLegLengthsMm.join(' + '),
+        row.shapeDimensionsText ?? row.outerLegLengthsMm.join(' + '),
         row.bendAnglesDeg.map((d) => `${d}`).join(', ') || '—',
         String(row.innerMandrelDiameterMm),
         row.cutLengthMm.toFixed(1),

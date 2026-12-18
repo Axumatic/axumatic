@@ -496,6 +496,12 @@ describe('@axumatic/module-isolated-footing (OD-004 module model, validation & d
     });
     assert.equal(bbs['rows'][0].cutLengthMm, Math.round(expected.exactCutLengthMm * 1e6) / 1e6);
     assert.deepEqual(bbs['rows'][0].bendAnglesDeg, [90, 90]);
+    // BS 8666 bending dimensions: letters along the scheduled legs, free dim in parentheses.
+    assert.equal(bbs['rows'][0].shapeDimensionsText, 'A=150, B=1900, (C)=150');
+    assert.deepEqual(
+      (bbs['rows'][0].shapeDimensions as { letter: string; isFreeDimension: boolean }[]).map((d) => d.isFreeDimension),
+      [false, false, true],
+    );
   });
 
   it('returns an invalid report with zero artifacts when generation receives an invalid input', async () => {

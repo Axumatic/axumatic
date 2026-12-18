@@ -53,6 +53,7 @@ import {
   fromCanonicalUnitWeightNPerMm3,
   fromCanonicalVolumeMm3,
   getRebarCatalogEntry,
+  labelBbsShapeDimensions,
   lengthMm,
   lineLoadNPerMm,
   nearlyEqualMm,
@@ -273,6 +274,27 @@ describe('@axumatic/engineering-units (Step 1.1 hardened)', () => {
     assert.equal(cutFormatted.formatted, '2345 mm');
     assert.ok(nearlyEqualMm(1000, 1000 + 5e-7));
     assert.equal(roundToStep(-0, 5), 0);
+  });
+
+  it('labels BS 8666 bending dimensions with letters and the Table 5 free-dimension convention', () => {
+    const straight = labelBbsShapeDimensions([2100], []);
+    assert.equal(straight.text, 'A=2100');
+    assert.equal(straight.dimensions[0]!.isFreeDimension, false);
+
+    const lBar = labelBbsShapeDimensions([450, 1200], [90]);
+    assert.equal(lBar.text, 'A=450, (B)=1200');
+    assert.equal(lBar.dimensions[0]!.letter, 'A');
+    assert.equal(lBar.dimensions[1]!.letter, 'B');
+    assert.equal(lBar.dimensions[1]!.isFreeDimension, true);
+
+    const uBar = labelBbsShapeDimensions([450, 1200, 450], [90, 90]);
+    assert.equal(uBar.text, 'A=450, B=1200, (C)=450');
+    assert.equal(uBar.dimensions[2]!.isFreeDimension, true);
+    assert.equal(uBar.dimensions[0]!.isFreeDimension, false);
+
+    // A single leg never carries a free dimension (nothing to absorb tolerance).
+    const odd = labelBbsShapeDimensions([900], [90]);
+    assert.equal(odd.text, 'A=900');
   });
 
   it('maintains strict package boundary purity (zero UI, Electron, SQLite, or CAD imports)', async () => {
