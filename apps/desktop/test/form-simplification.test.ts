@@ -1,12 +1,8 @@
 /**
- * Form simplification invariants (cover shared, X/Y reinforcement shared with a
- * "Different X/Y reinforcement" toggle, square-by-default footing size with a
- * "Rectangular footing" toggle, and Apply changes regenerating the design).
- *
- * Pins the exact approved control labels and the auto-regenerate wiring so the
- * simplified input surface cannot silently regress to repeated fields. Material,
- * level, mandrel, and cover controls are creation-form inputs only; the properties
- * inspector preserves those stored values without exposing editable controls.
+ * Form simplification invariants (shared visible fields, automatic inspector
+ * updates, and automatic artifact refresh). Material, level, mandrel, and cover
+ * controls are hidden from both input surfaces; their existing stored/default
+ * engineering values remain in the payload so validation is not silently changed.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,12 +14,17 @@ const creationFormEnd = appTsx.indexOf('function freshnessDot(', creationFormSta
 const inspectorStart = appTsx.indexOf('function ModelingPropertiesPanel(');
 const creationFormTsx = appTsx.slice(creationFormStart, creationFormEnd);
 const propertiesInspectorTsx = appTsx.slice(inspectorStart);
+const formDefaultsStart = appTsx.indexOf('const FOOTING_FORM_DEFAULTS');
+const formDefaultsEnd = appTsx.indexOf('function setFormValue', formDefaultsStart);
+const formBuilderStart = appTsx.indexOf('function buildFootingInput(');
+const formBuilderEnd = appTsx.indexOf('function formatBarCallout', formBuilderStart);
+const formDefaultsTsx = appTsx.slice(formDefaultsStart, formDefaultsEnd);
+const formBuilderTsx = appTsx.slice(formBuilderStart, formBuilderEnd);
 
-describe('@axumatic/desktop form simplification (shared fields + auto-regenerate)', () => {
-  it('keeps the approved creation-form control labels', () => {
+describe('@axumatic/desktop form simplification (shared fields + automatic updates)', () => {
+  it('keeps the approved visible creation-form control labels', () => {
     assert.ok(creationFormStart > 0 && creationFormEnd > creationFormStart, 'creation form source is isolated');
     for (const label of [
-      'Concrete cover',
       'Footing size',
       'Length = Width =',
       'Rectangular footing',
@@ -32,14 +33,16 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
       'Different X/Y reinforcement',
       'X-direction bars',
       'Y-direction bars',
-      'Applied to bottom, top and side faces.',
     ]) {
       assert.ok(creationFormTsx.includes(label), `creation-form label present: ${label}`);
     }
   });
 
-  it('removes material, level, mandrel, and cover controls from the properties inspector only', () => {
+  it('hides material, level, mandrel, and cover controls in both surfaces without deleting payload inputs', () => {
     assert.ok(inspectorStart > 0, 'properties inspector source is isolated');
+    assert.ok(formDefaultsStart > 0 && formDefaultsEnd > formDefaultsStart, 'form defaults are isolated');
+    assert.ok(formBuilderStart > 0 && formBuilderEnd > formBuilderStart, 'form payload builder is isolated');
+
     for (const label of [
       'Concrete (MPa)',
       'Steel (MPa)',
@@ -47,9 +50,16 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
       'Bottom level',
       'Inner mandrel Ø',
       'Concrete cover',
+      'Top of footing elevation (TOF)',
+      'Bottom of footing elevation (BOF)',
+      'Concrete grade',
+      'Reinforcement grade',
+      'Inner mandrel diameter',
     ]) {
       assert.ok(!propertiesInspectorTsx.includes(label), `inspector label absent: ${label}`);
+      assert.ok(!creationFormTsx.includes(label), `creation-form label absent: ${label}`);
     }
+
     for (const path of [
       'concreteGradeId',
       'steelGradeId',
@@ -61,24 +71,18 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
       'reinforcement.coverSideMm',
     ]) {
       assert.ok(!propertiesInspectorTsx.includes(`draft['${path}']`), `inspector draft excludes: ${path}`);
+      assert.ok(!creationFormTsx.includes(`fieldClass('${path}')`), `creation control excludes: ${path}`);
+      if (path !== 'bottomLevelMm') {
+        assert.ok(formDefaultsTsx.includes(path), `retained form default: ${path}`);
+      }
+      assert.ok(formBuilderTsx.includes(path), `retained payload input: ${path}`);
     }
-
-    for (const label of [
-      'Top of footing elevation (TOF)',
-      'Bottom of footing elevation (BOF)',
-      'Concrete grade',
-      'Reinforcement grade',
-      'Concrete cover',
-      'Inner mandrel diameter',
-    ]) {
-      assert.ok(creationFormTsx.includes(label), `creation-form input retained: ${label}`);
-    }
+    assert.ok(formBuilderTsx.includes('bottomLevelMm: tof - thickness'), 'BOF remains derived from retained TOF and thickness');
   });
 
-  it('shared controls write every field they share; mode toggles never clear stored values', () => {
+  it('shared visible controls write every field they share; mode toggles never clear stored values', () => {
     assert.ok(creationFormTsx.includes("setValues((prev) => setSharedDraftValues(prev, paths, value))"), 'create form writes shared paths in one edit');
-    assert.ok(propertiesInspectorTsx.includes("setDraft((prev) => setSharedDraftValues(prev, paths, value))"), 'inspector writes shared paths in one edit');
-    assert.ok(creationFormTsx.includes("setShared(COVER_FIELD_PATHS"), 'creation-form cover writes bottom, top and side');
+    assert.ok(propertiesInspectorTsx.includes("setDraft((prev) => setSharedDraftValues(prev, paths, value))") || propertiesInspectorTsx.includes('updateDraft(setSharedDraftValues(draftRef.current, paths, value))'), 'inspector writes shared paths in one edit');
     assert.ok(creationFormTsx.includes("setShared(PLAN_SIZE_FIELD_PATHS"), 'creation-form footing size writes length and width');
     assert.ok(propertiesInspectorTsx.includes("setSharedDraft(PLAN_SIZE_FIELD_PATHS"), 'inspector footing size writes length and width');
     assert.ok(/setShared\(bottomBarFieldPaths\('barDiameterMm'\)/.test(creationFormTsx), 'creation-form shared diameter writes both directions');
@@ -90,12 +94,24 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
     assert.ok(!/setDifferentXYRebar\([^)]*\)[^=]*=>\s*set(Values|Draft)\(\(\w+\)\s*=>\s*\(\{\s*\}\)/.test(appTsx), 'X/Y toggle preserves values');
   });
 
-  it('applying inspector changes regenerates the design automatically', () => {
-    const applyIdx = appTsx.indexOf('modelingUpdateElementInput(element.objectId, built.input)');
-    assert.ok(applyIdx > 0, 'apply updates the stored input');
-    const after = appTsx.slice(applyIdx, applyIdx + 1400);
-    assert.ok(/await regenerate\(element\.objectId\)/.test(after), 'apply regenerates right after a successful update');
-    assert.ok(after.indexOf('await regenerate(element.objectId)') < after.indexOf('onChanged();'), 'regeneration precedes the refresh');
+  it('automatically saves valid inspector edits after debounce or Enter and regenerates', () => {
+    const updateIdx = propertiesInspectorTsx.indexOf('modelingUpdateElementInput(');
+    assert.ok(updateIdx > 0, 'automatic save updates the stored input');
+    const after = propertiesInspectorTsx.slice(updateIdx, updateIdx + 1800);
+    assert.ok(after.includes('await onChanged(requestObjectId)'), 'successful automatic save reloads the new revision for artifact refresh');
+    assert.ok(propertiesInspectorTsx.includes('window.setTimeout'), 'ordinary edits are debounced');
+    assert.ok(propertiesInspectorTsx.includes('}, 350);'), 'debounce delay is explicit');
+    assert.ok(propertiesInspectorTsx.includes("event.key !== 'Enter'"), 'Enter is handled');
+    assert.ok(propertiesInspectorTsx.includes('commitNow();'), 'Enter uses the immediate save path');
+    assert.ok(propertiesInspectorTsx.includes('onKeyDown={handleKeyDown}'), 'Enter handler is attached to the inspector');
+    assert.ok(!/onClick=\{apply\}/.test(appTsx), 'no manual Apply handler remains');
+    assert.ok(!/>\s*(Apply changes|Regenerate artifacts|REGENERATE|GENERATE)\s*</.test(appTsx), 'no manual Apply/Generate/Regenerate button labels remain');
+  });
+
+  it('automatically prepares missing or stale output for workspace revisions', () => {
+    assert.ok(appTsx.includes('autoGenerationKeyRef'), 'revision/output generation is guarded against render loops');
+    assert.ok(appTsx.includes('if (needsGeneration) void generateElement(element.objectId);'), 'missing or stale output generates automatically');
+    assert.ok(!appTsx.includes('refreshModeling().then(() => generateElement'), 'creation does not require a separate manual generation action');
   });
 
   it('collapsed docks stay reopenable from the View menu and carry hint lines', () => {
@@ -170,7 +186,7 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
   });
 
   it('new product strings carry no internal process wording', () => {
-    for (const label of ['Concrete cover', 'Footing size', 'Rectangular footing', 'Different X/Y reinforcement']) {
+    for (const label of ['Footing size', 'Rectangular footing', 'Different X/Y reinforcement']) {
       assert.ok(!/\b(PR|P2|task|phase|TODO|FIXME)[\s#-]*\d/i.test(label), `clean label: ${label}`);
     }
   });

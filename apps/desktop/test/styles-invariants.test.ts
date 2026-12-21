@@ -64,4 +64,18 @@ describe('@axumatic/desktop renderer style invariants (light theme + explorer tr
     assert.ok(stylesCss.includes('.tree-caret-chevron'), 'chevron styles exist');
     assert.ok(stylesCss.includes('.tree-caret.open .tree-caret-chevron'), 'open state rotates the chevron');
   });
+
+  it('lets the creation and workspace previews use the available width and bottom space', () => {
+    assert.ok(
+      /\.footing-form-body\s*\{[^}]*grid-template-columns:\s*minmax\(380px,\s*0\.75fr\)\s*minmax\(0,\s*1\.25fr\)/s.test(stylesCss),
+      'creation preview receives a larger share of the dialog width',
+    );
+    assert.ok(
+      /\.footing-form-body\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/s.test(stylesCss),
+      'creation form and preview share the full available height',
+    );
+    assert.ok(/\.preview-stage\s*\{[^}]*flex:\s*1 1 0/s.test(stylesCss), 'preview stage grows into unused lower space');
+    assert.ok(/\.workbench\s*\{[^}]*height:\s*100%/s.test(stylesCss), 'workspace grid fills the available height');
+    assert.ok(/\.viewport\s*\{[^}]*height:\s*100%/s.test(stylesCss), 'workspace preview fills the grid row');
+  });
 });

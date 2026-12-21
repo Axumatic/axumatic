@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import type { ProjectSummary } from '@axumatic/data-storage-contract';
 import {
   UNIT_AND_DRAFTING_PRESETS,
@@ -41,8 +49,6 @@ import {
   setSharedDraftValues,
   BAR_DIAMETER_OPTIONS,
   BAR_SHAPE_OPTIONS,
-  COVER_FIELD_PATHS,
-  MANDREL_OPTIONS,
   PLAN_SIZE_FIELD_PATHS,
   STARTER_SHAPE_OPTIONS,
   type PropertiesDraft,
@@ -223,14 +229,30 @@ export function App() {
   // --- Modeling workspace (roadmap Step 5) ---
   const [elements, setElements] = useState<readonly ModelingElementSummary[]>([]);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
+  const selectedElementIdRef = useRef<string | null>(selectedElementId);
+  selectedElementIdRef.current = selectedElementId;
+  const workspaceLoadRequestRef = useRef(0);
+  const generationRequestRef = useRef(0);
   const [workspace, setWorkspace] = useState<ModelingWorkspace | null>(null);
   const [modelTasks, setModelTasks] = useState<readonly ModelingTaskDto[]>([]);
   const [showFootingForm, setShowFootingForm] = useState(false);
   const [modelViewTab, setModelViewTab] = useState<'plan' | 'sections' | '3d' | 'schedule' | 'bbs'>('plan');
   const [sectionTab, setSectionTab] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const autoGenerationKeyRef = useRef<string | null>(null);
   const [modelingRefreshTick, setModelingRefreshTick] = useState(0);
   const [deliverableExports, setDeliverableExports] = useState<readonly DeliverableExportView[]>([]);
+
+  // Selection is also cleared synchronously so an old inspector cannot save or
+  // display while the next element's workspace is loading.
+  const selectElement = useCallback((objectId: string | null) => {
+    selectedElementIdRef.current = objectId;
+    workspaceLoadRequestRef.current += 1;
+    autoGenerationKeyRef.current = null;
+    setSelectedElementId(objectId);
+    setWorkspace(null);
+  }, []);
+
   // Screen 04 sidebar: dock collapse + tree expansion (default expanded per design).
   const [explorerCollapsed, setExplorerCollapsed] = useState(false);
   const [propertiesCollapsed, setPropertiesCollapsed] = useState(false);
@@ -341,9 +363,12 @@ export function App() {
     try {
       const result = await window.axumatic.setProjectPreferences(validated);
       setProjectUnits(result.preferences);
+      // Reload the selected workspace so stale slots enter the same automatic
+      // generation pipeline as inspector edits and newly created elements.
+      setModelingRefreshTick((tick) => tick + 1);
       setMessage(
         result.markedDeliverablesStale
-          ? 'Project unit preferences updated · Existing deliverables marked Stale until regenerated.'
+          ? 'Project unit preferences updated · Existing deliverables will refresh automatically.'
           : 'Project unit preferences updated.',
       );
     } catch (error) {
@@ -479,23 +504,56 @@ export function App() {
   }, [project]);
 
   const loadWorkspace = useCallback(async (objectId: string | null) => {
+    // A late response for a previous selection must not replace the active
+    // workspace or invalidate a newer load for the current selection.
+    if (objectId !== selectedElementIdRef.current) return;
+    const requestId = ++workspaceLoadRequestRef.current;
     if (!objectId) {
       setWorkspace(null);
       return;
     }
     try {
-      setWorkspace(await window.axumatic.modelingGetWorkspace(objectId));
+      const next = await window.axumatic.modelingGetWorkspace(objectId);
+      if (
+        requestId !== workspaceLoadRequestRef.current ||
+        objectId !== selectedElementIdRef.current
+      ) {
+        return;
+      }
+      setWorkspace(next);
     } catch {
-      setWorkspace(null);
+      if (
+        requestId === workspaceLoadRequestRef.current &&
+        objectId === selectedElementIdRef.current
+      ) {
+        setWorkspace(null);
+      }
     }
   }, []);
 
+  const handleModelingChanged = useCallback(
+    async (objectId: string) => {
+      // The inspector reports the element it saved. If selection moved on while
+      // the request was in flight, only refresh the list, never the old workspace.
+      if (selectedElementIdRef.current === objectId) await loadWorkspace(objectId);
+      await refreshModeling();
+    },
+    [loadWorkspace, refreshModeling],
+  );
+
   const generateElement = useCallback(
     async (objectId: string) => {
+      const requestId = ++generationRequestRef.current;
       setGenerating(true);
       setMessage('Generating artifacts…');
       try {
         const outcome = await window.axumatic.modelingGenerate(objectId);
+        if (
+          requestId !== generationRequestRef.current ||
+          objectId !== selectedElementIdRef.current
+        ) {
+          return;
+        }
         if (outcome.issues.length > 0) {
           setMessage(outcome.issues.map((issue) => issue.message).join(' '));
         } else if (outcome.status === 'completed') {
@@ -504,14 +562,48 @@ export function App() {
           setMessage(outcome.errorMessage ?? 'Generation did not complete.');
         }
       } catch (error) {
-        setMessage(error instanceof Error ? error.message : 'Generation failed.');
+        if (
+          requestId === generationRequestRef.current &&
+          objectId === selectedElementIdRef.current
+        ) {
+          setMessage(error instanceof Error ? error.message : 'Generation failed.');
+        }
       } finally {
-        setGenerating(false);
-        await Promise.all([loadWorkspace(objectId), refreshModeling()]);
+        if (requestId !== generationRequestRef.current) return;
+        try {
+          // Keep the generation lock until the latest workspace has loaded;
+          // otherwise the effect could start a duplicate request for old output.
+          if (objectId === selectedElementIdRef.current) await loadWorkspace(objectId);
+          await refreshModeling();
+        } finally {
+          if (requestId === generationRequestRef.current) setGenerating(false);
+        }
       }
     },
     [loadWorkspace, refreshModeling],
   );
+
+  // Refresh automatically for new selections, input revisions, and preference-
+  // driven stale slots. The revision/output key prevents a failed request from
+  // becoming a render loop while still allowing a later valid change to retry.
+  useEffect(() => {
+    if (!workspace || workspace.element.objectId !== selectedElementId) {
+      autoGenerationKeyRef.current = null;
+      return;
+    }
+    if (generating) return;
+    const { element } = workspace;
+    const outputSignature = element.slots
+      .map((slot) => `${slot.artifactId}:${slot.freshnessState}:${slot.currentRevisionId ?? ''}`)
+      .join('|');
+    const requestKey = `${element.objectId}:${element.authoritativeRevision}:${element.inputFingerprint}:${outputSignature}`;
+    if (autoGenerationKeyRef.current === requestKey) return;
+    autoGenerationKeyRef.current = requestKey;
+    const needsGeneration =
+      element.slots.length === 0 ||
+      element.slots.some((slot) => slot.freshnessState !== 'current' || !slot.currentRevisionId);
+    if (needsGeneration) void generateElement(element.objectId);
+  }, [workspace, selectedElementId, generating, generateElement]);
 
   const exportDxf = useCallback(async () => {
     if (!workspace) {
@@ -584,8 +676,8 @@ export function App() {
   // Project lifecycle: reload the element list whenever the active project changes.
   useEffect(() => {
     void refreshModeling();
-    setSelectedElementId(null);
-  }, [project?.filePath, refreshModeling]);
+    selectElement(null);
+  }, [project?.filePath, refreshModeling, selectElement]);
 
   // Selection: pull the workspace (current payloads + freshness) for the element.
   useEffect(() => {
@@ -1209,7 +1301,7 @@ export function App() {
                       setExpandedFolders((prev) => ({ ...prev, [id]: prev[id] === false }))
                     }
                     selectedElementId={selectedElementId}
-                    onSelectElement={setSelectedElementId}
+                    onSelectElement={selectElement}
                     onNewFooting={() => setShowFootingForm(true)}
                     summary={modelSummary}
                     onCollapse={() => setExplorerCollapsed(true)}
@@ -1277,18 +1369,6 @@ export function App() {
                         {anyStale ? <span className="stale-chip">OUTPUT STALE</span> : null}
                         <button
                           type="button"
-                          className="button-brand toolbar-generate"
-                          onClick={() => void generateElement(workspace.element.objectId)}
-                          disabled={generating}
-                        >
-                          {generating
-                            ? 'GENERATING…'
-                            : workspace.element.slots.some((slot) => slot.currentRevisionId)
-                              ? 'REGENERATE'
-                              : 'GENERATE'}
-                        </button>
-                        <button
-                          type="button"
                           className="button-secondary toolbar-generate"
                           onClick={() => void exportPdf()}
                           disabled={generating || !workspace.payloads['drawing-2d']}
@@ -1341,20 +1421,13 @@ export function App() {
                     {workspace ? (
                       <>
                         {anyStale && Object.keys(workspace.payloads).length === 0 ? (
-                          <div className="viewport-empty">
-                            <b>Output is stale</b>
+                          <div className="viewport-empty" role="status">
+                            <b>{generating ? 'Updating preview…' : 'Preview refresh pending'}</b>
                             <span>
-                              Inputs changed since the last generation. Regenerate to inspect
-                              current drawings, schedules and the 3D representation.
+                              {generating
+                                ? 'Artifacts are refreshing automatically from the latest saved inputs.'
+                                : 'Automatic refresh will retry when the next valid change is saved.'}
                             </span>
-                            <button
-                              type="button"
-                              className="button-brand"
-                              onClick={() => void generateElement(workspace.element.objectId)}
-                              disabled={generating}
-                            >
-                              Regenerate artifacts
-                            </button>
                           </div>
                         ) : modelViewTab === 'plan' && sheetModel ? (
                           <div className="sheet-stage">
@@ -1378,11 +1451,12 @@ export function App() {
                         ) : modelViewTab === 'bbs' && bbsRows.length > 0 ? (
                           <ScheduleTable rows={bbsRows} withBreakdown />
                         ) : (
-                          <div className="viewport-empty">
-                            <b>No generated output</b>
+                          <div className="viewport-empty" role="status">
+                            <b>{generating ? 'Preparing preview…' : 'No current output'}</b>
                             <span>
-                              Generate artifacts to inspect the footing plan, specified sections,
-                              the 3D representation and the schedules.
+                              {generating
+                                ? 'The plan, sections, 3D representation and schedules are being prepared automatically.'
+                                : 'Save a valid property change to retry automatic generation.'}
                             </span>
                           </div>
                         )}
@@ -1464,10 +1538,10 @@ export function App() {
                       </button>
                     </div>
                     <ModelingPropertiesPanel
+                      key={workspace?.element.objectId ?? 'no-selection'}
                       workspace={workspace}
                       memberUnit={projectUnits?.memberDimensionUnit ?? 'mm'}
-                      onChanged={() => void refreshModeling()}
-                      regenerate={generateElement}
+                      onChanged={handleModelingChanged}
                       exports={deliverableExports.filter(
                         (record) => record.elementObjectId === workspace?.element.objectId,
                       )}
@@ -1729,8 +1803,12 @@ export function App() {
           onCancel={() => setShowFootingForm(false)}
           onCreated={(element) => {
             setShowFootingForm(false);
-            setSelectedElementId(element.objectId);
-            void refreshModeling().then(() => generateElement(element.objectId));
+            selectElement(element.objectId);
+            // Creation returns no artifact slots. Advance the load tick as well
+            // as selection so the empty workspace is fetched before the automatic
+            // generation effect prepares its artifacts.
+            setModelingRefreshTick((tick) => tick + 1);
+            void refreshModeling();
           }}
         />
       )}
@@ -1898,7 +1976,7 @@ function SettingsPanel({
         <p className="setting-callout">
           {activeProject ? (
             <>
-              Editing active project preferences for <b>{basename(activeProject.filePath)}</b>. Canonical internal storage remains immutable (<b>mm, kg, MPa, rad</b>); changing deliverable-affecting settings marks existing drawings/schedules <b>Stale</b> until regenerated.
+              Editing active project preferences for <b>{basename(activeProject.filePath)}</b>. Canonical internal storage remains immutable (<b>mm, kg, MPa, rad</b>); changing deliverable-affecting settings marks existing drawings/schedules <b>Stale</b> for automatic refresh.
             </>
           ) : (
             <>
@@ -2569,9 +2647,10 @@ interface FootingFormState {
 /**
  * Form defaults = valid F1 example (spec §3): square plan and one shared
  * bottom-mat reinforcement for both directions until the engineer opts into
- * independent values. Numeric values stay strings in form state; the payload
- * builder derives BOF = TOF − thickness (§3B) and never mutates the engineer's
- * entries (ENG-002).
+ * independent values. Numeric values stay strings in form state. Controls hidden
+ * from the simplified UI retain their existing defaults in this state and in the
+ * payload; the builder still derives BOF = TOF − thickness (§3B) without mutating
+ * stored engineering values (ENG-002).
  */
 const FOOTING_FORM_DEFAULTS: FootingFormState = {
   footingMark: 'F1',
@@ -2814,7 +2893,6 @@ function FootingFormModal({
   const setShared = (paths: readonly string[], value: string) =>
     setValues((prev) => setSharedDraftValues(prev, paths, value));
 
-  const derivedBof = Number(values['topLevelMm'] ?? 0) - Number(values['thicknessMm'] ?? 0);
   const starterPositionsCheck =
     includeStarterBars && values['starterBars.arrangement'] === 'explicit-positions'
       ? parseStarterPositions(values['starterBars.positionsText'] ?? '')
@@ -2889,9 +2967,9 @@ function FootingFormModal({
           </button>
         </header>
         <p className="dialog-note">
-          ENGINEER-APPROVED INPUTS · Derived results never overwrite these parameters.
-          Axumatic generates geometry and drawings from your approved values — it does not perform
-          structural design or certify adequacy.
+          DERIVED RESULTS NEVER OVERWRITE STORED PARAMETERS · Hidden engineering defaults are retained
+          for validation. Axumatic generates geometry and drawings from the retained inputs — it does
+          not perform structural design or certify adequacy.
         </p>
         <div className="footing-form-body">
           <div className="footing-form-scroll">
@@ -2990,25 +3068,6 @@ function FootingFormModal({
                     <em>mm</em>
                   </span>
                 </label>
-                <label className={fieldClass('topLevelMm')}>
-                  <span>Top of footing elevation (TOF) *</span>
-                  <span className="unit-input">
-                    <input
-                      type="number"
-                      value={values['topLevelMm'] ?? ''}
-                      onChange={(e) => setValue('topLevelMm', e.target.value)}
-                    />
-                    <em>mm</em>
-                  </span>
-                </label>
-                <div className="form-field derived-field">
-                  <span>Bottom of footing elevation (BOF) <em>derived</em></span>
-                  <span className="unit-input">
-                    <input type="number" value={derivedBof} readOnly tabIndex={-1} aria-readonly="true" />
-                    <em>mm</em>
-                  </span>
-                  <small>BOF = TOF − thickness = {values['topLevelMm']} − {values['thicknessMm']}</small>
-                </div>
               </div>
             </fieldset>
 
@@ -3536,50 +3595,6 @@ function FootingFormModal({
               ) : null}
             </fieldset>
 
-            <fieldset className="form-section">
-              <legend>07 · CONCRETE COVER &amp; MATERIALS</legend>
-              <div className="form-grid">
-                <label className={fieldClass('reinforcement.coverBottomMm')}>
-                  <span>Concrete cover *</span>
-                  <span className="unit-input">
-                    <input
-                      type="number"
-                      value={values['reinforcement.coverBottomMm'] ?? ''}
-                      onChange={(e) => setShared(COVER_FIELD_PATHS, e.target.value)}
-                    />
-                    <em>mm</em>
-                  </span>
-                  <small>
-                    Applied to bottom, top and side faces. The same value positions the bottom
-                    reinforcement, the top reinforcement when enabled, and the side/edge bars.
-                  </small>
-                </label>
-                <label className={fieldClass('concreteGradeId')}>
-                  <span>Concrete grade <em>(member override)</em></span>
-                  <select
-                    value={values['concreteGradeId'] ?? 'C25'}
-                    onChange={(e) => setValue('concreteGradeId', e.target.value)}
-                  >
-                    {['C20', 'C25', 'C30', 'C35', 'C40'].map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                  <small>Recorded on deliverables; no mix design is performed.</small>
-                </label>
-                <label className={fieldClass('steelGradeId')}>
-                  <span>Reinforcement grade <em>(member override)</em></span>
-                  <select
-                    value={values['steelGradeId'] ?? 'B500BWR'}
-                    onChange={(e) => setValue('steelGradeId', e.target.value)}
-                  >
-                    {['B500BWR', 'B500B', 'B400B'].map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </fieldset>
-
             <fieldset className="form-section collapsible">
               <legend>
                 <button
@@ -3588,7 +3603,7 @@ function FootingFormModal({
                   onClick={() => setConstructionOpen((open) => !open)}
                   aria-expanded={constructionOpen}
                 >
-                  {constructionOpen ? '▾' : '▸'} 08 · CONSTRUCTION DETAILS <em>(optional)</em>
+                  {constructionOpen ? '▾' : '▸'} 07 · CONSTRUCTION DETAILS <em>(optional)</em>
                 </button>
               </legend>
               {constructionOpen ? (
@@ -3663,23 +3678,11 @@ function FootingFormModal({
                   onClick={() => setAdvancedOpen((open) => !open)}
                   aria-expanded={advancedOpen}
                 >
-                  {advancedOpen ? '▾' : '▸'} 09 · ADVANCED REINFORCEMENT DETAILING
+                  {advancedOpen ? '▾' : '▸'} 08 · ADVANCED REINFORCEMENT DETAILING
                 </button>
               </legend>
               {advancedOpen ? (
                 <div className="form-grid">
-                  <label className={fieldClass('innerMandrelDiameterMm')}>
-                    <span>Inner mandrel diameter *</span>
-                    <select
-                      value={values['innerMandrelDiameterMm'] ?? '64'}
-                      onChange={(e) => setValue('innerMandrelDiameterMm', e.target.value)}
-                    >
-                      {MANDREL_OPTIONS.map((d) => (
-                        <option key={d} value={d}>Ø{d}</option>
-                      ))}
-                    </select>
-                    <small>Stated on schedules per ES ISO 3766:2003 Clause 6.2.</small>
-                  </label>
                   <label className={fieldClass('reinforcement.bottomMatLowerDirection')}>
                     <span>Bottom mat lower layer direction *</span>
                     <select
@@ -3953,7 +3956,7 @@ function ExplorerTreeRows({
               <img src={iconSrc(node.icon)} alt="" />
               <b>{node.mark}</b>
               <span className="tree-element-desc">{node.descriptor}</span>
-              <span className={freshnessDot(node.freshness)} title={node.freshness === 'stale' ? 'Output stale — regenerate' : node.freshness === 'current' ? 'Artifacts current' : 'Not generated yet'} />
+              <span className={freshnessDot(node.freshness)} title={node.freshness === 'stale' ? 'Output stale — automatic refresh pending' : node.freshness === 'current' ? 'Artifacts current' : 'Not generated yet'} />
             </button>
           );
         }
@@ -4121,18 +4124,30 @@ function ModelingPropertiesPanel({
   workspace,
   memberUnit,
   onChanged,
-  regenerate,
   exports,
 }: {
   workspace: ModelingWorkspace | null;
   memberUnit: 'mm' | 'cm' | 'm';
-  onChanged: () => void;
-  regenerate: (objectId: string) => Promise<void>;
+  onChanged: (objectId: string) => Promise<void>;
   exports: readonly DeliverableExportView[];
 }) {
   const input = (workspace?.element.authoritativeInput ?? {}) as Record<string, unknown>;
   const fingerprint = workspace?.element.inputFingerprint ?? '';
+  const objectId = workspace?.element.objectId ?? null;
   const [draft, setDraft] = useState<PropertiesDraft>(() => readPropertiesDraft(input, memberUnit));
+  const draftRef = useRef(draft);
+  const inputRef = useRef(input);
+  const editVersionRef = useRef(0);
+  const acknowledgedVersionRef = useRef(0);
+  const lastSavedVersionRef = useRef(-1);
+  const saveInFlightRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const failedDraftRef = useRef<string | null>(null);
+  const immediateSaveRequestedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const objectIdRef = useRef(objectId);
+  objectIdRef.current = objectId;
+  const previousMemberUnitRef = useRef(memberUnit);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -4142,25 +4157,196 @@ function ModelingPropertiesPanel({
   const [rectangularPlan, setRectangularPlan] = useState(() => hasRectangularPlan(readPropertiesDraft(input, memberUnit)));
   const [differentXY, setDifferentXY] = useState(() => hasDifferentXYBottomRebar(readPropertiesDraft(input, memberUnit)));
 
-  // Re-initialise the draft whenever the stored input actually changes.
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      immediateSaveRequestedRef.current = false;
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    };
+  }, []);
+
+  // Re-initialise after a stored revision, but never overwrite a newer local
+  // edit when an earlier automatic save refreshes the workspace.
+  useEffect(() => {
+    const unitChanged = previousMemberUnitRef.current !== memberUnit;
+    previousMemberUnitRef.current = memberUnit;
+    const localDraftIsClean =
+      JSON.stringify(draftRef.current) ===
+      JSON.stringify(readPropertiesDraft(inputRef.current, memberUnit));
     const next = readPropertiesDraft(input, memberUnit);
+    inputRef.current = input;
+    if (unitChanged) {
+      editVersionRef.current += 1;
+      acknowledgedVersionRef.current = editVersionRef.current;
+    } else if (localDraftIsClean) {
+      // Reverting a draft to the stored values also settles its version, so a
+      // later external revision is not blocked by an old invalid intermediate.
+      acknowledgedVersionRef.current = editVersionRef.current;
+    } else if (editVersionRef.current !== acknowledgedVersionRef.current) {
+      return;
+    }
+    draftRef.current = next;
     setDraft(next);
     setRectangularPlan(hasRectangularPlan(next));
     setDifferentXY(hasDifferentXYBottomRebar(next));
     setFieldErrors({});
     setFormError(null);
+    failedDraftRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fingerprint, memberUnit]);
+  }, [fingerprint, memberUnit, objectId]);
 
-  const set = (path: string, value: string) => setDraft((prev) => ({ ...prev, [path]: value }));
+  const updateDraft = (next: PropertiesDraft) => {
+    draftRef.current = next;
+    editVersionRef.current += 1;
+    failedDraftRef.current = null;
+    setDraft(next);
+    setFieldErrors({});
+    setFormError(null);
+  };
+  const set = (path: string, value: string) =>
+    updateDraft({ ...draftRef.current, [path]: value });
   const setSharedDraft = (paths: readonly string[], value: string) =>
-    setDraft((prev) => setSharedDraftValues(prev, paths, value));
+    updateDraft(setSharedDraftValues(draftRef.current, paths, value));
   const dirty = useMemo(() => {
     if (!workspace) return false;
     return JSON.stringify(draft) !== JSON.stringify(readPropertiesDraft(input, memberUnit));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, fingerprint, memberUnit]);
+
+  const persistDraft = useCallback(
+    async (candidate: PropertiesDraft, version: number) => {
+      const requestObjectId = objectId;
+      if (
+        !requestObjectId ||
+        !mountedRef.current ||
+        saveInFlightRef.current ||
+        editVersionRef.current !== version
+      ) {
+        return;
+      }
+      const candidateKey = JSON.stringify(candidate);
+      const built = applyPropertiesDraft(inputRef.current, candidate, memberUnit);
+      if (!built.ok) {
+        failedDraftRef.current = candidateKey;
+        setFieldErrors({ [built.fieldPath]: built.message });
+        setFormError('Correct the highlighted value. Valid changes save automatically.');
+        return;
+      }
+
+      saveInFlightRef.current = true;
+      setSaving(true);
+      setFieldErrors({});
+      setFormError(null);
+      try {
+        const result = await window.axumatic.modelingUpdateElementInput(
+          requestObjectId,
+          built.input,
+        );
+        if (!mountedRef.current || objectIdRef.current !== requestObjectId) return;
+        if (!result.ok) {
+          // A late failure must not paint over a newer draft's status.
+          if (editVersionRef.current === version) {
+            failedDraftRef.current = candidateKey;
+            const map: Record<string, string> = {};
+            for (const issue of result.issues) {
+              if (issue.fieldPath) map[issue.fieldPath] = issue.message || 'Invalid value.';
+            }
+            setFieldErrors(map);
+            setFormError(result.message ?? 'Inputs were rejected. No changes were stored.');
+          }
+          return;
+        }
+
+        if (editVersionRef.current === version) failedDraftRef.current = null;
+        acknowledgedVersionRef.current = Math.max(acknowledgedVersionRef.current, version);
+        lastSavedVersionRef.current = Math.max(lastSavedVersionRef.current, version);
+        inputRef.current = result.element?.authoritativeInput ?? built.input;
+        // Reload the new revision; the workspace effect refreshes artifacts
+        // automatically through the shared revision pipeline. The parent checks
+        // the object id again in case selection changed during this request.
+        await onChanged(requestObjectId);
+      } catch (error) {
+        if (
+          mountedRef.current &&
+          objectIdRef.current === requestObjectId &&
+          editVersionRef.current === version
+        ) {
+          failedDraftRef.current = candidateKey;
+          setFormError(
+            error instanceof Error ? error.message : 'Automatic save failed. Edit the value to retry.',
+          );
+        }
+      } finally {
+        saveInFlightRef.current = false;
+        if (mountedRef.current && objectIdRef.current === requestObjectId) setSaving(false);
+      }
+    },
+    [memberUnit, objectId, onChanged],
+  );
+
+  // Enter during a save is remembered and flushed as soon as that save settles.
+  // This is a single coalesced request, not a second concurrent write.
+  useEffect(() => {
+    if (
+      !objectId ||
+      saving ||
+      saveInFlightRef.current ||
+      !immediateSaveRequestedRef.current
+    ) {
+      return;
+    }
+    immediateSaveRequestedRef.current = false;
+    // Enter pressed during the request that just succeeded must not create a
+    // second revision for the same draft (including display-format differences).
+    if (editVersionRef.current === lastSavedVersionRef.current) return;
+    const candidate = draftRef.current;
+    const stored = readPropertiesDraft(inputRef.current, memberUnit);
+    if (JSON.stringify(candidate) === JSON.stringify(stored)) return;
+    void persistDraft(candidate, editVersionRef.current);
+  }, [draft, objectId, saving, memberUnit, persistDraft, fingerprint]);
+
+  // Debounce ordinary typing so incomplete numeric input is not persisted.
+  useEffect(() => {
+    if (!objectId || !dirty || saving || saveInFlightRef.current) return undefined;
+    const candidateKey = JSON.stringify(draft);
+    if (failedDraftRef.current === candidateKey) return undefined;
+    const version = editVersionRef.current;
+    const timer = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistDraft(draft, version);
+    }, 350);
+    saveTimerRef.current = timer;
+    return () => {
+      if (saveTimerRef.current === timer) saveTimerRef.current = null;
+      window.clearTimeout(timer);
+    };
+  }, [draft, dirty, saving, persistDraft, fingerprint, objectId]);
+
+  const commitNow = () => {
+    if (!objectId) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (saveInFlightRef.current) {
+      immediateSaveRequestedRef.current = true;
+      return;
+    }
+    const candidate = draftRef.current;
+    const stored = readPropertiesDraft(inputRef.current, memberUnit);
+    if (JSON.stringify(candidate) === JSON.stringify(stored)) return;
+    void persistDraft(candidate, editVersionRef.current);
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (target.tagName !== 'INPUT' && target.tagName !== 'SELECT') return;
+    event.preventDefault();
+    commitNow();
+  };
 
   if (!workspace) {
     return (
@@ -4178,44 +4364,8 @@ function ModelingPropertiesPanel({
   const hasTopMat = Boolean(reinforcement && typeof reinforcement === 'object' && reinforcement['topMat']);
   const hasStarters = Boolean(input['starterBars']);
 
-  const apply = () => {
-    const built = applyPropertiesDraft(input, draft, memberUnit);
-    if (!built.ok) {
-      setFieldErrors({ [built.fieldPath]: built.message });
-      setFormError('Correct the highlighted value before applying.');
-      return;
-    }
-    setSaving(true);
-    setFieldErrors({});
-    setFormError(null);
-    void window.axumatic
-      .modelingUpdateElementInput(element.objectId, built.input)
-      .then(async (result) => {
-        if (!result.ok) {
-          const map: Record<string, string> = {};
-          for (const issue of result.issues) {
-            if (issue.fieldPath) map[issue.fieldPath] = issue.message || 'Invalid value.';
-          }
-          setFieldErrors(map);
-          setFormError(result.message ?? 'Inputs were rejected. No changes were stored.');
-          return;
-        }
-        // Applying approved inputs regenerates the design automatically so the
-        // drawings and schedules are never left behind the stored parameters.
-        await regenerate(element.objectId);
-        onChanged();
-      })
-      .finally(() => setSaving(false));
-  };
-
-  const reset = () => {
-    setDraft(readPropertiesDraft(input, memberUnit));
-    setFieldErrors({});
-    setFormError(null);
-  };
-
   return (
-    <div className="properties-body">
+    <div className="properties-body" onKeyDown={handleKeyDown}>
       <div className="inspector-card">
         <img src={iconSrc('tree-footing')} alt="" />
         <b>Footing — {element.humanMark}</b>
@@ -4623,21 +4773,14 @@ function ModelingPropertiesPanel({
         <p>Draft for engineering review — Generated from engineer-approved inputs. Axumatic does not perform structural analysis or certify structural adequacy.</p>
       </div>
 
-      <div className="inspector-actions">
-        {formError ? <small className="inspector-edit-error">{formError}</small> : null}
-        <div className="inspector-actions-row">
-          <button type="button" className="button-outline" onClick={reset} disabled={!dirty || saving}>
-            Reset
-          </button>
-          <button
-            type="button"
-            className="button-brand"
-            onClick={apply}
-            disabled={!dirty || saving}
-          >
-            {saving ? 'Applying…' : 'Apply changes'}
-          </button>
-        </div>
+      <div
+        className={`inspector-auto-status${formError ? ' has-error' : ''}`}
+        role="status"
+        aria-live="polite"
+      >
+        {saving
+          ? 'Saving and updating preview…'
+          : formError ?? (dirty ? 'Valid changes save automatically.' : 'All changes saved automatically.')}
       </div>
     </div>
   );
