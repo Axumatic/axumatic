@@ -35,19 +35,16 @@ import { useViewport2D, Viewport2DControls, ViewportToolContext, type ViewportTo
 import {
   applyPropertiesDraft,
   bottomBarFieldPaths,
-  derivedBottomLevelMm,
   hasDifferentXYBottomRebar,
   hasRectangularPlan,
   readPropertiesDraft,
   setSharedDraftValues,
   BAR_DIAMETER_OPTIONS,
   BAR_SHAPE_OPTIONS,
-  CONCRETE_GRADE_OPTIONS,
   COVER_FIELD_PATHS,
   MANDREL_OPTIONS,
   PLAN_SIZE_FIELD_PATHS,
   STARTER_SHAPE_OPTIONS,
-  STEEL_GRADE_OPTIONS,
   type PropertiesDraft,
 } from './properties-edit';
 import {
@@ -4175,13 +4172,8 @@ function ModelingPropertiesPanel({
     );
   }
   const { element } = workspace;
-  const dim = (valueMm: number): string => {
-    const converted = memberUnit === 'm' ? valueMm / 1000 : memberUnit === 'cm' ? valueMm / 10 : valueMm;
-    return converted.toFixed(memberUnit === 'm' ? 3 : memberUnit === 'cm' ? 1 : 0);
-  };
   const anyStale = element.slots.some((slot) => slot.freshnessState === 'stale');
   const generated = element.slots.some((slot) => slot.currentRevisionId);
-  const bottomLevel = derivedBottomLevelMm(draft, memberUnit);
   const reinforcement = input['reinforcement'] as Record<string, unknown> | undefined;
   const hasTopMat = Boolean(reinforcement && typeof reinforcement === 'object' && reinforcement['topMat']);
   const hasStarters = Boolean(input['starterBars']);
@@ -4263,7 +4255,7 @@ function ModelingPropertiesPanel({
         </InspectorSection>
       ) : null}
 
-      <InspectorSection title="Geometry & Materials">
+      <InspectorSection title="Geometry">
         <InspectorEditRow
           label="Type"
           error={null}
@@ -4312,40 +4304,9 @@ function ModelingPropertiesPanel({
             onChange={(e) => set('thicknessMm', e.target.value)}
           />
         </InspectorEditRow>
-        <InspectorEditRow label="Concrete (MPa)" error={fieldErrors['concreteGradeId'] ?? null}>
-          <select
-            value={draft['concreteGradeId'] ?? 'C25'}
-            onChange={(e) => set('concreteGradeId', e.target.value)}
-          >
-            {CONCRETE_GRADE_OPTIONS.map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-        </InspectorEditRow>
-        <InspectorEditRow label="Steel (MPa)" error={fieldErrors['steelGradeId'] ?? null}>
-          <select
-            value={draft['steelGradeId'] ?? 'B500BWR'}
-            onChange={(e) => set('steelGradeId', e.target.value)}
-          >
-            {STEEL_GRADE_OPTIONS.map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-        </InspectorEditRow>
       </InspectorSection>
 
-      <InspectorSection title="Position & Levels">
-        <InspectorEditRow label={`Top level (${memberUnit})`} error={fieldErrors['topLevelMm'] ?? null}>
-          <input
-            type="number"
-            value={draft['topLevelMm'] ?? ''}
-            onChange={(e) => set('topLevelMm', e.target.value)}
-          />
-        </InspectorEditRow>
-        <InspectorRow
-          label={`Bottom level (${memberUnit}) · derived`}
-          value={bottomLevel === null ? '—' : dim(bottomLevel)}
-        />
+      <InspectorSection title="Column & Orientation">
         <InspectorEditRow
           label={`Column length (${memberUnit})`}
           error={fieldErrors['column.lengthMm'] ?? null}
@@ -4598,26 +4559,6 @@ function ModelingPropertiesPanel({
             ) : null}
           </>
         ) : null}
-        <InspectorEditRow label="Concrete cover" unit="mm" error={fieldErrors['reinforcement.coverBottomMm'] ?? null}>
-          <input
-            type="number"
-            value={draft['reinforcement.coverBottomMm'] ?? ''}
-            onChange={(e) => setSharedDraft(COVER_FIELD_PATHS, e.target.value)}
-          />
-        </InspectorEditRow>
-        <InspectorEditRow
-          label="Inner mandrel Ø"
-          error={fieldErrors['innerMandrelDiameterMm'] ?? null}
-        >
-          <select
-            value={draft['innerMandrelDiameterMm'] ?? '64'}
-            onChange={(e) => set('innerMandrelDiameterMm', e.target.value)}
-          >
-            {MANDREL_OPTIONS.map((d) => (
-              <option key={d} value={d}>{d} mm</option>
-            ))}
-          </select>
-        </InspectorEditRow>
         {hasStarters ? (
           <>
             <InspectorEditRow

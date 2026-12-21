@@ -3,11 +3,12 @@ import { describe, it } from 'node:test';
 import {
   applyPropertiesDraft,
   bottomBarFieldPaths,
-  derivedBottomLevelMm,
+  EDITABLE_PROPERTIES_FIELDS,
   hasDifferentXYBottomRebar,
   hasRectangularPlan,
   readPropertiesDraft,
   setSharedDraftValues,
+  PRESERVED_PROPERTIES_PATHS,
   COVER_FIELD_PATHS,
   PLAN_SIZE_FIELD_PATHS,
   type PropertiesDraft,
@@ -58,17 +59,16 @@ describe('properties inspector editing (ENG-002: unedited values preserved)', ()
   it('reads editable fields as display strings and merges edits back into the full input', () => {
     const draft = readPropertiesDraft(ORIGINAL as never, 'mm');
     assert.equal(draft['planLengthMm'], '2400');
-    assert.equal(draft['concreteGradeId'], 'C25');
+    assert.equal(draft['concreteGradeId'], undefined);
     assert.equal(draft['reinforcement.bottomMat.alongLength.barDiameterMm'], '16');
 
     draft['planLengthMm'] = '2600';
-    draft['concreteGradeId'] = 'C30';
     const built = applyPropertiesDraft(ORIGINAL as never, draft, 'mm');
     assert.ok(built.ok);
     if (!built.ok) return;
     const input = built.input as Record<string, never>;
     assert.equal(input['planLengthMm'], 2600);
-    assert.equal(input['concreteGradeId'], 'C30');
+    assert.equal(input['concreteGradeId'], 'C25');
     // Unedited fields and unlisted sections survive byte-for-byte.
     assert.equal(input['planWidthMm'], 1800);
     assert.equal(
@@ -82,15 +82,15 @@ describe('properties inspector editing (ENG-002: unedited values preserved)', ()
     assert.equal(input['footingMark'], 'F1');
   });
 
-  it('re-derives bottom level from top level − thickness (form contract §3B)', () => {
+  it('re-derives bottom level from preserved top level and current thickness (form contract §3B)', () => {
     const draft = readPropertiesDraft(ORIGINAL as never, 'mm');
     draft['topLevelMm'] = '-100';
     draft['thicknessMm'] = '450';
     const built = applyPropertiesDraft(ORIGINAL as never, draft, 'mm');
     assert.ok(built.ok);
     if (!built.ok) return;
-    assert.equal(built.input['bottomLevelMm'], -550);
-    assert.equal(derivedBottomLevelMm(draft, 'mm'), -550);
+    assert.equal(built.input['topLevelMm'], -150, 'hidden TOF edits are ignored');
+    assert.equal(built.input['bottomLevelMm'], -600);
   });
 
   it('converts display units back to stored millimetres exactly', () => {
@@ -108,6 +108,47 @@ describe('properties inspector editing (ENG-002: unedited values preserved)', ()
     assert.ok(builtCm.ok);
     if (!builtCm.ok) return;
     assert.equal(builtCm.input['thicknessMm'], 455);
+  });
+
+  it('preserves hidden independent inputs exactly in every display unit, even with hostile draft keys', () => {
+    const precise = structuredClone(ORIGINAL) as Record<string, any>;
+    precise['topLevelMm'] = -150.1254;
+    precise['bottomLevelMm'] = 999; // Deliberately stale: Apply must derive it again.
+    precise['concreteGradeId'] = 'C30';
+    precise['steelGradeId'] = 'B500B';
+    precise['innerMandrelDiameterMm'] = 80;
+    precise['reinforcement']['coverBottomMm'] = 50.123456;
+    precise['reinforcement']['coverTopMm'] = 40.654321;
+    precise['reinforcement']['coverSideMm'] = 30.987654;
+
+    const editablePaths = EDITABLE_PROPERTIES_FIELDS.map((field) => field.path);
+    for (const path of PRESERVED_PROPERTIES_PATHS) {
+      assert.equal(editablePaths.includes(path), false, `${path} is not inspector-editable`);
+    }
+
+    for (const unit of ['mm', 'cm', 'm'] as const) {
+      const draft = readPropertiesDraft(precise as never, unit);
+      for (const path of PRESERVED_PROPERTIES_PATHS) {
+        assert.equal(path in draft, false, `${path} is not read into the ${unit} draft`);
+        draft[path] = '999999';
+      }
+      draft['bottomLevelMm'] = '123';
+      draft['thicknessMm'] = unit === 'mm' ? '450.25' : unit === 'cm' ? '45.025' : '0.45025';
+
+      const built = applyPropertiesDraft(precise as never, draft, unit);
+      assert.ok(built.ok, `${unit} Apply succeeds`);
+      if (!built.ok) return;
+      const input = built.input as Record<string, any>;
+      assert.equal(input['concreteGradeId'], 'C30', unit);
+      assert.equal(input['steelGradeId'], 'B500B', unit);
+      assert.equal(input['topLevelMm'], -150.1254, unit);
+      assert.equal(input['innerMandrelDiameterMm'], 80, unit);
+      assert.equal(input['reinforcement']['coverBottomMm'], 50.123456, unit);
+      assert.equal(input['reinforcement']['coverTopMm'], 40.654321, unit);
+      assert.equal(input['reinforcement']['coverSideMm'], 30.987654, unit);
+      assert.equal(input['thicknessMm'], 450.25, unit);
+      assert.equal(input['bottomLevelMm'], -600.375, `${unit}: BOF uses preserved TOF − current thickness`);
+    }
   });
 
   it('rejects non-numeric values without touching the stored input', () => {
@@ -254,16 +295,20 @@ describe('shared form fields (simplification rules: shared applies to both, sepa
     assert.equal(hasDifferentXYBottomRebar(sameAll), false);
   });
 
-  it('a shared concrete cover applies to bottom, top and side in the merged input', () => {
+  it('keeps the shared cover helper for the creation form but ignores cover keys in an inspector draft', () => {
     const draft = readPropertiesDraft(ORIGINAL, 'mm');
     const covered = setSharedDraftValues(draft, COVER_FIELD_PATHS, '60');
+    assert.equal(covered['reinforcement.coverBottomMm'], '60');
+    assert.equal(covered['reinforcement.coverTopMm'], '60');
+    assert.equal(covered['reinforcement.coverSideMm'], '60');
+
     const built = applyPropertiesDraft(ORIGINAL, covered, 'mm');
     assert.equal(built.ok, true);
     if (built.ok) {
       const reinf = built.input['reinforcement'] as Record<string, unknown>;
-      assert.equal(reinf['coverBottomMm'], 60);
-      assert.equal(reinf['coverTopMm'], 60);
-      assert.equal(reinf['coverSideMm'], 60);
+      assert.equal(reinf['coverBottomMm'], 50);
+      assert.equal(reinf['coverTopMm'], 50);
+      assert.equal(reinf['coverSideMm'], 50);
     }
   });
 });
