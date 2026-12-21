@@ -110,9 +110,9 @@ export const EDITABLE_PROPERTIES_FIELDS: readonly EditableField[] = Object.freez
 ]);
 
 /**
- * Independent inputs hidden from the properties inspector. They remain editable
- * through the creation form and are restored from the original during Apply so
- * display formatting or unexpected draft keys cannot round, zero, or replace them.
+ * Independent inputs hidden from the simplified input surfaces. Their stored or
+ * default engineering values are restored from the original during automatic
+ * saves so display formatting or unexpected draft keys cannot round, zero, or replace them.
  * `bottomLevelMm` is intentionally absent: it is derived after these restorations.
  */
 export const PRESERVED_PROPERTIES_PATHS: readonly string[] = Object.freeze([
@@ -127,9 +127,6 @@ export const PRESERVED_PROPERTIES_PATHS: readonly string[] = Object.freeze([
 
 export const BAR_DIAMETER_OPTIONS: readonly string[] = Object.freeze([
   '10', '12', '14', '16', '20', '25',
-]);
-export const MANDREL_OPTIONS: readonly string[] = Object.freeze([
-  '48', '56', '64', '80', '112', '140', '175',
 ]);
 
 /** Mat bar-shape options — values and labels match the footing form exactly. */
@@ -285,12 +282,6 @@ export function applyPropertiesDraft(
 // deletes the values held for hidden fields — the draft always carries every
 // path and only explicit edits change values.
 // ---------------------------------------------------------------------------
-
-export const COVER_FIELD_PATHS: readonly string[] = Object.freeze([
-  'reinforcement.coverBottomMm',
-  'reinforcement.coverTopMm',
-  'reinforcement.coverSideMm',
-]);
 
 export const PLAN_SIZE_FIELD_PATHS: readonly string[] = Object.freeze([
   'planLengthMm',

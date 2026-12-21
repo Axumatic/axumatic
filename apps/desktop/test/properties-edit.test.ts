@@ -9,7 +9,6 @@ import {
   readPropertiesDraft,
   setSharedDraftValues,
   PRESERVED_PROPERTIES_PATHS,
-  COVER_FIELD_PATHS,
   PLAN_SIZE_FIELD_PATHS,
   type PropertiesDraft,
 } from '../src/renderer/src/properties-edit.ts';
@@ -238,22 +237,16 @@ describe('shared form fields (simplification rules: shared applies to both, sepa
       'planLengthMm': '2400',
       'planWidthMm': '1800',
       'thicknessMm': '400',
-      'reinforcement.coverBottomMm': '50',
-      'reinforcement.coverTopMm': '40',
-      'reinforcement.coverSideMm': '30',
       'reinforcement.bottomMat.alongLength.barDiameterMm': '16',
       'reinforcement.bottomMat.alongWidth.barDiameterMm': '12',
     };
-    const covered = setSharedDraftValues(draft, COVER_FIELD_PATHS, '75');
-    assert.equal(covered['reinforcement.coverBottomMm'], '75');
-    assert.equal(covered['reinforcement.coverTopMm'], '75');
-    assert.equal(covered['reinforcement.coverSideMm'], '75');
-    // every non-shared value survives exactly
-    assert.equal(covered['planLengthMm'], '2400');
-    assert.equal(covered['thicknessMm'], '400');
-    assert.equal(covered['reinforcement.bottomMat.alongLength.barDiameterMm'], '16');
-    // and the original draft is not mutated
-    assert.equal(draft['reinforcement.coverTopMm'], '40');
+    const shared = setSharedDraftValues(draft, PLAN_SIZE_FIELD_PATHS, '2600');
+    assert.equal(shared['planLengthMm'], '2600');
+    assert.equal(shared['planWidthMm'], '2600');
+    // Every non-shared value survives exactly, and the original draft is not mutated.
+    assert.equal(shared['thicknessMm'], '400');
+    assert.equal(shared['reinforcement.bottomMat.alongLength.barDiameterMm'], '16');
+    assert.equal(draft['planWidthMm'], '1800');
   });
 
   it('shared diameter/spacing edits apply to both directions (rules 1 + 2)', () => {
@@ -295,12 +288,14 @@ describe('shared form fields (simplification rules: shared applies to both, sepa
     assert.equal(hasDifferentXYBottomRebar(sameAll), false);
   });
 
-  it('keeps the shared cover helper for the creation form but ignores cover keys in an inspector draft', () => {
+  it('ignores hidden cover keys in an inspector draft and preserves their stored values', () => {
     const draft = readPropertiesDraft(ORIGINAL, 'mm');
-    const covered = setSharedDraftValues(draft, COVER_FIELD_PATHS, '60');
-    assert.equal(covered['reinforcement.coverBottomMm'], '60');
-    assert.equal(covered['reinforcement.coverTopMm'], '60');
-    assert.equal(covered['reinforcement.coverSideMm'], '60');
+    const covered = {
+      ...draft,
+      'reinforcement.coverBottomMm': '60',
+      'reinforcement.coverTopMm': '60',
+      'reinforcement.coverSideMm': '60',
+    };
 
     const built = applyPropertiesDraft(ORIGINAL, covered, 'mm');
     assert.equal(built.ok, true);
