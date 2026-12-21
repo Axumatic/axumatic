@@ -44,9 +44,6 @@ export const EDITABLE_PROPERTIES_FIELDS: readonly EditableField[] = Object.freez
   { path: 'planLengthMm', kind: 'number-length' },
   { path: 'planWidthMm', kind: 'number-length' },
   { path: 'thicknessMm', kind: 'number-length' },
-  { path: 'concreteGradeId', kind: 'select' },
-  { path: 'steelGradeId', kind: 'select' },
-  { path: 'topLevelMm', kind: 'number-length' },
   { path: 'column.lengthMm', kind: 'number-length' },
   { path: 'column.widthMm', kind: 'number-length' },
   { path: 'orientationDeg', kind: 'number-plain' },
@@ -74,10 +71,6 @@ export const EDITABLE_PROPERTIES_FIELDS: readonly EditableField[] = Object.freez
     kind: 'number-plain',
     legFor: 'reinforcement.bottomMat.alongWidth.barShape',
   },
-  { path: 'reinforcement.coverBottomMm', kind: 'number-plain' },
-  { path: 'reinforcement.coverTopMm', kind: 'number-plain' },
-  { path: 'reinforcement.coverSideMm', kind: 'number-plain' },
-  { path: 'innerMandrelDiameterMm', kind: 'select' },
   {
     path: 'reinforcement.topMat.alongLength.barShape',
     kind: 'select',
@@ -116,12 +109,22 @@ export const EDITABLE_PROPERTIES_FIELDS: readonly EditableField[] = Object.freez
   },
 ]);
 
-export const CONCRETE_GRADE_OPTIONS: readonly string[] = Object.freeze([
-  'C20', 'C25', 'C30', 'C35', 'C40',
+/**
+ * Independent inputs hidden from the properties inspector. They remain editable
+ * through the creation form and are restored from the original during Apply so
+ * display formatting or unexpected draft keys cannot round, zero, or replace them.
+ * `bottomLevelMm` is intentionally absent: it is derived after these restorations.
+ */
+export const PRESERVED_PROPERTIES_PATHS: readonly string[] = Object.freeze([
+  'concreteGradeId',
+  'steelGradeId',
+  'topLevelMm',
+  'innerMandrelDiameterMm',
+  'reinforcement.coverBottomMm',
+  'reinforcement.coverTopMm',
+  'reinforcement.coverSideMm',
 ]);
-export const STEEL_GRADE_OPTIONS: readonly string[] = Object.freeze([
-  'B500BWR', 'B500B', 'B400B',
-]);
+
 export const BAR_DIAMETER_OPTIONS: readonly string[] = Object.freeze([
   '10', '12', '14', '16', '20', '25',
 ]);
@@ -216,8 +219,9 @@ export type ApplyPropertiesResult =
   | { readonly ok: false; readonly fieldPath: string; readonly message: string };
 
 /**
- * Merges the draft into a clone of the FULL stored input. Unedited fields and
- * unlisted sections are preserved exactly; BOF is re-derived (§3B).
+ * Merges the draft into a clone of the FULL stored input. Unedited fields,
+ * unlisted sections, and properties-hidden independent inputs are preserved
+ * exactly; BOF is then re-derived from the preserved TOF and current thickness (§3B).
  */
 export function applyPropertiesDraft(
   original: Record<string, unknown>,
@@ -260,6 +264,12 @@ export function applyPropertiesDraft(
     const mm = field.kind === 'number-length' ? lengthToMm(parsed, memberUnit) : parsed;
     setPath(clone, field.path, Math.round(mm * 1000) / 1000);
   }
+  // Hidden independent inputs never pass through display formatting or drafts.
+  for (const path of PRESERVED_PROPERTIES_PATHS) {
+    const preserved = readPath(original, path);
+    if (preserved !== undefined) setPath(clone, path, structuredClone(preserved));
+  }
+
   // BOF derivation (form contract §3B) — never an editable field.
   const tof = readPath(clone, 'topLevelMm');
   const thickness = readPath(clone, 'thicknessMm');
@@ -320,12 +330,4 @@ export function hasDifferentXYBottomRebar(draft: PropertiesDraft): boolean {
 /** True when the plan holds different length and width values. */
 export function hasRectangularPlan(draft: PropertiesDraft): boolean {
   return (draft['planLengthMm'] ?? '') !== (draft['planWidthMm'] ?? '');
-}
-
-/** Derived display value: bottomLevelMm = topLevelMm − thicknessMm (mm). */
-export function derivedBottomLevelMm(draft: PropertiesDraft, memberUnit: MemberUnit): number | null {
-  const tof = Number((draft['topLevelMm'] ?? '').trim());
-  const thickness = Number((draft['thicknessMm'] ?? '').trim());
-  if (!Number.isFinite(tof) || !Number.isFinite(thickness)) return null;
-  return lengthToMm(tof, memberUnit) - lengthToMm(thickness, memberUnit);
 }

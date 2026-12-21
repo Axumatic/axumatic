@@ -4,16 +4,24 @@
  * "Rectangular footing" toggle, and Apply changes regenerating the design).
  *
  * Pins the exact approved control labels and the auto-regenerate wiring so the
- * simplified input surface cannot silently regress to repeated fields.
+ * simplified input surface cannot silently regress to repeated fields. Material,
+ * level, mandrel, and cover controls are creation-form inputs only; the properties
+ * inspector preserves those stored values without exposing editable controls.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 const appTsx = readFileSync(new URL('../src/renderer/src/App.tsx', import.meta.url), 'utf8');
+const creationFormStart = appTsx.indexOf('function FootingFormModal(');
+const creationFormEnd = appTsx.indexOf('function freshnessDot(', creationFormStart);
+const inspectorStart = appTsx.indexOf('function ModelingPropertiesPanel(');
+const creationFormTsx = appTsx.slice(creationFormStart, creationFormEnd);
+const propertiesInspectorTsx = appTsx.slice(inspectorStart);
 
 describe('@axumatic/desktop form simplification (shared fields + auto-regenerate)', () => {
-  it('keeps the approved control labels', () => {
+  it('keeps the approved creation-form control labels', () => {
+    assert.ok(creationFormStart > 0 && creationFormEnd > creationFormStart, 'creation form source is isolated');
     for (const label of [
       'Concrete cover',
       'Footing size',
@@ -26,17 +34,56 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
       'Y-direction bars',
       'Applied to bottom, top and side faces.',
     ]) {
-      assert.ok(appTsx.includes(label), `label present: ${label}`);
+      assert.ok(creationFormTsx.includes(label), `creation-form label present: ${label}`);
+    }
+  });
+
+  it('removes material, level, mandrel, and cover controls from the properties inspector only', () => {
+    assert.ok(inspectorStart > 0, 'properties inspector source is isolated');
+    for (const label of [
+      'Concrete (MPa)',
+      'Steel (MPa)',
+      'Top level',
+      'Bottom level',
+      'Inner mandrel Ø',
+      'Concrete cover',
+    ]) {
+      assert.ok(!propertiesInspectorTsx.includes(label), `inspector label absent: ${label}`);
+    }
+    for (const path of [
+      'concreteGradeId',
+      'steelGradeId',
+      'topLevelMm',
+      'bottomLevelMm',
+      'innerMandrelDiameterMm',
+      'reinforcement.coverBottomMm',
+      'reinforcement.coverTopMm',
+      'reinforcement.coverSideMm',
+    ]) {
+      assert.ok(!propertiesInspectorTsx.includes(`draft['${path}']`), `inspector draft excludes: ${path}`);
+    }
+
+    for (const label of [
+      'Top of footing elevation (TOF)',
+      'Bottom of footing elevation (BOF)',
+      'Concrete grade',
+      'Reinforcement grade',
+      'Concrete cover',
+      'Inner mandrel diameter',
+    ]) {
+      assert.ok(creationFormTsx.includes(label), `creation-form input retained: ${label}`);
     }
   });
 
   it('shared controls write every field they share; mode toggles never clear stored values', () => {
-    assert.ok(appTsx.includes("setSharedDraftValues(prev, paths, value)"), 'create form writes shared paths in one edit');
-    assert.ok(appTsx.includes("setSharedDraftValues(prev, paths, value)"), 'inspector writes shared paths in one edit');
-    assert.ok(appTsx.includes("setShared(COVER_FIELD_PATHS"), 'cover field writes bottom, top and side');
-    assert.ok(appTsx.includes("setShared(PLAN_SIZE_FIELD_PATHS"), 'footing size writes length and width');
-    assert.ok(/setShared\(bottomBarFieldPaths\('barDiameterMm'\)/.test(appTsx), 'shared diameter writes both directions');
-    assert.ok(/setSharedDraft\(bottomBarFieldPaths\('spacingMm'\)/.test(appTsx), 'shared spacing writes both directions (inspector)');
+    assert.ok(creationFormTsx.includes("setValues((prev) => setSharedDraftValues(prev, paths, value))"), 'create form writes shared paths in one edit');
+    assert.ok(propertiesInspectorTsx.includes("setDraft((prev) => setSharedDraftValues(prev, paths, value))"), 'inspector writes shared paths in one edit');
+    assert.ok(creationFormTsx.includes("setShared(COVER_FIELD_PATHS"), 'creation-form cover writes bottom, top and side');
+    assert.ok(creationFormTsx.includes("setShared(PLAN_SIZE_FIELD_PATHS"), 'creation-form footing size writes length and width');
+    assert.ok(propertiesInspectorTsx.includes("setSharedDraft(PLAN_SIZE_FIELD_PATHS"), 'inspector footing size writes length and width');
+    assert.ok(/setShared\(bottomBarFieldPaths\('barDiameterMm'\)/.test(creationFormTsx), 'creation-form shared diameter writes both directions');
+    assert.ok(/setSharedDraft\(bottomBarFieldPaths\('barDiameterMm'\)/.test(propertiesInspectorTsx), 'inspector shared diameter writes both directions');
+    assert.ok(/setSharedDraft\(bottomBarFieldPaths\('spacingMm'\)/.test(propertiesInspectorTsx), 'shared spacing writes both directions (inspector)');
     // No presentation switch deletes draft values: there is no mode-change
     // handler assigning empty strings or dropping keys from the draft/values.
     assert.ok(!/setRectangularFooting\([^)]*\)[^=]*=>\s*set(Values|Draft)\(\(\w+\)\s*=>\s*\(\{\s*\}\)/.test(appTsx), 'rectangular toggle preserves values');
@@ -111,13 +158,13 @@ describe('@axumatic/desktop form simplification (shared fields + auto-regenerate
       'Starter bars — bar shape / anchorage',
       'Starter bars — bottom hook leg length',
     ]) {
-      assert.ok(appTsx.includes(label), `label present: ${label}`);
+      assert.ok(propertiesInspectorTsx.includes(label), `inspector label present: ${label}`);
     }
     for (const option of ['U-bar (90° legs, both ends)', 'L-bar (90° leg, staggered)', 'Bent 90° at bottom']) {
-      assert.ok(appTsx.includes(option), `shape option present: ${option}`);
+      assert.ok(creationFormTsx.includes(option), `creation-form shape option present: ${option}`);
     }
     assert.ok(
-      appTsx.includes('When off, both directions share one diameter, spacing and bar shape.'),
+      propertiesInspectorTsx.includes('When off, both directions share one diameter, spacing and bar shape.'),
       'X/Y hint covers shape (form parity)',
     );
   });
